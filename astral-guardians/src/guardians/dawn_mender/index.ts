@@ -114,8 +114,11 @@ function chip(dim: Dimension, from: Vector3, to: Vector3, ticks: number): void {
     const len = vec.length(d);
     if (!(len > 0.05)) return;
     const life = Math.max(0.05, ticks / 20);
+    const n = vec.normalize(d);
     const vars = new MolangVariableMap();
-    vars.setVector3("variable.direction", vec.normalize(d));
+    vars.setFloat("variable.dx", n.x); // plain floats: the simplest thing a particle can read
+    vars.setFloat("variable.dy", n.y);
+    vars.setFloat("variable.dz", n.z);
     vars.setFloat("variable.speed", len / life);
     vars.setFloat("variable.life", life);
     fx.particle(dim, FX.fragment, from, vars);
@@ -346,7 +349,7 @@ const rebuild: AbilityDefinition = {
         if (queue.length === 0) return false;
         const a = s.begin("rebuild", TIME.rebuildLength);
         s.setPose(Pose.Rebuild);
-        s.setAnchor({ kind: "front", distance: 1.4, side: 0, up: -0.2 });
+        s.setAnchor({ kind: "front", distance: 1.4, side: 0, up: 0 }); // feet on the ground: the palm must reach it
         fx.sound(dim, SND.rebuildCast, guardian.location, 1, 1);
 
         // the pieces set off one after another, and each block is whole again `flight` ticks later

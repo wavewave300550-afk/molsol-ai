@@ -1264,7 +1264,7 @@ eq(pose(carol), MPose.Rebuild, "rebuilding pose");
 eq(soundsSince(t0, "astral.mnd_rebuild_cast"), 1, "gathering sound");
 tick(MT.rebuildStart + 1);
 check(ow.particles.some((p) => p.tick >= t0 && p.id === "astral:mnd_fragment" && p.vars?.["variable.speed"] > 0 && p.vars?.["variable.life"] > 0
-  && Math.abs(Math.hypot(p.vars["variable.direction"].x, p.vars["variable.direction"].y, p.vars["variable.direction"].z) - 1) < 1e-6),
+  && Math.abs(Math.hypot(p.vars["variable.dx"], p.vars["variable.dy"], p.vars["variable.dz"]) - 1) < 1e-6),
   "debris flies towards the gaps (with a direction and a speed)");
 eq(blockAt(0, 64, 4), "minecraft:air", "a block is not back before its pieces arrive");
 tick(MT.rebuildLength);

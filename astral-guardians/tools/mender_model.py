@@ -25,7 +25,7 @@ from modelkit import Canvas, FaceCtx, Model, Painter, RGBA, TRANSPARENT, glow, h
 from sentinel_model import (_bevel, brass, clear, d_rim, d_seq, d_tatter, ghost, glowp, mirror_bone, suit)
 
 # --------------------------------------------------------------------------- palette
-IVORY, IVORY_L, IVORY_D = hx("fbf2e0"), hx("ffffff"), hx("d6c6ad")
+IVORY, IVORY_L, IVORY_D = hx("fff1d8"), hx("fffdf6"), hx("dcc6a6")
 CLAY, CLAY_L, CLAY_D = hx("5e4347"), hx("84606a"), hx("38262f")
 ROSE, ROSE_L, ROSE_D = hx("ea7b94"), hx("ffb6c0"), hx("b24c6c")
 CORAL, CORAL_L, CORAL_D = hx("ff9c7a"), hx("ffcbb0"), hx("d46c52")
@@ -126,7 +126,7 @@ def glass(sand: Callable[[float, float], bool], stream: bool = False) -> Painter
     return p
 
 
-def chunk(base: RGBA = STONE, light: RGBA = STONE_L, dark: RGBA = STONE_D, rim: float = 0.8) -> Painter:
+def chunk(base: RGBA = STONE, light: RGBA = STONE_L, dark: RGBA = STONE_D, rim: float = 0.55) -> Painter:
     """A broken piece: rough stone whose fracture edges still glow with the gold that held it."""
     def p(f: FaceCtx) -> RGBA:
         r = f.rng.random()
@@ -253,11 +253,9 @@ def d_mask(cv: Canvas) -> None:
     cv.set(cx - 1, int(h * 0.82), IVORY_D)             # the faintest closed mouth
     cv.set(cx, int(h * 0.82), IVORY_D)
     # the seam: from the brow, down the bridge of the nose, out across the cheek to the jaw
-    for x, y in ((3, 0), (3, 1), (4, 2), (5, 3), (5, 4), (5, 5), (6, 6), (6, 7), (6, 8), (7, 9), (8, 10), (9, 10),
+    for x, y in ((2, 0), (3, 1), (4, 2), (5, 3), (5, 4), (5, 5), (6, 6), (6, 7), (6, 8), (7, 9), (8, 10), (9, 10),
                  (9, 11), (10, 12), (10, 13)):
         cv.set(x - 6 + cx, y, glow(GOLD_CORE if y in (3, 9) else GOLD))
-    cv.set(cx - 2, 9, glow(GOLD))                      # a short branch on the other cheek
-    cv.set(cx - 1, 8, glow(GOLD))
 
 
 def d_fingers(cv: Canvas) -> None:
@@ -354,7 +352,7 @@ def d_seal(alpha: int) -> Callable[[Canvas], None]:
 def build() -> Model:
     m = Model("geometry.astral.dawn_mender", seed=41, ppu=2)
     P = porcelain()
-    PD = porcelain(hx("eee2cb"), hx("fff8ea"), hx("c2b299"))
+    PD = porcelain(hx("f2e2c6"), hx("fff6e4"), hx("c8b596"))
     RG = brass(RGOLD, RGOLD_L, RGOLD_D)
     CL = suit(CLAY, CLAY_L, CLAY_D, fibre=4)
     C = cloth()
@@ -556,7 +554,7 @@ def build_fragment() -> Model:
     m.bone("root", (0, 0, 0))
     spin = m.bone("spin", (0, 4, 0), parent="root")
     S, SD = chunk(), chunk(STONE_D, STONE, hx("5e574c"))
-    PC = chunk(IVORY, IVORY_L, IVORY_D, rim=0.9)
+    PC = chunk(IVORY, IVORY_L, IVORY_D, rim=0.7)
     spin.add((-3.6, 2.6, -2.2), (3.6, 3.2, 3.2), S, pivot=(-1.8, 4.2, -0.6), rotation=(18, 28, 12))
     spin.add((0.4, 4.0, -1.4), (2.8, 2.6, 2.4), PC, pivot=(1.8, 5.3, -0.2), rotation=(-24, 12, 38))
     spin.add((-1.2, 0.6, 0.6), (2.6, 2.0, 2.8), SD, pivot=(0.1, 1.6, 2.0), rotation=(36, -22, 14))
@@ -567,40 +565,38 @@ def build_fragment() -> Model:
     return m
 
 
-def block_texture(size: int = 16, seed: int = 9) -> Image.Image:
+def block_texture(size: int = 16, seed: int = 3, pieces: int = 4) -> Image.Image:
     """Mended stone: grey-cream stone broken into pieces and rejoined with bright gold seams. Tiles seamlessly."""
     rng = random.Random(seed)
-    pts = [(rng.uniform(0, size), rng.uniform(0, size)) for _ in range(7)]
-    tones = [rng.uniform(-0.10, 0.10) for _ in pts]
+    pts = [(rng.uniform(0, size), rng.uniform(0, size)) for _ in range(pieces)]
+    tones = [(-0.12, 0.0, 0.1, -0.05, 0.06, -0.09, 0.03)[i % 7] for i in range(pieces)]
     img = Image.new("RGBA", (size, size))
     px = img.load()
 
-    def cell(x: float, y: float):
-        best = []
+    def cell(x: float, y: float) -> int:
+        best = None
         for i, (cx, cy) in enumerate(pts):
             dx = min(abs(x - cx), size - abs(x - cx))
             dy = min(abs(y - cy), size - abs(y - cy))
-            best.append((math.hypot(dx, dy), i))
-        best.sort()
-        return best[0][1], best[1][0] - best[0][0]
+            d = math.hypot(dx, dy)
+            if best is None or d < best[0]:
+                best = (d, i)
+        return best[1]
 
+    grid = [[cell(x + 0.5, y + 0.5) for x in range(size)] for y in range(size)]
+    seam = [[grid[y][x] != grid[y][(x + 1) % size] or grid[y][x] != grid[(y + 1) % size][x] for x in range(size)]
+            for y in range(size)]
     for y in range(size):
         for x in range(size):
-            i, margin = cell(x + 0.5, y + 0.5)
-            right, _ = cell((x + 1.5) % size, y + 0.5)
-            below, _ = cell(x + 0.5, (y + 1.5) % size)
-            if right != i or below != i:                                   # a seam, one texel wide
-                r = rng.random()
-                col = GOLD_CORE if r < 0.22 else (GOLD_D if r > 0.9 else GOLD)
+            if seam[y][x]:                                                  # the gold, one texel wide
+                col = GOLD_CORE if rng.random() < 0.2 else GOLD
             else:
-                col = shade(STONE, tones[i] + (rng.random() - 0.5) * 0.09)
-                left, _ = cell((x - 0.5) % size, y + 0.5)
-                above, _ = cell(x + 0.5, (y - 0.5) % size)
-                if left != i or above != i:
-                    col = shade(col, -0.2)                                  # the shadow under a seam
-                elif rng.random() < 0.07:
-                    col = shade(col, -0.16)
-                elif rng.random() < 0.07:
+                col = shade(STONE, 0.1 + tones[grid[y][x]] + (rng.random() - 0.5) * 0.07)
+                if seam[(y - 1) % size][x] or seam[y][(x - 1) % size]:
+                    col = shade(col, -0.2)                                  # the shadow in the lee of a seam
+                elif rng.random() < 0.06:
+                    col = shade(col, -0.14)
+                elif rng.random() < 0.06:
                     col = shade(col, 0.12)
             px[x, y] = (col[0], col[1], col[2], 255)
     return img

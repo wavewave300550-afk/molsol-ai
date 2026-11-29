@@ -23,6 +23,8 @@ sys.path.insert(0, HERE)
 
 import animkit  # noqa: E402
 import icons  # noqa: E402
+import mender_anims as mda  # noqa: E402
+import mender_model as mdm  # noqa: E402
 import particles  # noqa: E402
 import sentinel_anims as sa  # noqa: E402
 import sentinel_model as sm  # noqa: E402
@@ -139,6 +141,43 @@ def build_sovereign():
     return model, anims
 
 
+def build_mender():
+    """Guardian No.003, its helper entity (the fragment) and the texture of the block it mends things with."""
+    model = mdm.build()
+    model.paint()
+    write_json(os.path.join(RP, "models", "entity", "dawn_mender.geo.json"),
+               model.geometry_json(bounds_w=9, bounds_h=7, offset_y=1.75))
+    tex = os.path.join(RP, mda.TEXTURE_PATH + ".png")
+    os.makedirs(os.path.dirname(tex), exist_ok=True)
+    model.texture.save(tex)
+    anims = mda.build_all()
+    _check_anims("mender", anims, model, mda.PARTICLE_ALIASES)
+    write_json(os.path.join(RP, "animations", "dawn_mender.animation.json"),
+               animkit.animations_file(list(anims.values())))
+    write_json(os.path.join(RP, "animation_controllers", "dawn_mender.animation_controllers.json"),
+               mda.controllers_file())
+    write_json(os.path.join(RP, "render_controllers", "dawn_mender.render_controllers.json"),
+               mda.render_controllers_file(mdm.GHOST_BONES))
+    write_json(os.path.join(RP, "entity", "dawn_mender.entity.json"), mda.client_entity(anims))
+
+    props = mda.prop_animations()
+    write_json(os.path.join(RP, "animations", "dawn_mender_props.animation.json"), animkit.animations_file(props))
+    by_name = {a.name: a for a in props}
+    frag = mdm.build_fragment()
+    frag.paint()
+    _check_anims("fragment", {mda.FRAGMENT_ANIM: by_name[mda.FRAGMENT_ANIM]}, frag, {})
+    write_json(os.path.join(RP, "models", "entity", "fragment.geo.json"),
+               frag.geometry_json(bounds_w=2, bounds_h=2, offset_y=0.25))
+    frag.texture.save(os.path.join(RP, "textures", "entity", "astral", "fragment.png"))
+    write_json(os.path.join(RP, "entity", "fragment.entity.json"),
+               mda.prop_client_entity(mda.FRAGMENT_ID, frag.identifier, "textures/entity/astral/fragment",
+                                      mda.FRAGMENT_ANIM))
+
+    os.makedirs(os.path.join(RP, "textures", "blocks"), exist_ok=True)
+    mdm.block_texture().save(os.path.join(RP, "textures", "blocks", "astral_mended_stone.png"))
+    return model, anims
+
+
 def build_icons(model) -> None:
     os.makedirs(os.path.join(RP, "textures", "items"), exist_ok=True)
     icons.item_icon().save(os.path.join(RP, "textures", "items", "astral_sigil.png"))
@@ -214,6 +253,7 @@ def main() -> None:
     model = build_model()
     anims = build_animations(model)
     sov_model, sov_anims = build_sovereign()
+    mnd_model, mnd_anims = build_mender()
     particle_ids = particles.build(RP)
     build_icons(model)
     sound_defs = {} if "--no-sounds" in sys.argv else build_sounds()
@@ -221,6 +261,7 @@ def main() -> None:
     addon = package()
     n_files = sum(len(f) for _, _, f in os.walk(BUILD))
     print(f"No.001: {model.stats()} animations: {len(anims)}   No.002: {sov_model.stats()} animations: {len(sov_anims)}")
+    print(f"No.003: {mnd_model.stats()} animations: {len(mnd_anims)}")
     print(f"particles: {len(particle_ids)}  sounds: {len(sound_defs)}")
     print(f"packs: {n_files} files -> {os.path.relpath(addon, ROOT)} ({os.path.getsize(addon) / 1024:.0f} KiB)")
 

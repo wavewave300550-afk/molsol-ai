@@ -5,6 +5,7 @@ Everything is generated: `build(rp_dir)` writes
     particles/astral_*.particle.json
     textures/particle/astral_sprites.png      (4x4 sheet of 32 px sprites, white + alpha, tinted per effect)
     textures/particle/astral_dial.png         (256 px clock dial used by the time-stop shock rings)
+    textures/particle/astral_mender.png       (two 16 px debris chips in colour, for the Dawn Mender's fragments)
     fogs/astral_timestop.fog.json
 and returns the list of particle identifiers (used by validation and by the script's FX table).
 """
@@ -23,6 +24,8 @@ SPRITES = {"glow": (0, 0), "spark": (1, 0), "ring": (2, 0), "flash": (3, 0),
            "streak": (0, 1), "wisp": (1, 1), "clock": (2, 1), "shard": (3, 1), "mote": (0, 2)}
 SPRITE_TEX = "textures/particle/astral_sprites"
 DIAL_TEX = "textures/particle/astral_dial"
+MENDER_TEX = "textures/particle/astral_mender"
+CHIP = 16                 # cell size of the debris-chip sheet
 AGE = "(v.particle_age / v.particle_lifetime)"
 
 
@@ -416,6 +419,116 @@ def recoloured(prefix: str, palette: Dict[str, List[float]]) -> Dict[str, dict]:
     return out
 
 
+# The Dawn Mender's light: rose-gold. The aura runs pale pink-gold -> rose-gold -> deep rose, with gold motes.
+ROSE_PALETTE = {"VIOLET": [1.0, 0.66, 0.56], "VIOLET_D": [0.90, 0.42, 0.46], "LILAC": [1.0, 0.86, 0.74],
+                "CYAN": [1.0, 0.82, 0.42]}
+SEAM_GOLD = [1.0, 0.81, 0.27]
+SEAM_CORE = [1.0, 0.96, 0.74]
+ROSE_GOLD = ROSE_PALETTE["VIOLET"]
+DUST = [0.93, 0.89, 0.80]
+
+
+def chip_texture() -> Image.Image:
+    """Two debris chips side by side (in colour, hard-edged): broken stone with a glint of the gold seam."""
+    import random
+    rng = random.Random(4)
+    img = Image.new("RGBA", (CHIP * 2, CHIP), (0, 0, 0, 0))
+    px = img.load()
+    stone, gold, core = (182, 173, 156), (255, 207, 69), (255, 244, 189)
+    shapes = (lambda x, y: 3 <= x <= 12 and 3 <= y <= 12 and not (x + y < 8) and not (x - y > 7),
+              lambda x, y: 2 <= x <= 13 and 4 <= y <= 11 and not (x + (15 - y) < 8) and not (x + y > 22))
+    seams = (lambda x, y: abs((x - 4) - (y - 3) * 0.9) < 0.8, lambda x, y: abs((y - 5) - (x - 3) * 0.35) < 0.7)
+    for i, (inside, seam) in enumerate(zip(shapes, seams)):
+        for y in range(CHIP):
+            for x in range(CHIP):
+                if not inside(x, y):
+                    continue
+                edge = not all(inside(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                f = 0.86 + rng.random() * 0.22 - (y - 8) * 0.012
+                col = tuple(int(min(255, c * f)) for c in stone)
+                if edge:
+                    col = tuple(int(c * 0.66) for c in col)
+                if seam(x, y):
+                    col = core if rng.random() < 0.35 else gold
+                px[i * CHIP + x, y] = (*col, 255)
+    return img
+
+
+def mender_effects() -> Dict[str, dict]:
+    """Effects only the Dawn Mender uses (on top of its recoloured copy of the common set)."""
+    fx: Dict[str, dict] = {}
+
+    # --- a flying piece of debris. The script aims every one of them:
+    #     variable.dx / dy / dz (unit direction, plain floats), variable.speed (blocks / s), variable.life (seconds).
+    fx["astral:mnd_fragment"] = _effect("astral:mnd_fragment", {
+        "minecraft:emitter_initialization": {
+            "creation_expression": "variable.speed = variable.speed ?? 6.0; variable.life = variable.life ?? 1.0;"
+                                   "variable.dx = variable.dx ?? 0.0; variable.dy = variable.dy ?? 1.0;"
+                                   "variable.dz = variable.dz ?? 0.0;"},
+        "minecraft:emitter_rate_instant": {"num_particles": 1},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_point": {"offset": [0, 0, 0], "direction": ["v.dx", "v.dy", "v.dz"]},
+        "minecraft:particle_initial_speed": "v.speed",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": "Math.random(-240, 240)"},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "v.life"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0, 0], "linear_drag_coefficient": 0},
+        "minecraft:particle_appearance_billboard": {
+            "size": [f"(0.085 + v.particle_random_1 * 0.05) * (1 - Math.pow({AGE}, 8))",
+                     f"(0.085 + v.particle_random_1 * 0.05) * (1 - Math.pow({AGE}, 8))"],
+            "facing_camera_mode": "lookat_xyz",
+            "uv": {"texture_width": CHIP * 2, "texture_height": CHIP,
+                   "uv": [f"Math.floor(v.particle_random_2 * 1.999) * {CHIP}", 0], "uv_size": [CHIP, CHIP]}},
+        "minecraft:particle_appearance_tinting": {"color": [1, 1, 1, 1]},
+    }, texture=MENDER_TEX, material="particles_alpha")
+
+    # --- Mending Touch: soft motes rising around whoever was healed (spawn at the middle of the body)
+    fx["astral:mnd_mend"] = _effect("astral:mnd_mend", {
+        "minecraft:emitter_rate_steady": {"spawn_rate": 34, "max_particles": 24},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.5},
+        "minecraft:emitter_shape_box": {"offset": [0, -0.1, 0], "half_dimensions": [0.45, 0.65, 0.45],
+                                        "direction": ["Math.random(-0.15, 0.15)", 1, "Math.random(-0.15, 0.15)"]},
+        "minecraft:particle_initial_speed": "Math.random(0.5, 1.1)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.45, 0.7)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.5, 0], "linear_drag_coefficient": 0.9},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.06 + v.particle_random_1 * 0.07) * (0.75 + 0.25 * Math.sin(v.particle_age * 540 + v.particle_random_2 * 360))"
+            f" * (1 - {AGE} * 0.5)", "mote"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 0.0), 0.15: _c(SEAM_CORE, 0.95),
+                                                        0.55: _c(ROSE_GOLD, 0.85), 1.0: _c(ROSE_PALETTE["VIOLET_D"], 0.0)}),
+    })
+
+    # --- a block snapping back into place: its seams flash gold, one block across
+    comps = {
+        "minecraft:emitter_rate_instant": {"num_particles": 9},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_box": {"offset": [0, 0, 0], "half_dimensions": [0.5, 0.5, 0.5], "surface_only": True,
+                                        "direction": "outwards"},
+        "minecraft:particle_initial_speed": "Math.random(0.2, 0.9)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": 160},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.16, 0.32)"},
+        "minecraft:particle_motion_dynamic": {"linear_drag_coefficient": 3},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.16 + v.particle_random_1 * 0.16) * (1 - {AGE} * {AGE})", "spark"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.3: _c(SEAM_CORE, 1.0),
+                                                        0.7: _c(SEAM_GOLD, 0.9), 1.0: _c(SEAM_GOLD, 0.0)}),
+    }
+    fx["astral:mnd_seam"] = _effect("astral:mnd_seam", comps)
+
+    # --- the cage letting go: a small puff of pale dust
+    comps = _burst(7, 0.3)
+    comps.update({
+        "minecraft:particle_initial_speed": "Math.random(0.4, 1.3)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.45, 0.85)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.4, 0], "linear_drag_coefficient": 2.5},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.22 + v.particle_random_1 * 0.2) * (0.5 + {AGE} * 0.9)", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(DUST, 0.0), 0.15: _c(DUST, 0.6),
+                                                        1.0: [0.78, 0.73, 0.66, 0.0]}),
+    })
+    fx["astral:mnd_dust"] = _effect("astral:mnd_dust", comps)
+    return fx
+
+
 def obelisk_dust() -> dict:
     """Ring of stone dust thrown out when the obelisk lands."""
     return _effect("astral:obelisk_dust", {
@@ -447,6 +560,8 @@ def build(rp_dir: str) -> List[str]:
     fx = effects()
     fx.update(recoloured("sov", GOLD_PALETTE))
     fx["astral:obelisk_dust"] = obelisk_dust()
+    fx.update(recoloured("mnd", ROSE_PALETTE))
+    fx.update(mender_effects())
     os.makedirs(os.path.join(rp_dir, "particles"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "textures", "particle"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "fogs"), exist_ok=True)
@@ -457,6 +572,7 @@ def build(rp_dir: str) -> List[str]:
             f.write("\n")
     sprite_sheet().save(os.path.join(rp_dir, SPRITE_TEX + ".png"))
     dial_texture().save(os.path.join(rp_dir, DIAL_TEX + ".png"))
+    chip_texture().save(os.path.join(rp_dir, MENDER_TEX + ".png"))
     with open(os.path.join(rp_dir, "fogs", "astral_timestop.fog.json"), "w", encoding="utf-8") as f:
         json.dump(fog(), f, indent=2)
         f.write("\n")
