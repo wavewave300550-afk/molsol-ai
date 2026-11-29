@@ -816,6 +816,18 @@ export const world = {
     return e && e.__valid ? e : undefined;
   },
   sendMessage() {},
+  __dyn: new Map(),
+  getDynamicProperty(k) {
+    reading("world.getDynamicProperty");
+    return this.__dyn.get(k);
+  },
+  setDynamicProperty(k, v) {
+    mutating("world.setDynamicProperty");
+    if (v !== undefined && !["string", "number", "boolean"].includes(typeof v)) issue(`bad world dynamic property value for ${k}`);
+    if (typeof v === "string" && v.length > 32767) throw new Error("dynamic property string too long");
+    if (v === undefined) this.__dyn.delete(k);
+    else this.__dyn.set(k, v);
+  },
 };
 
 // ------------------------------------------------------------------ test drivers

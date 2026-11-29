@@ -15,6 +15,8 @@ export { launchShot, spawnProp } from "./props.js";
 export type { ShotOptions } from "./props.js";
 export { ledger, CAGE_BLOCK } from "./ledger.js";
 export type { BlockRecord } from "./ledger.js";
+export { borrowBlock, returnBlock, startLoans, loansOut } from "./borrow.js";
+export type { Loan } from "./borrow.js";
 export { rewind } from "./rewind.js";
 export type { RewindResult } from "./rewind.js";
 export { launchDrone, removeProp } from "./props.js";

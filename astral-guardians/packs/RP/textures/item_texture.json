@@ -13,6 +13,9 @@
     },
     "astral_sigil_dusk": {
       "textures": "textures/items/astral_sigil_dusk"
+    },
+    "astral_sigil_vernal": {
+      "textures": "textures/items/astral_sigil_vernal"
     }
   }
 }

@@ -57,6 +57,11 @@ const NEVER = new RegExp(
     ].join("|"),
 );
 
+/** A single ordinary block: no contents, no state the API cannot capture, not technical. */
+export function isPlainBlock(typeId: string): boolean {
+    return !NEVER.test(typeId);
+}
+
 export interface Drop {
     typeId: string;
     amount: number;

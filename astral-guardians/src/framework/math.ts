@@ -49,6 +49,18 @@ export function isFiniteVec(a: Vector3 | undefined): a is Vector3 {
     return !!a && Number.isFinite(a.x) && Number.isFinite(a.y) && Number.isFinite(a.z);
 }
 
+/**
+ * The `maxDistance` to hand to a raycast (getBlockFromRay, getBlockFromViewDirection,
+ * getEntitiesFromViewDirection) that has to reach `distance` blocks.
+ *
+ * The engine reads that option as a whole number of blocks - it is an int32 in the native binding,
+ * although the typings say `number` - so a fraction is dropped: 5.5 reaches 5 blocks and 0.8 reaches
+ * none. Ask for the next whole block and compare the hit against the real distance yourself.
+ */
+export function rayReach(distance: number): number {
+    return Number.isFinite(distance) ? Math.max(1, Math.ceil(distance)) : 1;
+}
+
 /** Horizontal unit vector a Minecraft yaw (degrees) faces: yaw 0 = +Z (south), yaw 90 = -X (west). */
 export function yawForward(yaw: number): Vector3 {
     const r = yaw * DEG;

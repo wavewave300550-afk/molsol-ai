@@ -15,6 +15,7 @@ export const CONFIG = {
         "astral:noon_sovereign": "astral:sigil_noon",
         "astral:dawn_mender": "astral:sigil_dawn",
         "astral:dusk_lamplighter": "astral:sigil_dusk",
+        "astral:vernal_warden": "astral:sigil_vernal",
     } as Record<string, string>,
     /** Hand every player the controllers the first time they join a world. */
     giveControllerOnFirstJoin: true,

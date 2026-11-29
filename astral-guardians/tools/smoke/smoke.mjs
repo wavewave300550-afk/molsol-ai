@@ -84,6 +84,9 @@ const lamplighter = await import(pathToFileURL(path.join(tmp, "scripts", "guardi
 const { Pose: LPose, TIME: LT } = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "dusk_lamplighter", "poses.js")).href);
 const { rewind } = await import(pathToFileURL(path.join(tmp, "scripts", "framework", "rewind.js")).href);
 const L = lamplighter.TUNING;
+const warden = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "vernal_warden", "index.js")).href);
+const { Pose: WPose, TIME: WT } = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "vernal_warden", "poses.js")).href);
+const W = warden.TUNING;
 
 // ------------------------------------------------------------------ tiny assertion kit
 let passed = 0;
@@ -116,6 +119,11 @@ const ow = (() => {
 const SOVEREIGN = "astral:noon_sovereign";
 const guardians = (dim = ow) => dim.__all().filter((e) => e.typeId === GUARDIAN);
 const sovereigns = (dim = ow) => dim.__all().filter((e) => e.typeId === SOVEREIGN);
+const WARDEN = "astral:vernal_warden";
+const wardens = (dim = ow) => dim.__all().filter((e) => e.typeId === WARDEN);
+const sproutlings = () => ow.__all().filter((e) => e.typeId === "astral:sproutling");
+const brambles = () => ow.__all().filter((e) => e.typeId === "astral:bramble");
+const blooms = () => ow.__all().filter((e) => e.typeId === "astral:thornbloom");
 const LAMP = "astral:dusk_lamplighter";
 const lamps = (dim = ow) => dim.__all().filter((e) => e.typeId === LAMP);
 const moths = () => ow.__all().filter((e) => e.typeId === "astral:cinder_moth");
@@ -180,14 +188,16 @@ eq(__issues.length, 0, "no API use during early execution");
 const commands = __test.boot();
 check(commands.some((c) => c.def.name === "astral:sigil"), "custom command astral:sigil registered");
 check(!commands.some((c) => c.def.name === "astral:guardian"), "guardians are chosen by their sigils, not by a command");
-const SIGILS = ["astral:sigil", "astral:sigil_noon", "astral:sigil_dawn", "astral:sigil_dusk"];
+const SIGILS = ["astral:sigil", "astral:sigil_noon", "astral:sigil_dawn", "astral:sigil_dusk", "astral:sigil_vernal"];
 eq(framework.list().map((d) => framework.itemOf(d)).join(","), SIGILS.join(","), "every guardian has its own controller item");
 /** Put the sigil of guardian No.n into the player's hand (a fresh player holds them in slots 0-3). */
 const equip = (p, n) => {
   p.selectedSlotIndex = n - 1;
   tick(2);
 };
-eq(framework.list().length, 4, "four guardians registered");
+eq(framework.list().length, 5, "five guardians registered");
+eq(framework.list()[4].id, WARDEN, "No.005 is the Vernal Warden");
+for (const [name, id] of Object.entries(warden.VernalWarden.sounds)) check(id in soundDefs, `No.005 sound for ${name} exists`);
 eq(framework.list()[3].id, LAMP, "No.004 is the Dusk Lamplighter");
 for (const [name, id] of Object.entries(lamplighter.DuskLamplighter.sounds)) check(id in soundDefs, `No.004 sound for ${name} exists`);
 eq(framework.list()[2].id, MENDER, "No.003 is the Dawn Mender");
@@ -202,7 +212,7 @@ begin("join");
 const alice = __test.join("Alice", ow, { x: 0, y: 64, z: 0 });
 tick(2);
 eq(alice.__inv.getItem(0)?.typeId, SIGIL, "new player receives the sigil");
-eq([0, 1, 2, 3].map((i) => alice.__inv.getItem(i)?.typeId).join(","), SIGILS.join(","), "one sigil for each guardian");
+eq([0, 1, 2, 3, 4].map((i) => alice.__inv.getItem(i)?.typeId).join(","), SIGILS.join(","), "one sigil for each guardian");
 check(alice.messages.length === 1, "new player gets one explanatory message");
 __test.respawn(alice);
 tick(2);
@@ -770,7 +780,7 @@ alice.selectedSlotIndex = 0;
 tick(20);
 gesture(alice);
 eq(session(alice).def.id, GUARDIAN, "sneak+jump never switches guardians");
-alice.selectedSlotIndex = 8; // an empty slot
+alice.selectedSlotIndex = alice.__inv.slots.findIndex((x) => !x); // an empty slot
 tick(4);
 eq(session(alice).def.id, GUARDIAN, "an empty hand changes nothing");
 equip(alice, 2);
@@ -1765,7 +1775,7 @@ const host = mob("minecraft:villager_v2", 0, 64, 3);
 const ogre = mob("minecraft:zombie", 4, 64, 6, 40);
 const doomed = mob("minecraft:zombie", -5, 64, 6, 20);
 ow.__setBlock(-2, 64, 2, "minecraft:stone");
-carol.__inv.setItem(4, new ItemStack("minecraft:diamond", 1));
+carol.__inv.setItem(7, new ItemStack("minecraft:diamond", 1));
 tick(640); // more than thirty seconds pass: this is the state LAST LIGHT will reach back to
 carol.__lookAt({ x: 0, y: 64.9, z: 3 });
 t0 = now();
@@ -1794,7 +1804,7 @@ carol.location = { x: 3, y: 64, z: -2 };
 carol.__health.currentValue = 9;
 ogre.location = { x: 1, y: 64, z: 3.5 };
 vanish(doomed); // something dies
-carol.__inv.setItem(4, undefined); // something is used up
+carol.__inv.setItem(7, undefined); // something is used up
 __test.placeBlock(carol, { x: 2, y: 64, z: 2 }, "minecraft:oak_planks");
 __test.breakBlock(carol, { x: -2, y: 64, z: 2 }, [{ typeId: "minecraft:cobblestone" }]);
 __test.placeBlock(carol, { x: 5, y: 64, z: 5 }, "minecraft:dirt");
@@ -1819,7 +1829,7 @@ eq(hp(carol), 20, "with the health they had then");
 check(dist(ogre.location, { x: 4, y: 64, z: 6 }) < 0.3 || ogre.__knockbacks.length > 0, "the attacker is put back too");
 eq(hp(ogre), 40 - L.lastLight.damage, "its health is restored - and then the blast goes with it into the past");
 check(!doomed.isValid, "what died stays dead");
-eq(carol.__inv.getItem(4), undefined, "what was used up stays used: inventories are never rewound");
+eq(carol.__inv.getItem(7), undefined, "what was used up stays used: inventories are never rewound");
 eq(blockAt(2, 64, 2), "minecraft:air", "a block placed since is taken up again");
 eq(groundItems("minecraft:oak_planks").reduce((n, e) => n + e.__item.amount, 0), 1, "and handed back as an item");
 eq(blockAt(-2, 64, 2), "minecraft:stone", "a block broken since is whole again");
@@ -1887,6 +1897,275 @@ equip(carol, 1);
 summon(carol);
 eq(session(carol).def.id, GUARDIAN, "back on No.001 for the closing checks");
 eq(session(carol).state, "active", "and active");
+
+// ================================================================== No.005 - select and summon
+begin("No.005 summon");
+const allItems = () => ow.__all().filter((e) => e.typeId === "minecraft:item");
+const aimAtBlock = (id) => {
+  ow.__blocks.clear();
+  if (id) ow.__setBlock(0, 65, 4, id);
+  ow.__walls.length = 0;
+  ow.__walls.push({ axis: "z", at: 4 });
+  carol.__lookAt({ x: 0.5, y: 65.5, z: 4 });
+};
+cleanupMobs();
+gesture(carol);
+tick(TIME.desummonLength + 30);
+carol.location = { x: 0, y: 64, z: 0 };
+carol.__rotation = { x: 0, y: 0 };
+equip(carol, 5);
+eq(session(carol).def.id, WARDEN, "the Vernal Sigil selects No.005");
+t0 = now();
+__test.use(carol);
+eq(wardens().length, 1, "use summons the Vernal Warden");
+tick(WT.summonLength + 18);
+eq(session(carol).state, "active", "No.005 becomes active");
+eq(soundsSince(t0, "astral.vrn_name_voice"), 1, "it speaks its name once on arrival");
+check(particlesSince(t0, "astral:vrn_owner_aura") >= 1, "the owner wears the golden-green aura");
+press(carol, InputButton.Sneak);
+const names5 = [];
+for (let i = 0; i < 5; i++) {
+  __test.use(carol);
+  tick(5);
+  names5.push(session(carol).ability.name);
+}
+release(carol, InputButton.Sneak);
+eq(names5.join(","), "Wild Seed,Graft,Thornbloom,QUICKENING,Budburst", "sneak+use cycles the Warden's five abilities");
+tick(6);
+
+// ================================================================== No.005 - 1 Budburst
+begin("No.005 budburst");
+z1 = mob("minecraft:zombie", 0.5, 64, 3.2, 200);
+t0 = now();
+__test.use(carol);
+eq(pose(carol), WPose.Barrage, "barrage pose");
+eq(soundsSince(t0, "astral.vrn_barrage_voice"), 1, "the Warden's own barrage cry");
+tick(W.budburst.hits * WT.barrageBeat + WT.barrageEndImpact + 2);
+eq(hp(z1), 200 - W.budburst.hits * W.budburst.damage - W.budburst.finisher, "thirty blows and a finisher");
+tick(WT.barrageEndLength);
+eq(pose(carol), WPose.Idle, "idle after the barrage");
+cleanupMobs();
+tick(10);
+
+// ================================================================== No.005 - 2 Wild Seed
+begin("No.005 wild seed");
+selectAbility(carol, 1);
+__test.use(carol);
+tick(5);
+check(!session(carol).action, "without a block in reach nothing is woken");
+check(hud(carol).includes("Look at a block"), "and the action bar says so");
+tick(40);
+aimAtBlock("minecraft:stone");
+prey = mob("minecraft:zombie", 6, 64, 10, 40); // too far from the block for a bramble: an animal is needed
+t0 = now();
+__test.use(carol);
+eq(pose(carol), WPose.Sow, "sowing pose");
+eq(blockAt(0, 65, 4), "minecraft:stone", "the block is itself until the hand touches it");
+tick(WT.sowImpact + 1);
+eq(blockAt(0, 65, 4), "minecraft:air", "the block has become a creature");
+eq(sproutlings().length, 1, "a sproutling is born");
+eq(soundsSince(t0, "astral.vrn_life"), 1, "with the sound of something coming alive");
+check(particlesSince(t0, "astral:vrn_life") >= 1, "and a burst of leaves");
+eq(JSON.parse(world.getDynamicProperty("astral:loans")).length, 1, "the borrowed block is written down in the world's data");
+ow.__walls.length = 0;
+tick(70);
+check(hp(prey) < 40, "the sproutling hunts the enemy down");
+check(soundsSince(t0, "astral.vrn_bite") >= 1, "and bites");
+eq(allItems().length, 0, "no item exists while the block is a creature");
+tick(W.seed.sproutLife);
+eq(sproutlings().length, 0, "its time runs out");
+eq(blockAt(0, 65, 4), "minecraft:stone", "and it is the same block again, in the same place");
+eq(soundsSince(t0, "astral.vrn_revert"), 1, "with a sound");
+eq(allItems().length, 0, "nothing was created along the way");
+eq(world.getDynamicProperty("astral:loans"), undefined, "the loan is struck from the world's data");
+cleanupMobs();
+// its place is built over meanwhile: it comes back as its own item
+resetCooldowns(carol);
+tick(12);
+aimAtBlock("minecraft:stone");
+__test.use(carol);
+tick(WT.sowLength + 2);
+eq(sproutlings().length, 1, "a second sproutling");
+ow.__setBlock(0, 65, 4, "minecraft:oak_planks");
+gesture(carol); // the Warden is dismissed: what it woke goes back to sleep at once
+tick(8);
+eq(sproutlings().length, 0, "dismissing the Warden ends its creatures");
+eq(blockAt(0, 65, 4), "minecraft:oak_planks", "what was built in its place is not overwritten");
+eq(groundItems("minecraft:stone").reduce((n, e) => n + e.__item.amount, 0), 1, "the block returns as its own item: neither lost nor doubled");
+for (const e of allItems()) vanish(e);
+tick(TIME.desummonLength + 30);
+summon(carol);
+tick(WT.summonLength + 4);
+// things with contents cannot be brought to life
+resetCooldowns(carol);
+tick(12);
+aimAtBlock("minecraft:chest");
+__test.use(carol);
+tick(WT.sowImpact + 3);
+eq(blockAt(0, 65, 4), "minecraft:chest", "a chest is left alone");
+eq(sproutlings().length, 0, "and no creature is made of it");
+tick(4);
+check(hud(carol).includes("cannot be brought to life"), "the action bar says so");
+tick(WT.sowLength);
+// no more than three at a time
+for (let i = 0; i < 4; i++) {
+  resetCooldowns(carol);
+  tick(12);
+  aimAtBlock("minecraft:stone");
+  __test.use(carol);
+  tick(WT.sowLength + 2);
+}
+eq(sproutlings().length, W.seed.perOwner, "at most three sproutlings per player");
+eq(blockAt(0, 65, 4), "minecraft:stone", "the fourth block stays a block");
+check(hud(carol).includes("3 sproutlings") || hud(carol).includes("No more sproutlings"), "the action bar keeps count");
+ow.__walls.length = 0;
+__test.leave(carol);
+tick(8);
+eq(sproutlings().length, 0, "when their maker leaves the game they are gone");
+eq(blockAt(0, 65, 4), "minecraft:stone", "the first block is back in its place");
+eq(groundItems("minecraft:stone").reduce((n, e) => n + e.__item.amount, 0), 3, "and the three borrowed from the same spot come back as items: four stones went in, four came out");
+eq(world.getDynamicProperty("astral:loans"), undefined, "no loan is left open");
+for (const e of allItems()) vanish(e);
+ow.__blocks.clear();
+const hana = __test.join("Hana", ow, { x: 0, y: 64, z: 0 });
+tick(2);
+equip(hana, 5);
+summon(hana);
+tick(WT.summonLength + 10);
+const aimHana = (id) => {
+  ow.__blocks.clear();
+  if (id) ow.__setBlock(0, 65, 4, id);
+  ow.__walls.length = 0;
+  ow.__walls.push({ axis: "z", at: 4 });
+  hana.__lookAt({ x: 0.5, y: 65.5, z: 4 });
+};
+// with an enemy at hand, a bramble grows from the block instead - and the block stays
+selectAbility(hana, 1);
+z1 = mob("minecraft:zombie", 0.5, 64, 5.5, 40);
+aimHana("minecraft:stone");
+t0 = now();
+__test.use(hana);
+tick(WT.sowImpact + 1);
+eq(brambles().length, 1, "a bramble grows");
+eq(sproutlings().length, 0, "not a sproutling");
+eq(blockAt(0, 65, 4), "minecraft:stone", "the block it grows from stays where it is");
+eq(soundsSince(t0, "astral.vrn_grow"), 1, "growing sound");
+ow.__walls.length = 0;
+tick(30);
+check(hp(z1) < 40, "the bramble tears at the enemy beside it");
+check(!!z1.getEffect("slowness"), "and holds it fast");
+check(soundsSince(t0, "astral.vrn_snare") >= 1, "snaring sound");
+tick(W.seed.brambleLife);
+eq(brambles().length, 0, "then it withers");
+cleanupMobs();
+ow.__blocks.clear();
+hana.__rotation = { x: 0, y: 0 };
+resetCooldowns(hana);
+tick(12);
+
+// ================================================================== No.005 - 3 Graft
+begin("No.005 graft");
+selectAbility(hana, 2);
+hana.__health.currentValue = 8;
+t0 = now();
+__test.use(hana);
+eq(pose(hana), WPose.Graft, "grafting pose");
+tick(WT.graftImpact + 1);
+eq(hp(hana), 8 + W.graft.selfHeal, "with nobody in sight the Warden tends its own master");
+eq(soundsSince(t0, "astral.vrn_heal"), 1, "healing sound");
+check(particlesSince(t0, "astral:vrn_heal") >= 1, "healing motes");
+tick(WT.graftLength);
+resetCooldowns(hana);
+tick(12);
+z1 = mob("minecraft:zombie", 0, 64, 5, 20);
+z1.__health.currentValue = 5;
+hana.__lookAt({ x: 0, y: 64.9, z: 5 });
+__test.use(hana);
+tick(WT.graftImpact + 1);
+eq(hp(z1), 5 + W.graft.heal, "the creature in sight is healed by the full amount");
+eq(hp(hana), 8 + W.graft.selfHeal, "and the owner is not, this time");
+tick(WT.graftLength);
+check(session(hana).cooldownLeft("graft", now()) > 200, "Graft has its own cooldown");
+cleanupMobs();
+hana.__health.currentValue = 20;
+hana.__rotation = { x: 0, y: 0 };
+tick(12);
+
+// ================================================================== No.005 - 4 Thornbloom
+begin("No.005 thornbloom");
+selectAbility(hana, 3);
+t0 = now();
+__test.use(hana);
+eq(pose(hana), WPose.Bloom, "planting pose");
+tick(WT.bloomImpact + 1);
+eq(blooms().length, 1, "a thornbloom opens");
+eq(soundsSince(t0, "astral.vrn_bloom"), 1, "with its own sound");
+tick(WT.bloomLength);
+const thug = mob("minecraft:zombie", 1, 64, 1, 40);
+check(__test.melee(thug, hana, 6) === true, "a blow still lands on the owner");
+eq(hp(hana), 14, "and hurts");
+eq(hp(thug), 40 - 6, "but the one who struck receives the same blow back");
+eq(soundsSince(t0, "astral.vrn_reflect"), 1, "with a crack of thorns");
+check(particlesSince(t0, "astral:vrn_reflect") >= 1, "drawn from the flower to the attacker");
+tick(12);
+hana.location = { x: 12, y: 64, z: 0 }; // out of the flower's reach
+thug.location = { x: 13, y: 64, z: 1 };
+__test.melee(thug, hana, 4);
+eq(hp(thug), 34, "away from the flower nothing is returned");
+hana.location = { x: 0, y: 64, z: 0 };
+thug.location = { x: 1, y: 64, z: 1 };
+tick(W.bloom.life);
+eq(blooms().length, 0, "the flower fades");
+__test.melee(thug, hana, 2);
+eq(hp(thug), 34, "and with it the protection");
+check(session(hana).cooldownLeft("bloom", now()) > 100, "Thornbloom has its own cooldown");
+cleanupMobs();
+hana.__health.currentValue = 20;
+resetCooldowns(hana);
+tick(12);
+
+// ================================================================== No.005 - U QUICKENING
+begin("No.005 quickening");
+selectAbility(hana, 4);
+__test.use(hana);
+tick(5);
+check(!session(hana).action, "without an enemy in sight the ultimate does not start");
+tick(40);
+const q1 = mob("minecraft:zombie", 0, 64, 5, 40);
+const q2 = mob("minecraft:zombie", 2, 64, 6, 40);
+spared = mob("minecraft:villager_v2", -2, 64, 5);
+hana.__lookAt({ x: 0, y: 64.9, z: 5 });
+t0 = now();
+__test.use(hana);
+eq(pose(hana), WPose.Overload, "ultimate pose");
+eq(soundsSince(t0, "astral.vrn_overload_voice"), 1, "the announcement");
+tick(WT.overloadImpact + 1);
+eq(hp(q1), 40 - W.quickening.damage, "life is driven into the enemy");
+eq(hp(q2), 40 - W.quickening.damage, "and into the one beside it");
+eq(hp(spared), 20, "villagers are spared");
+check(!!q1.getEffect("slowness") && !!q1.getEffect("weakness"), "its body can no longer keep up");
+eq(soundsSince(t0, "astral.vrn_overload_hit"), 1, "impact sound");
+tick(WT.overloadLength);
+check(hud(hana).includes("QUICKENED"), "the action bar counts the quickening down");
+check(__test.melee(q1, hana, 4) === false, "its first blow goes astray");
+tick(12);
+check(__test.melee(q1, hana, 4) === true, "its second lands");
+tick(12);
+check(__test.melee(q1, hana, 4) === false, "its third goes astray again: only every second blow connects");
+eq(hp(hana), 16, "so it does half the harm it meant to");
+tick(40);
+check(soundsSince(t0, "astral.vrn_heartbeat") >= 4, "its heart is heard hammering");
+check(particlesSince(t0, "astral:vrn_overload") >= 4, "and seen");
+tick(W.quickening.duration);
+check(__test.melee(q1, hana, 1) === true, "when it wears off its blows land again");
+tick(12);
+check(__test.melee(q1, hana, 1) === true, "every time");
+check(!hud(hana).includes("QUICKENED"), "and the countdown is gone");
+check(session(hana).cooldownLeft("quickening", now()) > 900, "the ultimate has a long cooldown");
+cleanupMobs();
+__test.leave(hana);
+tick(4);
+eq(wardens().length, 0, "the Warden leaves with its owner");
 
 // ================================================================== report
 console.warn = realWarn;

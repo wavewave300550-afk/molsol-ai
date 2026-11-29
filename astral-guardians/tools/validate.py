@@ -25,6 +25,7 @@ import sentinel_anims as sa  # noqa: E402
 import sovereign_anims as sva  # noqa: E402
 import mender_anims as mva  # noqa: E402
 import lamplighter_anims as lva  # noqa: E402
+import warden_anims as wva  # noqa: E402
 
 BP = os.path.join(ROOT, "build", "behavior_packs", "AstralGuardians_BP")
 RP = os.path.join(ROOT, "build", "resource_packs", "AstralGuardians_RP")
@@ -324,6 +325,8 @@ fragment = check_entity("fragment", False)
 lamplighter = check_guardian("dusk_lamplighter", lva, "dusk_lamplighter")
 moth = check_entity("cinder_moth", False)
 bubble = check_entity("haze_bubble", False)
+warden = check_guardian("vernal_warden", wva, "vernal_warden")
+warden_props = [check_entity(n, False) for n in ("sproutling", "bramble", "thornbloom")]
 
 # --------------------------------------------------------------------------- 6. custom blocks
 BLOCK_COMPONENTS = {"minecraft:destructible_by_mining", "minecraft:destructible_by_explosion", "minecraft:loot", "minecraft:geometry",
@@ -381,16 +384,16 @@ if ok(os.path.isfile(sd_path), "sounds/sound_definitions.json missing (build wit
 # --------------------------------------------------------------------------- 8. script <-> packs
 ts = src_text()
 entity_ids = {sentinel["ident"], sovereign["ident"], shard["ident"], obelisk["ident"], mender["ident"], fragment["ident"],
-              lamplighter["ident"], moth["ident"], bubble["ident"]}
+              lamplighter["ident"], moth["ident"], bubble["ident"], warden["ident"]} | {w["ident"] for w in warden_props}
 for sid in sorted(set(re.findall(r'"(astral\.[a-z_0-9]+)"', ts))):
     ok(sid in sound_ids, f"script plays unknown sound {sid}")
 known = (particle_ids | fog_ids | entity_ids | block_ids | set(items) | set(sentinel["props"]) | {
-    "astral:decay",
+    "astral:decay", "astral:loans",
     item["description"]["identifier"], "astral:owner", "astral:got_sigil", "astral:guardian", "astral:ability",
     "astral:locked", "astral:sigil", "astral:reset", "astral:bind", "astral:list", "astral:debug"})
 for pid in sorted(set(re.findall(r'"(astral:[a-z_0-9]+)"', ts))):
     ok(pid in known, f"script references unknown identifier {pid}")
-for name in ("midnight_sentinel", "noon_sovereign", "dawn_mender", "dusk_lamplighter"):
+for name in ("midnight_sentinel", "noon_sovereign", "dawn_mender", "dusk_lamplighter", "vernal_warden"):
     gts = read_ts(os.path.join("guardians", name, "index.ts"))
     m = re.search(r'entityType:\s*"([^"]+)"', gts)
     ok(bool(m) and m.group(1) in entity_ids, f"{name}: entityType is not a pack entity")
