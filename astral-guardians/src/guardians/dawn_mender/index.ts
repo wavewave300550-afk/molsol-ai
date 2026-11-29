@@ -156,7 +156,7 @@ const basicAttack: BasicAttackDefinition = {
             : { kind: "front", distance: 1.3, side: right ? 0.55 : -0.55, aim: true });
         fx.sound(dim, SND.swing, guardian.location, 0.8, vec.rand(1.1, 1.3));
         a.at(TIME.attackImpact, () => {
-            if (!target || !target.isValid || !guardian.isValid) return;
+            if (!target || !target.isValid || !guardian.isValid || !player.isValid) return;
             if (vec.distance(target.location, guardian.location) > T.reach + 1.5) return;
             const dir = vec.sub(target.location, player.location);
             if (dealDamage(player, target, T.damage, { pierce: true, knockback: { dir, h: 0.3, v: 0.08 } })) {
@@ -267,7 +267,8 @@ function isFriend(e: Entity): boolean {
 function patientFor(owner: Player): Entity | undefined {
     const T = TUNING.mend;
     try {
-        for (const hit of owner.getEntitiesFromViewDirection({ maxDistance: T.range })) {
+        for (const hit of owner.getEntitiesFromViewDirection({ maxDistance: vec.rayReach(T.range) })) {
+            if (hit.distance > T.range) continue;
             if (isPatient(owner, hit.entity)) return hit.entity;
         }
     } catch {

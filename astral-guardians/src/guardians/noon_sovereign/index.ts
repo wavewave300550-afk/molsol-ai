@@ -157,7 +157,7 @@ const basicAttack: BasicAttackDefinition = {
             : { kind: "front", distance: 1.3, side: right ? 0.55 : -0.55, aim: true });
         fx.sound(dim, SND.swing, guardian.location, 0.8, vec.rand(1.05, 1.25));
         a.at(TIME.attackImpact, () => {
-            if (!target || !target.isValid || !guardian.isValid) return;
+            if (!target || !target.isValid || !guardian.isValid || !player.isValid) return;
             if (vec.distance(target.location, guardian.location) > T.reach + 1.5) return;
             const dir = vec.sub(target.location, player.location);
             if (dealDamage(player, target, T.damage, { pierce: true, knockback: { dir, h: 0.3, v: 0.08 } })) {
@@ -302,7 +302,7 @@ function decreePoint(player: Player, range: number): Vector3 {
     const target = aimTarget(player, range);
     if (target) return { ...target.location };
     try {
-        const hit = player.getBlockFromViewDirection({ maxDistance: range, includeLiquidBlocks: false, includePassableBlocks: false });
+        const hit = player.getBlockFromViewDirection({ maxDistance: vec.rayReach(range), includeLiquidBlocks: false, includePassableBlocks: false });
         if (hit) {
             const p = vec.add(hit.block.location, hit.faceLocation);
             return { x: p.x, y: Math.ceil(p.y - 0.01), z: p.z };

@@ -144,7 +144,7 @@ const basicAttack: BasicAttackDefinition = {
             : { kind: "front", distance: 1.3, side: right ? 0.55 : -0.55, aim: true });
         fx.sound(dim, SND.swing, guardian.location, 0.8, vec.rand(0.95, 1.15));
         a.at(TIME.attackImpact, () => {
-            if (!target || !target.isValid || !guardian.isValid) return;
+            if (!target || !target.isValid || !guardian.isValid || !player.isValid) return;
             if (vec.distance(target.location, guardian.location) > T.reach + 1.5) return;
             const dir = vec.sub(target.location, player.location);
             if (dealDamage(player, target, T.damage, { pierce: true, knockback: { dir, h: 0.3, v: 0.08 } })) {
@@ -230,7 +230,7 @@ const lance: AbilityDefinition = {
             let reach = T.range;
             try {
                 const hit = dim.getBlockFromRay(eye, dir, {
-                    maxDistance: T.range,
+                    maxDistance: vec.rayReach(T.range), // whole blocks only for the engine; clamped to the range below
                     includeLiquidBlocks: false,
                     includePassableBlocks: false,
                 });

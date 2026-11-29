@@ -175,7 +175,7 @@ const basicAttack: BasicAttackDefinition = {
             : { kind: "front", distance: 1.3, side: right ? 0.55 : -0.55, aim: true });
         fx.sound(dim, SND.swing, guardian.location, 0.8, vec.rand(0.95, 1.1));
         a.at(TIME.attackImpact, () => {
-            if (!target || !target.isValid || !guardian.isValid) return;
+            if (!target || !target.isValid || !guardian.isValid || !player.isValid) return;
             if (vec.distance(target.location, guardian.location) > T.reach + 1.5) return;
             const dir = vec.sub(target.location, player.location);
             if (dealDamage(player, target, T.damage, { pierce: true, knockback: { dir, h: 0.3, v: 0.08 } })) {
@@ -263,16 +263,23 @@ function chargePoint(c: Charge): Vector3 | undefined {
 /** What the owner could prime right now: the creature or the block face within arm's reach of the guardian. */
 function touchable(player: Player): { entity?: Entity; point?: Vector3 } | undefined {
     const T = TUNING.match;
+    // Raycast distances are whole blocks to the engine (vec.rayReach): a reach of 5.5 would be read as 5.
+    // Cast to the next whole block and hold the hit to the real reach.
+    const cast = vec.rayReach(T.reach);
     try {
-        for (const hit of player.getEntitiesFromViewDirection({ maxDistance: T.reach })) {
+        for (const hit of player.getEntitiesFromViewDirection({ maxDistance: cast })) {
+            if (hit.distance > T.reach) continue;
             if (isValidTarget(player, hit.entity, true)) return { entity: hit.entity };
         }
     } catch {
         /* fall through */
     }
     try {
-        const hit = player.getBlockFromViewDirection({ maxDistance: T.reach, includeLiquidBlocks: false, includePassableBlocks: false });
-        if (hit) return { point: vec.add(hit.block.location, hit.faceLocation) };
+        const hit = player.getBlockFromViewDirection({ maxDistance: cast, includeLiquidBlocks: false, includePassableBlocks: false });
+        if (hit) {
+            const point = vec.add(hit.block.location, hit.faceLocation);
+            if (vec.distance(player.getHeadLocation(), point) <= T.reach + 0.3) return { point };
+        }
     } catch {
         /* nothing */
     }
@@ -434,8 +441,11 @@ const moth: AbilityDefinition = {
                     const step = vec.scale(vec.normalize(to), Math.min(T.speed, d));
                     drift = vec.scale(vec.normalize(vec.horizontal(step), drift), 0.08);
                     try {
-                        const wall = dim.getBlockFromRay(pos, vec.normalize(to), { maxDistance: T.speed + 0.5, includeLiquidBlocks: false, includePassableBlocks: false });
-                        if (wall && d > T.speed + 1.2) return { x: pos.x, y: pos.y + 0.25, z: pos.z }; // climb over what is in the way
+                        // whole blocks only for the engine (vec.rayReach): 0.8 would be read as 0
+                        const look = T.speed + 0.5;
+                        const wall = dim.getBlockFromRay(pos, vec.normalize(to), { maxDistance: vec.rayReach(look), includeLiquidBlocks: false, includePassableBlocks: false });
+                        const near = !!wall && vec.distance(pos, vec.add(wall.block.location, wall.faceLocation)) <= look;
+                        if (near && d > T.speed + 1.2) return { x: pos.x, y: pos.y + 0.25, z: pos.z }; // climb over what is in the way
                     } catch {
                         /* outside the world */
                     }
@@ -518,7 +528,8 @@ function implantOf(s: GuardianSession): Implant | undefined {
 
 function hostFor(player: Player): Entity | undefined {
     try {
-        for (const hit of player.getEntitiesFromViewDirection({ maxDistance: TUNING.lastLight.reach })) {
+        for (const hit of player.getEntitiesFromViewDirection({ maxDistance: vec.rayReach(TUNING.lastLight.reach) })) {
+            if (hit.distance > TUNING.lastLight.reach) continue;
             if (isLiving(player, hit.entity) && !implants.has(hit.entity.id)) return hit.entity;
         }
     } catch {
@@ -552,7 +563,8 @@ function lastLight(im: Implant, attacker: Entity): void {
     const owner = im.owner;
     if (!owner.isValid) return;
     const dim = owner.dimension;
-    const where = attacker.isValid ? fx.bodyCenter(attacker) : fx.bodyCenter(im.host);
+    // (an attacker that blew itself up is gone by now, and the host may be too)
+    const where = attacker.isValid ? fx.bodyCenter(attacker) : im.host.isValid ? fx.bodyCenter(im.host) : { ...owner.location };
 
     // the blast everyone sees ...
     fx.sound(dim, SND.triggerVoice, im.host.isValid ? im.host.location : owner.location, 1, 1);

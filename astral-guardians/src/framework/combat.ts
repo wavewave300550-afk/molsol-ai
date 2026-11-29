@@ -123,10 +123,11 @@ export function aimTarget(owner: Player, range: number): Entity | undefined {
     try {
         // whole blocks only for the engine (see rayReach); the real range is enforced on the hit distance
         let best: Entity | undefined;
-        let bestDistance = range;
+        let bestDistance = 0;
         for (const hit of owner.getEntitiesFromViewDirection({ maxDistance: rayReach(range) })) {
             const d = typeof hit.distance === "number" ? hit.distance : 0;
-            if (d > bestDistance || !isValidTarget(owner, hit.entity, true)) continue;
+            if (d > range || (best && d >= bestDistance)) continue;
+            if (!isValidTarget(owner, hit.entity, true)) continue;
             best = hit.entity;
             bestDistance = d;
         }
