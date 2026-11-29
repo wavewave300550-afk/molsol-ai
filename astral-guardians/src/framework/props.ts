@@ -3,7 +3,7 @@ import { CONFIG } from "../config.js";
 import { targetsOnLine } from "./combat.js";
 import { freeze } from "./freeze.js";
 import { bodyCenter } from "./fx.js";
-import { add, distance, length, normalize, scale, sub } from "./math.js";
+import { add, distance, length, normalize, rayReach, scale, sub } from "./math.js";
 
 /**
  * Helper entities abilities bring into the world.
@@ -180,7 +180,13 @@ function stepDrone(d: Drone, now: number): boolean {
     if (next && e.isValid) {
         const step = sub(next, cur);
         const turn = Math.hypot(step.x, step.z) > 0.01 ? { rotation: { x: 0, y: (Math.atan2(-step.x, step.z) * 180) / Math.PI } } : {};
-        e.teleport(next, turn);
+        try {
+            e.teleport(next, turn);
+        } catch {
+            // it has wandered to where the world is not loaded (or out of it): it ends there, quietly
+            discard(e);
+            return false;
+        }
     }
     return e.isValid;
 }
@@ -213,20 +219,25 @@ function sweep(s: Shot, from: Vector3, to: Vector3): boolean {
 function blocked(s: Shot, from: Vector3, to: Vector3): boolean {
     const span = distance(from, to);
     if (span <= 0.05) return false;
+    let at: Vector3 | undefined;
     try {
-        const block = s.entity.dimension.getBlockFromRay(from, normalize(sub(to, from)), {
-            maxDistance: span,
+        // The engine takes maxDistance in whole blocks (see rayReach): a stretch of 0.8 blocks would be
+        // searched over 0, one of 1.95 over 1. Search the next whole block and measure the hit instead.
+        const hit = s.entity.dimension.getBlockFromRay(from, normalize(sub(to, from)), {
+            maxDistance: rayReach(span),
             includeLiquidBlocks: false,
             includePassableBlocks: false,
         });
-        if (block) {
-            s.opts.onBlock?.(add(block.block.location, block.faceLocation));
-            return true;
+        if (hit) {
+            const point = add(hit.block.location, hit.faceLocation);
+            if (distance(from, point) <= span + 0.01) at = point;
         }
     } catch {
         /* outside the loaded world: let it expire */
     }
-    return false;
+    if (!at) return false;
+    s.opts.onBlock?.(at);
+    return true;
 }
 
 /** Hang the shot at `at`, just short of the frozen target it would have struck. */

@@ -2,7 +2,7 @@ import { Entity, EntityDamageCause, GameMode, Player, Vector3, system } from "@m
 import { CONFIG, IGNORED_FAMILIES, PROTECTED_FAMILIES } from "../config.js";
 import { freeze, pvpEnabled } from "./freeze.js";
 import { bodyCenter } from "./fx.js";
-import { dot, horizontal, length, normalize, pointSegment, sub } from "./math.js";
+import { dot, horizontal, length, normalize, pointSegment, rayReach, sub } from "./math.js";
 
 /**
  * Targeting and damage rules shared by every guardian.
@@ -121,9 +121,16 @@ export function targetsOnLine(owner: Player, a: Vector3, b: Vector3, radius: num
 /** The entity under the owner's crosshair, with a little aim assistance. */
 export function aimTarget(owner: Player, range: number): Entity | undefined {
     try {
-        for (const hit of owner.getEntitiesFromViewDirection({ maxDistance: range })) {
-            if (isValidTarget(owner, hit.entity, true)) return hit.entity;
+        // whole blocks only for the engine (see rayReach); the real range is enforced on the hit distance
+        let best: Entity | undefined;
+        let bestDistance = range;
+        for (const hit of owner.getEntitiesFromViewDirection({ maxDistance: rayReach(range) })) {
+            const d = typeof hit.distance === "number" ? hit.distance : 0;
+            if (d > bestDistance || !isValidTarget(owner, hit.entity, true)) continue;
+            best = hit.entity;
+            bestDistance = d;
         }
+        if (best) return best;
     } catch {
         /* fall through to the cone */
     }
