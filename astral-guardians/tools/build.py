@@ -215,7 +215,9 @@ def build_lamplighter():
 
 def build_icons(model) -> None:
     os.makedirs(os.path.join(RP, "textures", "items"), exist_ok=True)
-    icons.item_icon().save(os.path.join(RP, "textures", "items", "astral_sigil.png"))
+    for variant in icons.VARIANTS:
+        name = "astral_sigil" + ("_" + variant if variant else "")
+        icons.item_icon(variant).save(os.path.join(RP, "textures", "items", name + ".png"))
     icon = icons.pack_icon(model)
     for pack in (BP, RP):
         icon.save(os.path.join(pack, "pack_icon.png"))

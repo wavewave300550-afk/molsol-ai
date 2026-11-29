@@ -84,6 +84,8 @@ export interface GuardianDefinition {
     number: number;
     /** Display name. */
     name: string;
+    /** Controller item of this guardian (default: the entry in CONFIG.controllerItems, else CONFIG.controllerItem). */
+    controllerItem?: string;
     /** Minecraft colour code of the name on the action bar (default "§d"). */
     hudColor?: string;
     /** Identifier of the behaviour-pack entity that embodies the guardian. */

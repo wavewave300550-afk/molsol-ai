@@ -4,6 +4,15 @@
   "texture_data": {
     "astral_sigil": {
       "textures": "textures/items/astral_sigil"
+    },
+    "astral_sigil_noon": {
+      "textures": "textures/items/astral_sigil_noon"
+    },
+    "astral_sigil_dawn": {
+      "textures": "textures/items/astral_sigil_dawn"
+    },
+    "astral_sigil_dusk": {
+      "textures": "textures/items/astral_sigil_dusk"
     }
   }
 }

@@ -31,13 +31,29 @@ PALETTE = {
 }
 
 
-def item_icon() -> Image.Image:
+# One sigil per guardian: the same watch, cased and lit in its guardian's colours.
+VARIANTS = {
+    "": {},
+    # noon: polished gold, a pale dial, verdigris sparks
+    "noon": {"B": (232, 190, 60, 255), "L": (255, 240, 170, 255), "D": (176, 132, 30, 255), "d": (130, 96, 20, 255),
+             "n": (246, 236, 200, 255), "c": (150, 100, 20, 255), "p": (90, 60, 10, 255), "v": (60, 190, 160, 255)},
+    # dawn: rose gold, an ivory dial, gold hands, rose sparks
+    "dawn": {"B": (214, 140, 120, 255), "L": (250, 205, 190, 255), "D": (160, 96, 84, 255), "d": (120, 70, 62, 255),
+             "n": (240, 232, 218, 255), "c": (236, 186, 60, 255), "p": (255, 236, 150, 255), "v": (255, 150, 170, 255)},
+    # dusk: dark brass, an indigo dial with an ember at its heart, ember sparks
+    "dusk": {"B": (140, 110, 60, 255), "L": (190, 160, 96, 255), "D": (96, 74, 36, 255), "d": (70, 52, 24, 255),
+             "n": (34, 30, 58, 255), "c": (255, 150, 50, 255), "p": (255, 226, 150, 255), "v": (255, 120, 40, 255)},
+}
+
+
+def item_icon(variant: str = "") -> Image.Image:
+    palette = {**PALETTE, **VARIANTS[variant]}
     img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
     px = img.load()
     for y, row in enumerate(SIGIL):
         for x, ch in enumerate(row):
-            if ch in PALETTE:
-                px[x, y] = PALETTE[ch]
+            if ch in palette:
+                px[x, y] = palette[ch]
     return img
 
 

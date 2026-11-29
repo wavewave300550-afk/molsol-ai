@@ -14,7 +14,7 @@ export function renderHud(s: GuardianSession, now: number): string {
     const notice = s.noticeText(now);
 
     if (s.state === "dormant" || s.state === "desummoning") {
-        const hint = notice ?? "§fUse§7: summon §8| §fSneak+Use§7: ability §8| §fSneak+Jump§7: guardian";
+        const hint = notice ?? "§fUse§7: summon  §8|  §fSneak+Use§7: next ability";
         return `${head} §8| §b${ab.name} §7(${s.abilityIndex + 1}/${n})\n${hint}`;
     }
 

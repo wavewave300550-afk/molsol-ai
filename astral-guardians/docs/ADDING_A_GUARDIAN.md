@@ -146,13 +146,14 @@ framework.register(EmberWolf);   // No.003
 ## 4. ให้ผู้เล่นใช้ guardian ตัวใหม่
 
 * ค่าเริ่มต้นของทุกคน: `CONFIG.defaultGuardian` ใน `src/config.ts`
-* ผู้เล่นเปลี่ยนเอง: ถือ Sigil แล้วกดย่อ + กระโดดตอนที่ไม่มี guardian อยู่ข้างนอก (วนตามลำดับ `number`) หรือ `/astral:guardian [หมายเลข]`
-  — guardian ใหม่ที่ `register` แล้วเข้าวงนี้เองโดยไม่ต้องทำอะไรเพิ่ม คูลดาวน์เก็บแยกตามผู้เล่นและ guardian
+* ผู้เล่นเลือกเอง: **แต่ละ guardian มีไอเทมควบคุมของตัวเอง** กำหนดใน `CONFIG.controllerItems` (guardian id → item id) หรือ `controllerItem` ในนิยาม
+  เพิ่มไอเทมใหม่ที่ `packs/BP/items/` + สูตรคราฟต์ + ไอคอน (`tools/icons.py` → `VARIANTS`) + ชื่อใน lang แล้ว `npm run validate` จะตรวจว่าครบ
+  ถือไอเทมไหนก็คือเลือกตัวนั้น คูลดาวน์เก็บแยกตามผู้เล่นและ guardian
 * เปลี่ยนรายคน (ผู้ดูแล): `/scriptevent astral:bind mypack:ember_wolf` — ค่าที่เลือกถูกเก็บติดตัวผู้เล่น
 * ดูรายการทั้งหมด: `/scriptevent astral:list`
 * จากสคริปต์ของคุณเอง: `framework.bind(player, "mypack:ember_wolf")` (ทำระบบปลดล็อก, ไอเทมเลือก guardian ฯลฯ ได้ตามต้องการ)
 
-ไอเทมควบคุมยังเป็นชิ้นเดียว (`astral:sigil`) สำหรับทุก guardian
+Framework ไม่มีไอเทมกลางอีกแล้ว: guardian ที่ไม่มีไอเทมของตัวเองจะใช้ `CONFIG.controllerItem` ร่วมกัน
 
 ## 5. Build และทดสอบ
 

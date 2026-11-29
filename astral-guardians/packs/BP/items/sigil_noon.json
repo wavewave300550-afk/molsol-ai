@@ -1,0 +1,24 @@
+{
+  "format_version": "1.21.90",
+  "minecraft:item": {
+    "description": {
+      "identifier": "astral:sigil_noon",
+      "menu_category": {
+        "category": "equipment"
+      }
+    },
+    "components": {
+      "minecraft:icon": {
+        "textures": {
+          "default": "astral_sigil_noon"
+        }
+      },
+      "minecraft:display_name": {
+        "value": "item.astral:sigil_noon.name"
+      },
+      "minecraft:max_stack_size": 1,
+      "minecraft:glint": true,
+      "minecraft:can_destroy_in_creative": false
+    }
+  }
+}

@@ -141,15 +141,23 @@ for f in scripts:
 ref = load(os.path.join(HERE, "vanilla", "reference.json"))
 vanilla_entity_components = set(ref["entity_components"])
 vanilla_item_components = set(ref["item_components"]) | {"minecraft:glint", "minecraft:can_destroy_in_creative"}
-item = load(os.path.join(BP, "items", "sigil.json"))["minecraft:item"]
-for c in item["components"]:
-    ok(c in vanilla_item_components, f"item component {c} is not known")
-ok(item["components"]["minecraft:max_stack_size"] == 1, "the controller must not stack")
-recipe = load(os.path.join(BP, "recipes", "sigil.json"))["minecraft:recipe_shaped"]
-ok(recipe["result"]["item"] == item["description"]["identifier"], "recipe result is not the controller item")
-used_keys = set("".join(recipe["pattern"]).replace(" ", ""))
-ok(used_keys == set(recipe["key"].keys()), "recipe pattern and key disagree")
-ok(all(len(r) == 3 for r in recipe["pattern"]) and len(recipe["pattern"]) == 3, "recipe pattern must be 3x3")
+items = {}
+for f in sorted(glob.glob(os.path.join(BP, "items", "*.json"))):
+    it = load(f)["minecraft:item"]
+    items[it["description"]["identifier"]] = it
+    for c in it["components"]:
+        ok(c in vanilla_item_components, f"{rel(f)}: item component {c} is not known")
+    ok(it["components"]["minecraft:max_stack_size"] == 1, f"{rel(f)}: a controller must not stack")
+item = items["astral:sigil"]
+recipe_results = set()
+for f in sorted(glob.glob(os.path.join(BP, "recipes", "*.json"))):
+    recipe = load(f)["minecraft:recipe_shaped"]
+    ok(recipe["result"]["item"] in items, f"{rel(f)}: recipe result is not a controller item")
+    recipe_results.add(recipe["result"]["item"])
+    used_keys = set("".join(recipe["pattern"]).replace(" ", ""))
+    ok(used_keys == set(recipe["key"].keys()), f"{rel(f)}: recipe pattern and key disagree")
+    ok(all(len(r) == 3 for r in recipe["pattern"]) and len(recipe["pattern"]) == 3, f"{rel(f)}: recipe pattern must be 3x3")
+ok(recipe_results == set(items), "every controller item needs exactly one recipe")
 
 all_anims, all_ctrls, all_rcs = {}, {}, {}
 for f in glob.glob(os.path.join(RP, "animations", "*.json")):
@@ -376,7 +384,7 @@ entity_ids = {sentinel["ident"], sovereign["ident"], shard["ident"], obelisk["id
               lamplighter["ident"], moth["ident"], bubble["ident"]}
 for sid in sorted(set(re.findall(r'"(astral\.[a-z_0-9]+)"', ts))):
     ok(sid in sound_ids, f"script plays unknown sound {sid}")
-known = (particle_ids | fog_ids | entity_ids | block_ids | set(sentinel["props"]) | {
+known = (particle_ids | fog_ids | entity_ids | block_ids | set(items) | set(sentinel["props"]) | {
     "astral:decay",
     item["description"]["identifier"], "astral:owner", "astral:got_sigil", "astral:guardian", "astral:ability",
     "astral:locked", "astral:sigil", "astral:reset", "astral:bind", "astral:list", "astral:debug"})
@@ -393,11 +401,17 @@ for line in open(os.path.join(RP, "texts", "en_US.lang"), encoding="utf-8"):
     if "=" in line:
         k, v = line.rstrip("\n").split("=", 1)
         lang[k] = v
-for key in ["pack.name", "pack.description", item["components"]["minecraft:display_name"]["value"]] + [f"entity.{i}.name" for i in sorted(entity_ids)] + [f"tile.{b}.name" for b in sorted(block_ids)]:
+for key in ["pack.name", "pack.description"] + [i["components"]["minecraft:display_name"]["value"] for i in items.values()] + [f"entity.{i}.name" for i in sorted(entity_ids)] + [f"tile.{b}.name" for b in sorted(block_ids)]:
     ok(key in lang, f"lang key {key} missing")
 itex = load(os.path.join(RP, "textures", "item_texture.json"))["texture_data"]
-icon_key = item["components"]["minecraft:icon"]["textures"]["default"]
-ok(icon_key in itex and os.path.isfile(os.path.join(RP, itex[icon_key]["textures"] + ".png")), "item icon missing")
+for ident, it in items.items():
+    icon_key = it["components"]["minecraft:icon"]["textures"]["default"]
+    ok(icon_key in itex and os.path.isfile(os.path.join(RP, itex[icon_key]["textures"] + ".png")), f"{ident}: item icon missing")
+config_ts = read_ts("config.ts")
+for gid, iid in re.findall(r'"(astral:[a-z_]+)":\s*"(astral:sigil[a-z_]*)"', config_ts):
+    ok(iid in items, f"config maps {gid} to an item that does not exist: {iid}")
+    ok(gid in entity_ids, f"config maps an unknown guardian {gid} to an item")
+ok(len(re.findall(r'"(astral:[a-z_]+)":\s*"(astral:sigil[a-z_]*)"', config_ts)) == len(items), "every controller item must belong to exactly one guardian")
 
 # --------------------------------------------------------------------------- 10. the package
 if ok(os.path.isfile(ADDON), "dist/AstralGuardians.mcaddon missing"):

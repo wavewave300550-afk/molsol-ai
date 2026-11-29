@@ -4,9 +4,19 @@
  * numbers (damage, cooldowns, ranges) live next to each guardian definition.
  */
 export const CONFIG = {
-    /** Identifier of the single controller item. */
+    /** Controller item of a guardian that names none of its own. */
     controllerItem: "astral:sigil",
-    /** Hand every player a controller the first time they join a world. */
+    /**
+     * Every guardian has its own controller item: holding it selects that guardian, using it
+     * summons it. Guardian id -> item id.
+     */
+    controllerItems: {
+        "astral:midnight_sentinel": "astral:sigil",
+        "astral:noon_sovereign": "astral:sigil_noon",
+        "astral:dawn_mender": "astral:sigil_dawn",
+        "astral:dusk_lamplighter": "astral:sigil_dusk",
+    } as Record<string, string>,
+    /** Hand every player the controllers the first time they join a world. */
     giveControllerOnFirstJoin: true,
     /** Guardian a player is bound to when nothing else has been chosen. */
     defaultGuardian: "astral:midnight_sentinel",

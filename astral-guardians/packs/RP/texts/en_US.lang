@@ -1,6 +1,9 @@
 pack.name=Astral Guardians
 pack.description=Guardian spirits that fight beside you. No.001 Midnight Sentinel, No.002 Noon Sovereign, No.003 Dawn Mender, No.004 Dusk Lamplighter. (resource pack)
-item.astral:sigil.name=Astral Sigil
+item.astral:sigil.name=Midnight Sigil
+item.astral:sigil_noon.name=Noon Sigil
+item.astral:sigil_dawn.name=Dawn Sigil
+item.astral:sigil_dusk.name=Dusk Sigil
 entity.astral:midnight_sentinel.name=Midnight Sentinel
 entity.astral:noon_sovereign.name=Noon Sovereign
 entity.astral:sun_shard.name=Sun Shard

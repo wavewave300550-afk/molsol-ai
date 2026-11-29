@@ -37,7 +37,7 @@ export class Framework {
     /** Cooldown tables per "player|guardian", so they survive switching guardians. */
     private readonly cooldownStore = new Map<string, Map<string, number>>();
     private readonly hurtHooks: Array<(ev: EntityHurtBeforeEvent) => boolean> = [];
-    private readonly lastSwitch = new Map<string, number>();
+    private readonly lastRefusal = new Map<string, number>();
     private started = false;
     private running = false;
 
@@ -109,26 +109,25 @@ export class Framework {
         this.hurtHooks.push(hook);
     }
 
-    /**
-     * Bind a player to a guardian by catalogue number, or to the next one in the catalogue.
-     * Only possible while no guardian is out. Returns the new definition, if any.
-     */
-    switchGuardian(player: Player, number?: number): GuardianDefinition | undefined {
-        const all = this.list();
-        if (all.length < 2) return undefined;
-        const current = this.sessions.get(player.id);
-        if (current && current.state !== "dormant") {
-            current.notify("§cDismiss your guardian first", system.currentTick);
+    /** The controller item of a guardian. */
+    itemOf(def: GuardianDefinition): string {
+        return def.controllerItem ?? CONFIG.controllerItems[def.id] ?? CONFIG.controllerItem;
+    }
+
+    /** The guardian a controller item belongs to, if it is one. */
+    guardianOfItem(typeId: string): GuardianDefinition | undefined {
+        for (const def of this.defs.values()) if (this.itemOf(def) === typeId) return def;
+        return undefined;
+    }
+
+    /** The guardian whose controller the player holds in the main hand. */
+    private heldGuardian(p: Player): GuardianDefinition | undefined {
+        try {
+            const item = p.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand);
+            return item ? this.guardianOfItem(item.typeId) : undefined;
+        } catch {
             return undefined;
         }
-        const now = this.definitionFor(player);
-        let next: GuardianDefinition | undefined;
-        if (number === undefined) next = all[(all.findIndex((d) => d.id === now?.id) + 1) % all.length];
-        else next = all.find((d) => d.number === number);
-        if (!next || next.id === now?.id || !this.bind(player, next.id)) return undefined;
-        soundTo(player, next.sounds.switch, 0.9, 0.8);
-        this.sessions.get(player.id)?.notify(`§eBound to No.${String(next.number).padStart(3, "0")}`, system.currentTick, 50);
-        return next;
     }
 
     // ---------------------------------------------------------------- wiring
@@ -142,24 +141,7 @@ export class Framework {
             ev.customCommandRegistry.registerCommand(
                 {
                     name: "astral:sigil",
-                    description: "Receive an Astral Sigil, the guardian controller",
-                    permissionLevel: CommandPermissionLevel.Any,
-                    cheatsRequired: false,
-                },
-                (origin) => {
-                    const src = origin.sourceEntity;
-                    if (!src || src.typeId !== "minecraft:player") {
-                        return { status: CustomCommandStatus.Failure, message: "Only players can receive a sigil." };
-                    }
-                    const player = src as Player;
-                    system.run(() => this.giveController(player, true));
-                    return { status: CustomCommandStatus.Success };
-                },
-            );
-            ev.customCommandRegistry.registerCommand(
-                {
-                    name: "astral:guardian",
-                    description: "Bind yourself to the next guardian, or to the one with the given number",
+                    description: "Receive the guardian sigils (all of them, or the one with the given number)",
                     permissionLevel: CommandPermissionLevel.Any,
                     cheatsRequired: false,
                     optionalParameters: [{ name: "number", type: CustomCommandParamType.Integer }],
@@ -167,14 +149,13 @@ export class Framework {
                 (origin, number?: number) => {
                     const src = origin.sourceEntity;
                     if (!src || src.typeId !== "minecraft:player") {
-                        return { status: CustomCommandStatus.Failure, message: "Only players have guardians." };
+                        return { status: CustomCommandStatus.Failure, message: "Only players can receive a sigil." };
                     }
                     const player = src as Player;
+                    const wanted = typeof number === "number" ? this.list().filter((d) => d.number === number) : this.list();
+                    if (wanted.length === 0) return { status: CustomCommandStatus.Failure, message: "There is no guardian with that number." };
                     system.run(() => {
-                        const def = this.switchGuardian(player, typeof number === "number" ? number : undefined);
-                        player.sendMessage(def
-                            ? `§eYour guardian is now §lNo.${String(def.number).padStart(3, "0")} ${def.name}`
-                            : "§cCould not switch guardian (dismiss the current one first, or check the number).");
+                        for (const def of wanted) this.giveController(player, true, def);
                     });
                     return { status: CustomCommandStatus.Success };
                 },
@@ -226,10 +207,26 @@ export class Framework {
 
         // --- the controller: use / sneak+use
         world.afterEvents.itemUse.subscribe((ev) => {
-            if (ev.itemStack.typeId !== CONFIG.controllerItem) return;
+            const def = this.guardianOfItem(ev.itemStack.typeId);
+            if (!def) return;
             const p = ev.source;
-            const s = this.ensureSession(p);
+            let s = this.ensureSession(p);
             if (!s) return;
+            if (s.def.id !== def.id) {
+                // another guardian's sigil: it takes over if nothing is out, otherwise the one that is out must go first
+                if (s.state !== "dormant") {
+                    const now = system.currentTick;
+                    if (now - (this.lastRefusal.get(p.id) ?? -1000) >= 10) {
+                        this.lastRefusal.set(p.id, now);
+                        s.notify(`§cDismiss ${s.def.name} first §7(Sneak+Jump)`, now, 40);
+                        soundTo(p, s.def.sounds.deny, 0.7, 1);
+                    }
+                    return;
+                }
+                if (!this.bind(p, def.id)) return;
+                s = this.sessions.get(p.id);
+                if (!s) return;
+            }
             s.player = p;
             s.use(system.currentTick, p.isSneaking);
         });
@@ -252,15 +249,8 @@ export class Framework {
             }
             if (!both) return;
             const now = system.currentTick;
-            if (s.state === "dormant") {
-                // nothing to dismiss: with the controller in hand the same gesture picks the next guardian
-                if (this.defs.size < 2 || !this.holdsController(p)) return;
-                if (now - (this.lastSwitch.get(p.id) ?? -1000) < 15) return;
-                this.lastSwitch.set(p.id, now);
-                this.switchGuardian(p);
-                return;
-            }
-            if (s.desummon(now)) this.lastSwitch.set(p.id, now + 10); // do not also switch on the same press
+            if (s.state === "dormant") return; // nothing to dismiss
+            s.desummon(now);
         });
 
         // --- ordinary attacks: the guardian strikes along
@@ -364,20 +354,29 @@ export class Framework {
     }
 
     /** Put a controller item in a player's inventory (once per player unless `force`). */
-    giveController(player: Player, force: boolean): void {
+    /**
+     * Hand out controller items: the one of `only`, or every guardian's. Without `force` each item is
+     * given once per player (so players who joined before a guardian existed receive its sigil later).
+     */
+    giveController(player: Player, force: boolean, only?: GuardianDefinition): void {
         try {
-            if (!force && player.getDynamicProperty(DP.gotSigil)) return;
-            const item = new ItemStack(CONFIG.controllerItem, 1);
-            item.keepOnDeath = true; // a sigil handed out by the add-on survives its owner's death
-            const inv = player.getComponent("minecraft:inventory");
-            const left = inv ? inv.container.addItem(item) : item;
-            if (left) player.dimension.spawnItem(left, player.location);
-            player.setDynamicProperty(DP.gotSigil, true);
-            const def = this.definitionFor(player);
+            const given: GuardianDefinition[] = [];
+            for (const def of only ? [only] : this.list()) {
+                const flag = def.id === CONFIG.defaultGuardian ? DP.gotSigil : `${DP.gotSigil}_${def.number}`;
+                if (!force && player.getDynamicProperty(flag)) continue;
+                const item = new ItemStack(this.itemOf(def), 1);
+                item.keepOnDeath = true; // a sigil handed out by the add-on survives its owner's death
+                const inv = player.getComponent("minecraft:inventory");
+                const left = inv ? inv.container.addItem(item) : item;
+                if (left) player.dimension.spawnItem(left, player.location);
+                player.setDynamicProperty(flag, true);
+                given.push(def);
+            }
+            if (given.length === 0) return;
+            const names = given.map((d) => `§dNo.${String(d.number).padStart(3, "0")} ${d.name}§f`).join(", ");
             player.sendMessage(
-                `§d* §fYou received the §dAstral Sigil§f.${def ? ` Your guardian: §dNo.${String(def.number).padStart(3, "0")} ${def.name}§f.` : ""}\n` +
-                "§7Use: summon / cast  §8|  §7Sneak+Use: next ability  §8|  §7Sneak+Jump: dismiss" +
-                (this.defs.size > 1 ? "\n§7Sneak+Jump with no guardian out (sigil in hand): choose another guardian" : ""),
+                `§d* §fYou received ${given.length === 1 ? "the sigil" : "the sigils"} of ${names}.\n` +
+                "§7Each guardian has its own sigil. Hold one and: Use = summon / cast  §8|  §7Sneak+Use = next ability  §8|  §7Sneak+Jump = dismiss",
             );
         } catch (e) {
             console.warn(`[astral] could not give the controller item: ${e}`);
@@ -385,12 +384,7 @@ export class Framework {
     }
 
     private holdsController(p: Player): boolean {
-        try {
-            const item = p.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Mainhand);
-            return !!item && item.typeId === CONFIG.controllerItem;
-        } catch {
-            return false;
-        }
+        return this.heldGuardian(p) !== undefined;
     }
 
     // ---------------------------------------------------------------- per tick
@@ -407,8 +401,13 @@ export class Framework {
         let index = 0;
         for (const p of players) {
             online.add(p.id);
-            const s = this.ensureSession(p);
+            let s = this.ensureSession(p);
             if (!s) continue;
+            if (s.state === "dormant") {
+                // with nothing out, the sigil in hand decides which guardian the player is talking to
+                const held = this.heldGuardian(p);
+                if (held && held.id !== s.def.id && this.bind(p, held.id)) s = this.sessions.get(p.id) ?? s;
+            }
             s.player = p;
             try {
                 s.tick(now);
