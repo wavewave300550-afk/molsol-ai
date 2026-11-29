@@ -461,6 +461,7 @@ for f in glob.glob(os.path.join(RP, "animations", "**", "*.json"), recursive=Tru
                 smooth = any(isinstance(kv, dict) and kv.get("lerp_mode") == "catmullrom" for kv in v.values())
                 check(not (smooth and any(_kf_molang(kv) for kv in v.values())),
                       f"{name}.{bn}.{ch}: catmullrom keyframes hold constants only (no Molang)")
+                check(not (smooth and ch == "scale"), f"{name}.{bn}.{ch}: scale keyframes are linear (never catmullrom)")
                 for kv in v.values():
                     for arr in ([kv] if isinstance(kv, list) else [x for k, x in kv.items() if k in ("pre", "post")] if isinstance(kv, dict) else []):
                         check(isinstance(arr, list) and len(arr) == 3, f"{name}.{bn}.{ch}: keyframe vectors have three components")
@@ -470,6 +471,37 @@ for kind, key in (("entity", "minecraft:client_entity"), ("attachables", "minecr
         for k, v in desc.items():
             check(not (isinstance(v, (dict, list)) and len(v) == 0),
                   f"{desc['identifier']}: '{k}' is not empty (the client rejects an empty node)")
+
+# 4. (v1.5.2, from a screenshot of the invisible Spaghetti Monster: everything under its body bone was gone
+#    while the halo under another bone showed).  That bone was the only large part in the add-on with KEYFRAMED
+#    scale in an animation that holds its last frame (its entry pop); large parts scaled by a Molang expression
+#    (Nurariten's robe, the Xenentoma's thorax) are visible in the same game.  So: a bone that carries a quarter
+#    or more of a form's cubes never has scale keyframes in a held or looping animation of that form.
+_anims_all = {}
+for f in glob.glob(os.path.join(RP, "animations", "**", "*.json"), recursive=True):
+    _anims_all.update(load(f).get("animations", {}))
+for f in glob.glob(os.path.join(RP, "attachables", "**", "*.json"), recursive=True):
+    desc = load(f)["minecraft:attachable"]["description"]
+    g = geos.get(desc["geometry"]["default"])
+    if not g:
+        continue
+    par = {b["name"]: b.get("parent") for b in g["bones"]}
+    own = {b["name"]: len(b.get("cubes", [])) for b in g["bones"]}
+    kids = {}
+    for bname, p in par.items():
+        kids.setdefault(p, []).append(bname)
+
+    def _sub(bname):
+        return own.get(bname, 0) + sum(_sub(k) for k in kids.get(bname, []))
+    total = max(1, sum(own.values()))
+    for short, full in desc.get("animations", {}).items():
+        for bn, b in _anims_all.get(full, {}).get("bones", {}).items():
+            if not isinstance(b.get("scale"), dict) or bn not in own:
+                continue
+            if not _anims_all[full].get("loop"):      # a one-shot played by a controller: it ends and lets go
+                continue
+            check(_sub(bn) < 0.25 * total,
+                  f"{desc['identifier']}: {short} holds scale keyframes on '{bn}', which carries {_sub(bn)} of {total} cubes")
 
 # ----------------------------------------------------------------------------- entities
 entities = {}

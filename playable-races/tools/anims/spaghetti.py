@@ -43,7 +43,10 @@ def anims(model) -> Dict[str, object]:
     life = Layer(r, "life", loop=True)
     life.pos("mass", None, lin([(0.8, S(HOVER)), (0.22, S(1.1, 40))]), None)
     breath = S(HOVER, -60)
-    life.scale("mass", lin([(1, 1), (0.016, breath)]), lin([(1, 1), (-0.012, breath)]), lin([(1, 1), (0.016, breath)]))
+    # v1.5.2: NOTHING scales "mass" any more.  In game (iOS, v1.3.1-v1.5.1) everything under this bone was
+    # invisible while the halo (under head_g) showed: the only things acting on it alone were its scale channels
+    # (this breath and the keyframed entry pop held on its last frame).  The swell is now a small bob.
+    life.pos("mass", None, mul(0.12, breath), None)
     life.rot("mass", mul(1.5, S(0.17)), mul(2.5, S(0.09, 20)), prod(2.0, S(0.13, 30), STILL))
     for k in range(GROUPS):                   # the loose loops slide slowly around the nest
         sgn = 1 if k % 2 == 0 else -1
@@ -228,7 +231,7 @@ def anims(model) -> Dict[str, object]:
         "revelation": KeyLayer(r, "intro_revelation", 1.1, loop="hold"),
         "brittle": KeyLayer(r, "intro_brittle", 0.4, loop="hold"),
     }
-    intro["base"].scale("mass", {0: (1.1, 0.88, 1.1), 0.18: (0.96, 1.05, 0.96), 0.35: (1.01, 0.99, 1.01), 0.5: 1})
+    intro["base"].pos("mass", {0: (0, -0.9, 0), 0.18: (0, 0.35, 0), 0.35: (0, -0.08, 0), 0.5: (0, 0, 0)})   # a dip, not a scale
     intro["rigid"].scale("lattice", {0: 0.4, 0.12: 1.1, 0.25: 0.97, 0.4: 1})
     intro["rigid"].particle(0.0, "crack", "core")
     intro["detached"].pos("mass", {0: (0, -0.8, 0), 0.2: (0, 0.3, 0), 0.45: (0, 0, 0)})

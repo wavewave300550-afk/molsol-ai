@@ -214,7 +214,8 @@ def anims(model) -> Dict[str, object]:
     }
     for p in ("r", "l"):
         intro["base"].bone(f"{p}_sense0", rot={0.0: [12, 0, 0], 0.12: [-5, 0, 0], 0.4: [0, 0, 0]})
-    intro["teneral"].bone("thorax", scale={0.0: [0.88, 0.88, 0.88], 0.6: [1.03, 1.03, 1.03], 1.0: [1, 1, 1]})
+    # (v1.5.2) no held scale keys on the thorax (a large part): the fresh body rises into place instead
+    intro["teneral"].bone("thorax", pos={0.0: [0, -0.9, 0], 0.6: [0, 0.2, 0], 1.0: [0, 0, 0]})
     intro["teneral"].particle(0.0, "fluid", "back").particle(0.3, "fluid", "back")
     # surge: the segments slide out one after another (30 ms apart), the abdomen arches over the back,
     # then strikes three times over the shoulder at 0.6 / 0.9 / 1.2 s with a short recoil before each

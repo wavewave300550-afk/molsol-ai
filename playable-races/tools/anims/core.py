@@ -101,7 +101,7 @@ class Anim:
         if self.blend:
             out["blend_weight"] = self.blend
         if self.bones:   # normalised on the way out, so keys edited after bone() are covered too
-            out["bones"] = {bn: {ch: (_safe_keys(v) if isinstance(v, dict) else v) for ch, v in b.items()}
+            out["bones"] = {bn: {ch: (_safe_keys(v, ch) if isinstance(v, dict) else v) for ch, v in b.items()}
                             for bn, b in self.bones.items()}
         if self.particles:
             out["particle_effects"] = {k: (v[0] if len(v) == 1 else v) for k, v in self.particles.items()}
@@ -124,7 +124,7 @@ def _chan(v):
 #     channel rejects the animation ("Precomputed cubic interpolation requires keyframes have
 #     constant data").
 # So every keyframe channel is normalised here: scalars become [s, s, s], and a smooth channel
-# that carries Molang is re-sampled into dense LINEAR keys along the same Catmull-Rom curve
+# that carries Molang - or any smooth SCALE channel - is re-sampled into dense LINEAR keys along the same Catmull-Rom curve
 # (each component is `a + b * <factor>`: the numbers a, b follow the curve, the factor stays).
 
 RESAMPLE_STEP = 0.025
@@ -185,7 +185,7 @@ def _num(x: float):
     return round(float(x), 3) + 0.0
 
 
-def _safe_keys(keys: dict) -> dict:
+def _safe_keys(keys: dict, ch: str = "") -> dict:
     # 1. every keyframe value an array (or an object holding arrays)
     def arr(v):
         if isinstance(v, (int, float, str)):
@@ -198,7 +198,10 @@ def _safe_keys(keys: dict) -> dict:
         else:
             out[t] = arr(v)
     smooth = any(isinstance(v, dict) and v.get("lerp_mode") == "catmullrom" for v in out.values())
-    if not (smooth and any(_has_molang(v) for v in out.values())):
+    # scale is never written as catmullrom (v1.5.2): a rotation or position that the client evaluates
+    # wrongly past a smooth curve's end falls back to 0 = the rest pose, but a scale of 0 is an invisible
+    # body - which is what a held smooth scale on the Spaghetti Monster's body bone looked like in game.
+    if not (smooth and (ch == "scale" or any(_has_molang(v) for v in out.values()))):
         return out
     # 2. smooth + Molang: re-sample to linear keys along the same curve
     ts = [float(t) for t in out]

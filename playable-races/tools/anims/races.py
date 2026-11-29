@@ -667,7 +667,8 @@ def golem(model, movable: List[str]) -> Dict[str, object]:
         "scattered": A(r, "intro_scattered", loop="hold", length=1.0),
         "disrupted": A(r, "intro_disrupted", loop="hold", length=0.6),
     }
-    intro["base"].bone("core", scale={0.0: 1.35, 0.25: 0.95, 0.5: 1.0})
+    # (v1.5.2) no keyframed scale on the core here: it carries a quarter of the body, and large parts are never
+    # scale-keyframed in always-on animations any more (see anims/core.py: _safe_keys)
     for bn in ("r_shoulder", "l_shoulder", "slab_a", "slab_b"):
         intro["base"].bone(bn, pos={0.0: [0, 1.2, 0], 0.3: [0, -0.2, 0], 0.5: [0, 0, 0]})
     intro["base"].particle(0.0, "pulse", "core")
@@ -687,7 +688,7 @@ def golem(model, movable: List[str]) -> Dict[str, object]:
         intro["scattered"].bone(bn, pos={0.0: [0, 0, 0], 0.22: list(d * dist), 0.5: list(d * dist * 1.1),
                                          0.82: list(d * dist * 0.15), 1.0: [0, 0, 0]},
                                 rot={0.0: [0, 0, 0], 0.5: spin, 1.0: [0, 0, 0]})
-    intro["scattered"].bone("core", scale={0.0: 1.0, 0.3: 1.6, 0.85: 1.4, 1.0: 1.0})
+    # (v1.5.2) no held scale keys on the core (a large part); the burst particle carries the pulse
     intro["scattered"].particle(0.0, "burst", "core")
     for k, bn in enumerate(["r_shoulder", "l_shoulder", "slab_a", "slab_b", "crown", "arch"]):
         intro["disrupted"].bone(bn, pos={0.0: [0, 0, 0], 0.15: [round(math.sin(math.radians(k * 50)) * 1.4, 3), -0.8, 0.6], 0.6: [0, 0, 0]})
