@@ -2085,7 +2085,7 @@ LMP_BELL = (                                                     # brass lantern
     (1702.0, 0.45, 0.24), (2110.0, 0.40, 0.19), (2760.0, 0.30, 0.15), (3480.0, 0.22, 0.11), (4390.0, 0.15, 0.08),
 )
 LMP_REWIND_SNAP = 0.800                                          # the snap of lmp_rewind (s)
-LMP_REWIND_TICKS = (0.120, 0.260, 0.380, 0.480, 0.565, 0.635, 0.690, 0.735, 0.770)   # reversed ticks end here
+LMP_REWIND_TICKS = (0.130, 0.280, 0.405, 0.510, 0.595, 0.665, 0.720, 0.762)   # reversed ticks end here
 LMP_REWIND_SETTLE = (1.050, 1.350)                               # forward ticks after the snap
 LMP_HIDE_CLUNK = 0.600                                           # lantern door closing in lmp_hide (s)
 
@@ -2176,7 +2176,7 @@ def flint_tick(rng: np.random.Generator, rate: float = 1.0) -> np.ndarray:
     put(y, pk(noise_burst(rng, 0.004, 3500.0 * rate, 14000.0, 0.0006, 0.0001, order=3)), 0.0, 1.0)
     fz = hp(rng.standard_normal(n + 256), 5000.0 * rate, 2)[256:] * env_exp(n, 0.008, 0.001)
     fz *= 0.4 + 0.6 * np.clip(np.abs(lp(rng.standard_normal(n + 256), 400.0, 1)[256:]) / 0.2, 0.0, 2.0)
-    return pk(y + 0.35 * pk(fz))
+    return pk(y + 0.22 * pk(fz))
 
 
 def flame_noise(rng: np.random.Generator, n: int, fc, width: float, flutter_hz: float = 35.0, depth: float = 0.6, nfft: int = 512) -> np.ndarray:
@@ -2204,7 +2204,7 @@ def syl_ksha(rng: np.random.Generator, f0: float, gain_v: float = 0.55, dur_sh: 
     put(out, pk(noise_burst(rng, 0.008, 1500.0, 4200.0, 0.0022, 0.0002)), 0.0, 0.80)
     m = n_(dur_sh)
     tm = tgrid(m)
-    sh = bp(rng.standard_normal(m + 512), 2100.0, 7500.0, 2)[512:]
+    sh = bp(rng.standard_normal(m + 512), 2100.0, 6200.0, 3)[512:]
     put(out, pk(end_fade(sh * smoothstep(tm / 0.0015) * np.exp(-tm / 0.020), 0.006)), 0.0015, 0.85)
     dur_v = 0.040
     n = n_(dur_v)
@@ -2237,7 +2237,7 @@ def snd_lmp_barrage_voice() -> np.ndarray:
         syl = syl_ksha(rng, 132.0 * 2.0 ** (semis / 12.0), gain_v=0.50 + 0.15 * v + rng.normal(0.0, 0.03),
                        dur_sh=0.046 + rng.uniform(-0.005, 0.005), tilt=2300.0 + 1500.0 * v)
         put(dry, syl, t0, gain)
-        put(ticks, flint_tick(rng, rate=0.95 + 0.15 * v), t0, 0.16 * db(-3.0 + 3.0 * v))
+        put(ticks, flint_tick(rng, rate=0.95 + 0.15 * v), t0, 0.26 * db(-3.0 + 3.0 * v))
     y = lantern_fx(dry, "lmp_barrage_voice", hollow=0.35, hiss=0.0, room_db=-24.0, rt60=0.18, tail=0.0)
     y = pk(y[:n]) + ticks
     return finalize(y, 3.05, -16.0, 0.003, 0.040)
@@ -2321,7 +2321,7 @@ def snd_lmp_charge_blast() -> np.ndarray:
     roar = flame_noise(rng, m, lambda tt: 380.0 + 1500.0 * np.exp(-np.maximum(tt, 0.0) / 0.16), 1.0, 28.0, 0.55)
     put(wet, pk(end_fade(roar * smoothstep(tm / 0.015) * np.exp(-tm / 0.17), 0.08)), T + 0.010, 0.75)
     put(wet, 0.30 * pk(_sparks(rng, n_(1.0), 0.03 + rng.exponential(0.20, 40), decay=0.30)), T)
-    put(wet, 0.35 * pk(_grains(rng, n_(1.1), 0.08 + rng.exponential(0.28, 40), 500.0, 4000.0, 0.40)), T)
+    put(wet, 0.60 * pk(_grains(rng, n_(1.1), 0.08 + rng.exponential(0.30, 46), 500.0, 4000.0, 0.60)), T)
     wet = reverb(wet, room_ir("lmp_street", 0.55, 0.012, 200.0, 7000.0, 0.5, 8), -11.0)
     out += wet[:n]
     return finalize(sat(pk(out), 2.1), 1.30, -13.2, 0.003, 0.200)
@@ -2397,7 +2397,7 @@ def snd_lmp_moth_blast() -> np.ndarray:
     wet = np.zeros(n)
     T = 0.005
     _lmp_boom(rng, out, wet, T, size=0.55, crack=1.3)
-    put(wet, 0.55 * pk(_sparks(rng, n_(0.70), 0.012 + rng.exponential(0.11, 70), decay=0.22)), T)
+    put(wet, 0.75 * pk(_sparks(rng, n_(0.70), 0.012 + rng.exponential(0.13, 70), decay=0.32)), T)
     m = n_(0.45)
     tm = tgrid(m)
     fizz = flame_noise(rng, m, 5500.0, 0.6, 80.0, 0.8, nfft=256)
@@ -2506,9 +2506,9 @@ def snd_lmp_trigger_blast() -> np.ndarray:
 
 
 def snd_lmp_rewind() -> np.ndarray:
-    """Time running backwards, exactly 1.60 s: nine clock ticks played in REVERSE (each one,
+    """Time running backwards, exactly 1.60 s: eight clock ticks played in REVERSE (each one,
     with its little room, swells up into its click), closer together and higher each time,
-    under a reversed whoosh; a hard snap at exactly 0.800 s; then two ordinary forward
+    under a reversed whoosh; 10 ms of nothing, then a hard snap at exactly 0.800 s; then two ordinary forward
     ticks at 1.05 and 1.35 s and silence."""
     rng = _rng("lmp_rewind")
     n = n_(1.60)
@@ -2520,15 +2520,17 @@ def snd_lmp_rewind() -> np.ndarray:
         rate = 0.62 + 0.95 * v
         tick = pk(clock_tick(rng, rate=rate, bright=0.9 + 0.3 * v, drop=0.0))
         k0 = n_(0.0055 / rate)                                   # where the click sits in the forward tick
-        wetk = end_fade(reverb(tick, ir, -5.0)[: len(tick) + n_(0.16)], 0.05)
+        gap = te - (LMP_REWIND_TICKS[i - 1] if i else -0.05)      # the swell must fit between two clicks
+        keep = min(len(tick) + n_(0.16), k0 + n_(0.80 * gap))
+        wetk = end_fade(reverb(tick, ir, -5.0)[:keep], min(0.05, 0.4 * gap))
         rev = wetk[::-1]
-        put(out, rev, te - (len(wetk) - 1 - k0) / SR, 0.34 * db(-7.0 + 7.0 * v))
+        put(out, rev, te - (len(wetk) - 1 - k0) / SR, 0.21 * db(-6.0 + 6.0 * v))
     m = n_(TS)
     tm = tgrid(m)
-    w = shaped_noise(rng, m, lambda tt, f: logband(f, 700.0 * 6.0 ** (np.clip(tt / TS, 0.0, 1.0) ** 1.5), 0.55))
-    wenv = (0.03 + 0.97 * (tm / TS) ** 2.6) * smoothstep(tm / 0.03) * (1.0 - smoothstep((tm - TS + 0.006) / 0.006))
-    put(out, pk(w * wenv), 0.0, 0.26)
-    out[n_(TS - 0.0015): n_(TS)] *= np.linspace(1.0, 0.0, n_(TS) - n_(TS - 0.0015))      # a breath of nothing before the snap
+    w = shaped_noise(rng, m, lambda tt, f: logband(f, 450.0 * 4.0 ** (np.clip(tt / TS, 0.0, 1.0) ** 1.5), 0.50))   # stays under the ticks
+    wenv = (0.03 + 0.97 * (tm / TS) ** 2.6) * smoothstep(tm / 0.03) * (1.0 - smoothstep((tm - TS + 0.022) / 0.012))
+    put(out, pk(w * wenv), 0.0, 0.13)
+    out[n_(TS - 0.010):] = 0.0                                   # 10 ms of nothing, then the snap
     out[n_(TS):] = 0.0
     snap = np.zeros(n_(0.20))
     put(snap, pk(noise_burst(rng, 0.006, 2000.0, 14000.0, 0.0010, 0.0001, order=3)), 0.0, 1.00)

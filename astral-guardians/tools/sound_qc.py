@@ -297,20 +297,23 @@ def main(argv) -> int:
             S.LMP_REWIND_SNAP, onset, (onset - S.LMP_REWIND_SNAP) * 1e3, peak_t, dbfs(float(np.max(e[a:b])) / max(float(np.max(e[:a])), 1e-9))))
         check(abs(onset - S.LMP_REWIND_SNAP) <= 0.002, "lmp_rewind snap is %.2f ms off 0.800 s" % ((onset - S.LMP_REWIND_SNAP) * 1e3))
         check(abs(peak_t - S.LMP_REWIND_SNAP) <= 0.010, "the loudest instant of lmp_rewind is not the snap")
-        sos = signal.butter(4, 1500.0, btype="high", fs=SR, output="sos")
+        sos = signal.butter(6, 2500.0, btype="high", fs=SR, output="sos")     # above the whoosh
         eh = envelope(signal.sosfiltfilt(sos, x), 0.002)
         rows = []
-        for te in S.LMP_REWIND_TICKS:
+        xh = signal.sosfiltfilt(sos, x)
+        ends = list(S.LMP_REWIND_TICKS) + [S.LMP_REWIND_SNAP]
+        for k, te in enumerate(S.LMP_REWIND_TICKS):
             i = int(te * SR)
-            w = int(0.030 * SR)
-            pk_i = i - w + int(np.argmax(eh[i - w: i + w]))
-            before = rms_db(signal.sosfiltfilt(sos, x)[pk_i - w: pk_i - int(0.002 * SR)])
-            after = rms_db(signal.sosfiltfilt(sos, x)[pk_i + int(0.002 * SR): pk_i + w])
+            s_ = int(0.008 * SR)                                  # search +-8 ms around the designed click
+            pk_i = i - s_ + int(np.argmax(eh[i - s_: i + s_]))
+            w = int(min(0.030, 0.40 * (ends[k + 1] - te)) * SR)   # compare equal windows that stay clear of the next tick
+            before = rms_db(xh[pk_i - w: pk_i - int(0.002 * SR)])
+            after = rms_db(xh[pk_i + int(0.002 * SR): pk_i + w])
             rows.append((pk_i / SR, before - after))
         print("  reversed ticks, click found at (s): %s" % " ".join("%.3f" % r[0] for r in rows))
-        print("  level in the 30 ms before minus the 30 ms after each click (dB; positive = it swells INTO the click): %s" % " ".join("%+.0f" % r[1] for r in rows))
+        print("  level just before minus just after each click (dB; positive = it swells INTO the click): %s" % " ".join("%+.0f" % r[1] for r in rows))
         check(max(abs(r[0] - te) for r, te in zip(rows, S.LMP_REWIND_TICKS)) <= 0.004, "lmp_rewind: a reversed tick is not where it was designed")
-        check(sum(r[1] > 3.0 for r in rows) >= len(rows) - 2, "lmp_rewind: the ticks before the snap do not swell into their clicks")
+        check(all(r[1] > 3.0 for r in rows), "lmp_rewind: the ticks before the snap do not all swell into their clicks")
         found = tick_times(x[int(0.9 * SR):], 2500.0, 0.050, 0.3) + 0.9
         print("  forward ticks after the snap found at (s): %s (designed %s); level of the last 150 ms: %.1f dBFS" % (
             " ".join("%.3f" % v for v in found), " ".join("%.3f" % v for v in S.LMP_REWIND_SETTLE), rms_db(x[-int(0.15 * SR):])))

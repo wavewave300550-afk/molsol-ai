@@ -5,7 +5,7 @@ An original design: a tall, lean, unhurried spirit that walks the streets at dus
 charcoal-indigo greatcoat with a high collar, brass buttons and split tails lined in dusk violet
 (ember seams glow in the lining), soot-black gloves and boots, a bandolier of little lantern-vials -
 and, where a head would be, a brass street-lantern: four posts, glass, a roof with a chimney cap,
-and an amber flame with two brighter slits in it. Behind its left shoulder floats a candle-clock:
+and an amber flame with two brighter slits in it. Behind its right shoulder floats a candle-clock:
 a marked candle in a brass holder, ringed by turning hour-rings.
 
 The skeleton keeps the bone names of the other guardians so the shared animations apply; see
@@ -32,7 +32,7 @@ EMBER, EMBER_CORE, EMBER_D = hx("ff7a1e"), hx("ffe0a0"), hx("c2400c")
 AMBER, AMBER_CORE = hx("ffb52e"), hx("fff6cf")
 WAX, WAX_L, WAX_D = hx("efe2c0"), hx("fff8e4"), hx("b9a67c")
 
-CANDLE_C = (7.5, 34.0, 9.5)      # the candle-clock: centre of its hour rings
+CANDLE_C = (-7.5, 34.0, 9.5)      # the candle-clock: centre of its hour rings
 SEAL_R = 20.0                    # radius of the ring of ember script (units)
 
 
@@ -104,9 +104,8 @@ def pane() -> Painter:
     def p(f: FaceCtx) -> RGBA:
         if f.y == 0 or f.y == f.h - 1:
             return BRASS_D
-        k = f.x + f.y
-        if k == f.w - 1 and f.w // 4 < f.x < f.w - 1:
-            return glow(hx("fff3cf"), 0.7)
+        if f.face in ("north", "west") and f.x + f.y == 4 and 1 <= f.x <= 3:
+            return glow(hx("fff3cf"), 0.7)                           # one short glint near a top corner
         return TRANSPARENT
     return p
 
@@ -215,10 +214,15 @@ def d_cuff(cv: Canvas) -> None:
 
 
 def d_tip(cv: Canvas) -> None:
-    """Fingertips that have lit ten thousand lamps."""
+    """A lamplighter's thimbles: forefinger and thumb are capped in brass, and the very tips still glow."""
+    if cv.h <= 3:                                          # the end face
+        cv.rect(0, 0, cv.w, cv.h, glow(EMBER_CORE))
+        return
     for x in range(cv.w):
         cv.set(x, cv.h - 1, glow(EMBER_CORE, 1.0))
-        cv.set(x, cv.h - 2, glow(EMBER, 0.9))
+        cv.set(x, cv.h - 2, glow(EMBER, 0.95))
+        cv.set(x, cv.h - 3, BRASS_L)
+        cv.set(x, cv.h - 4, BRASS)
 
 
 def d_fingers(cv: Canvas) -> None:
@@ -449,12 +453,13 @@ def build() -> Model:
     fore.add((-9.4, 19.4, -2.0), (3.8, 2.0, 4.0), CL, decals={f: d_cuff for f in ("north", "south", "east", "west")})
     hand = m.bone("hand_r", (-7.5, 19.4, 0), parent="forearm_r")
     hand.add((-9.0, 17.0, -0.8), (3.0, 2.4, 1.6), S)
-    hand.add((-9.0, 14.2, -0.6), (2.1, 2.8, 1.2), S, decals={"north": d_fingers, "south": d_fingers})
-    hand.locator("fist_r", (-7.5, 14.4, 0))
+    hand.add((-9.0, 13.6, -0.6), (2.1, 3.4, 1.2), S, decals={"north": d_fingers, "south": d_fingers})   # long fingers
+    hand.locator("fist_r", (-7.5, 13.8, 0))
+    tips = {f: d_tip for f in ("north", "south", "east", "west", "down")}
     finger = m.bone("fingers_r", (-6.45, 17.0, 0), parent="hand_r")                              # the forefinger
-    finger.add((-6.9, 14.0, -0.6), (0.9, 3.0, 1.2), S, decals={f: d_tip for f in ("north", "south", "east", "west")})
-    thumb = m.bone("thumb_r", (-5.6, 18.4, 0.3), parent="hand_r")
-    thumb.add((-6.0, 15.8, -0.2), (0.9, 2.6, 1.1), S, decals={f: d_tip for f in ("north", "south", "east", "west")})
+    finger.add((-6.9, 13.4, -0.6), (0.9, 3.6, 1.2), S, decals=tips)
+    thumb = m.bone("thumb_r", (-5.6, 17.6, 0.3), parent="hand_r")
+    thumb.add((-6.0, 14.5, -0.2), (0.9, 3.2, 1.1), S, decals=tips)
     mirror_bone(m, "arm_r", "arm_l", "chest")
     mirror_bone(m, "forearm_r", "forearm_l", "arm_l")
     mirror_bone(m, "hand_r", "hand_l", "forearm_l")
@@ -474,7 +479,7 @@ def build() -> Model:
     halo.add((cx - 1.0, cy - 9.2, cz - 1.0), (2.0, 1.4, 2.0), B)                                # holder: foot
     halo.add((cx - 3.0, cy - 7.8, cz - 3.0), (6.0, 0.8, 6.0), B)                                # dish
     halo.add((cx - 1.8, cy - 7.0, cz - 1.8), (3.6, 0.9, 3.6), B)                                # socket
-    halo.add((cx + 3.0, cy - 8.2, cz - 0.3), (1.6, 1.6, 0.6), B, decals={"north": d_loop, "south": d_loop})   # finger loop
+    halo.add((cx - 4.6, cy - 8.2, cz - 0.3), (1.6, 1.6, 0.6), B, decals={"north": d_loop, "south": d_loop})   # finger loop
     halo.add((cx - 1.3, cy - 6.1, cz - 1.3), (2.6, 12.4, 2.6), wax())                           # the candle
     halo.add((cx - 1.5, cy + 5.7, cz - 1.5), (3.0, 0.6, 3.0), porcelain_rim())                  # the melted lip
     halo.add((cx - 1.5, cy + 3.3, cz + 0.9), (0.7, 2.4, 0.7), porcelain_rim())                  # a run of wax
@@ -528,12 +533,13 @@ def build_moth() -> Model:
     body.add((-0.1, 3.7, -0.7), (0.2, 0.9, 0.8), B, decals={"east": d_loop, "west": d_loop})    # the winding key
 
     def glass(f: FaceCtx) -> RGBA:
-        """Amber glass (blend material: alpha = opacity) with bright veins and a darker rim."""
+        """Amber glass (blend material: alpha = opacity): a brass rim, one rib along the wing, a few cross veins."""
         if f.face in ("up", "down"):
-            vein = f.y % 4 == 1 or (f.x + f.y) % 7 == 0
             if f.edge:
                 return with_alpha(BRASS, 235)
-            return with_alpha(AMBER_CORE, 245) if vein else with_alpha(mix(AMBER, EMBER, f.u * 0.6), 150)
+            if f.y == f.h // 2 or (f.x % 4 == 2 and abs(f.y - f.h // 2) <= 2):
+                return with_alpha(AMBER_CORE, 240)
+            return with_alpha(mix(AMBER, EMBER, f.u * 0.7), 120)
         return with_alpha(BRASS_L, 235)
 
     wr = m.bone("wing_r", (-0.7, 3.4, -0.4), parent="body", material="ghost")
@@ -548,11 +554,13 @@ def build_bubble() -> Model:
     m = Model("geometry.astral.haze_bubble", seed=3, ppu=2)
     m.bone("root", (0, 0, 0))
     w = m.bone("wobble", (0, 4.8, 0), parent="root", material="ghost")
-    H = haze()
-    w.add((-4.8, 2.0, -2.8), (9.6, 5.6, 5.6), H)
-    w.add((-2.8, 0.0, -2.8), (5.6, 9.6, 5.6), H)
-    w.add((-2.8, 2.0, -4.8), (5.6, 5.6, 9.6), H)
-    w.add((-4.0, 0.8, -4.0), (8.0, 8.0, 8.0), haze(rim=26, body=8, glint=40))
+    H, H2 = haze(), haze(rim=26, body=8, glint=40)
+    w.add((-4.8, 2.2, -2.6), (9.6, 5.2, 5.2), H)             # three bars along the axes ...
+    w.add((-2.6, 0.0, -2.6), (5.2, 9.6, 5.2), H)
+    w.add((-2.6, 2.2, -4.8), (5.2, 5.2, 9.6), H)
+    w.add((-4.1, 0.7, -1.8), (8.2, 8.2, 3.6), H2)            # ... and three slabs that round off the corners between them
+    w.add((-4.1, 3.0, -4.1), (8.2, 3.6, 8.2), H2)
+    w.add((-1.8, 0.7, -4.1), (3.6, 8.2, 8.2), H2)
     return m
 
 
