@@ -180,16 +180,20 @@ npm test             # typecheck → build → validate → smoke test
 **ทดสอบอัตโนมัติผ่านแล้ว**
 
 1. **TypeScript `strict`** กับ typings ทางการของ `@minecraft/server` 2.6.0 — ไม่มี error
-2. **Runtime smoke test** — รันสคริปต์ที่ compile แล้วจริงบน mock ของ Script API ที่เข้มงวด
+2. **Runtime smoke test — 198 ข้อ ผ่านทั้งหมด** รันสคริปต์ที่ compile แล้วจริงบน mock ของ Script API ที่เข้มงวด
    (id ผิด, ค่า property นอกช่วง, เวกเตอร์ NaN, แตะ entity ที่ถูกลบ, หรือแก้ไขโลกจากใน before-event ถือว่า fail)
    ครอบคลุม: รับ Sigil, เรียก/เก็บ, กดค้าง, เปลี่ยนสกิล, โจมตีตาม, ทั้ง 5 สกิล, คูลดาวน์, HUD, ผู้เล่น 2 คน, PvP เปิด/ปิด,
    ตาย/เกิดใหม่, เปลี่ยนมิติ, ออกจากเกม, เก็บกวาด guardian ตกค้าง, chunk ไม่โหลด, เป้าหมายตายกลางสกิล
-3. **Static validation** — ทุกการอ้างอิงข้ามไฟล์: property, pose และจังหวะเวลาระหว่างสคริปต์กับแอนิเมชัน,
+3. **Static validation — 2,696 ข้อ ไม่มี error** ทุกการอ้างอิงข้ามไฟล์: property, pose และจังหวะเวลาระหว่างสคริปต์กับแอนิเมชัน,
    bone/locator, particle, texture, sound ↔ ไฟล์เสียง, import ของสคริปต์, manifest, โครงสร้าง `.mcaddon`
-4. **Minecraft Creator Tools validation** (เครื่องมือทางการของ Mojang) — ไม่มี error
-5. **ภาพพรีวิว** ของโมเดลและแอนิเมชันทุกท่าเรนเดอร์จาก geometry/texture/keyframe จริง (`docs/images`)
+4. **Minecraft Creator Tools validation** (เครื่องมือทางการของ Mojang) — 0 error, 0 warning
+5. **ตรวจเสียงด้วยการวัด** (`python3 tools/sound_qc.py <โฟลเดอร์ ogg>`): ทุกไฟล์เป็น OGG Vorbis โมโน 44.1 kHz,
+   ไม่มี clipping (พีกสูงสุด −1.06 dBFS), ความยาวที่ต้องเป๊ะตรงถึงระดับ sample, พยางค์ของเสียงต่อยรัวตรงกริด 100 ms
+   (คลาดไม่เกิน 0.5 ms), และตัวรู้จำเสียงพูด PocketSphinx ถอดคำประกาศเป็น "zero hour" ได้ 8 จาก 8 ครั้ง
+   (เป็นการตรวจขั้นต้นเท่านั้น ไม่ได้แปลว่าหูคนจะฟังชัดเท่ากัน)
+6. **ภาพพรีวิว** ของโมเดลและแอนิเมชันทุกท่าเรนเดอร์จาก geometry/texture/keyframe จริง (`docs/images`)
 
-ตัวเลขล่าสุดดูได้จากการรัน `npm test`
+รัน `npm test` เพื่อทำข้อ 1–3 ซ้ำได้ทุกเมื่อ
 
 **ยังไม่ได้ทดสอบ: ในตัวเกมจริง** — สภาพแวดล้อมที่สร้างแอดออนนี้ไม่มี Minecraft และการเปิด Bedrock Dedicated Server
 ต้องให้เจ้าของบัญชียอมรับ EULA ของ Minecraft เอง จึงยังไม่มีการเล่นจริงแม้แต่ครั้งเดียว สิ่งที่ควรดูเมื่อเปิดเกมครั้งแรก:

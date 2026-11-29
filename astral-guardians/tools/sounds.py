@@ -81,7 +81,7 @@ SOUND_EVENTS: Dict[str, dict] = {
     "astral.counter_trigger":   _event(["counter_trigger"]),
     "astral.timestop_voice":    _event(["timestop_voice"], 1.0, 48.0),
     "astral.timestop_start":    _event(["timestop_start"], 1.0, 48.0),
-    "astral.timestop_ambience": _event(["timestop_ambience"], 0.8, 48.0),
+    "astral.timestop_ambience": _event(["timestop_ambience"], 1.0, 48.0),
     "astral.timestop_end":      _event(["timestop_end"], 1.0, 48.0),
 }
 
@@ -139,12 +139,22 @@ def phase_of(freq: np.ndarray) -> np.ndarray:
     return ph * (2.0 * np.pi / SR)
 
 
+def end_fade(x: np.ndarray, sec: float = 0.006) -> np.ndarray:
+    """Raised-cosine fade over the last `sec` seconds (at most a quarter of x), in place.
+    Every layer goes through this so that no layer is cut off mid-ring inside a mix."""
+    r = min(len(x) // 4, n_(sec))
+    if r >= 2:
+        x[-r:] *= 0.5 + 0.5 * np.cos(np.pi * (np.arange(r) + 1) / r)
+    return x
+
+
 def env_exp(n: int, tau: float, attack: float = 0.0004) -> np.ndarray:
-    """Percussive envelope: short raised-cosine attack, exponential decay (time constant tau)."""
+    """Percussive envelope: short raised-cosine attack, exponential decay (time constant
+    tau), and a final fade so that it ends at exactly 0."""
     e = np.exp(-tgrid(n) / tau)
     a = min(n, max(2, n_(attack)))
     e[:a] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(a) / a)
-    return e
+    return end_fade(e)
 
 
 def fade(x: np.ndarray, fin: float, fout: float) -> np.ndarray:
@@ -285,7 +295,7 @@ def modal(n: int, freqs, amps, taus, rng: Optional[np.random.Generator] = None, 
             y += twin_amp * e * np.sin(2.0 * np.pi * f * (1.0 + twin) * base + p1)
     a = min(n, max(2, n_(attack)))
     y[:a] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(a) / a)
-    return y
+    return end_fade(y, 0.008)
 
 
 def thump(dur: float, f0: float, f1: float, tau_pitch: float, tau_amp: float, attack: float = 0.0012) -> np.ndarray:
@@ -534,8 +544,8 @@ def _aspiration(rng, dur, formants, scale=1.0, att=0.3, hp_cut=500.0) -> np.ndar
 
 def syl_tik(rng: np.random.Generator, f0: float, dur_v: float = 0.045, scale: float = 1.0, tilt: float = 3000.0,
             rough: float = 0.1, t_gain: float = 1.0, k_gain: float = 1.0) -> np.ndarray:
-    """"TIK": T burst at sample 0, ~45 ms /I/ starting 13 ms later, clipped K. ~90 ms."""
-    vot = 0.013
+    """"TIK": T burst at sample 0, ~45 ms /I/ starting 10 ms later, clipped K. ~90 ms."""
+    vot = 0.010
     out = np.zeros(n_(vot + dur_v + 0.034))
     V = VOWELS["i"]
     n = n_(dur_v)
@@ -545,8 +555,8 @@ def syl_tik(rng: np.random.Generator, f0: float, dur_v: float = 0.045, scale: fl
     v = pk(_voiced(rng, dur_v, f0 * 1.03, f0 * 0.96, track, scale, att=0.003, rel=0.007, tilt=tilt, rough=rough))
     put(out, v, vot)
     tb = noise_burst(rng, 0.011, 3300.0 * scale, 9500.0 * scale, 0.0026, 0.0003)
-    put(out, pk(tb), 0.0, 0.62 * t_gain)
-    put(out, pk(_aspiration(rng, 0.016, V, scale, att=0.15)), 0.002, 0.20 * t_gain)
+    put(out, pk(tb), 0.0, 0.95 * t_gain)
+    put(out, pk(_aspiration(rng, 0.013, V, scale, att=0.15)), 0.002, 0.20 * t_gain)
     kb = noise_burst(rng, 0.010, 1900.0 * scale, 3400.0 * scale, 0.0026, 0.0003)
     put(out, pk(kb), vot + dur_v + 0.011, 0.42 * k_gain)
     return out
@@ -707,18 +717,18 @@ def snd_summon() -> np.ndarray:
     tt = tgrid(m)
     fc = lambda t: 260.0 * (7000.0 / 260.0) ** (np.clip(t / T, 0.0, 1.0) ** 1.15)
     w = shaped_noise(rng, m, lambda t, f: logband(f, fc(t), 0.50))
-    env = np.clip(tt / T, 0.0, 1.0) ** 2.2 * (1.0 - smoothstep((tt - T) / 0.060))
+    env = (0.07 + 0.93 * np.clip(tt / T, 0.0, 1.0) ** 1.7) * smoothstep(tt / 0.012) * (1.0 - smoothstep((tt - T) / 0.060))
     put(out, pk(w * env), 0.0, 0.52)
     f = 190.0 * (1500.0 / 190.0) ** np.clip(tt / T, 0.0, 1.0)
     ph = phase_of(f)
     put(out, pk((np.sin(ph) + 0.35 * np.sin(2.0 * ph)) * env), 0.0, 0.10)
-    put(out, thump(0.22, 108.0, 46.0, 0.028, 0.062), T, 0.85)
+    put(out, thump(0.22, 108.0, 46.0, 0.028, 0.062), T, 0.55)
     put(out, pk(noise_burst(rng, 0.060, 150.0, 520.0, 0.016, 0.001)), T, 0.30)
     chord = _chime_chord(rng, 0.62, tau=0.20)
     spark = modal(n_(0.25), rng.uniform(5200.0, 9800.0, 9), rng.uniform(0.3, 1.0, 9), rng.uniform(0.03, 0.08, 9), rng, 0.001)
-    wet = np.zeros(n_(0.66))
-    put(wet, pk(chord), 0.0, 0.60)
-    put(wet, pk(spark), 0.0, 0.07)
+    wet = np.zeros(len(chord))
+    put(wet, pk(chord), 0.0, 0.78)
+    put(wet, pk(spark), 0.0, 0.08)
     wet = reverb(wet, room_ir("hall", 0.55, 0.012, 300.0, 9000.0, 0.6), -15.0)
     put(out, wet, T + 0.004)
     return finalize(out, 0.90, -17.0, 0.003, 0.060)
@@ -729,19 +739,19 @@ def snd_desummon() -> np.ndarray:
     rng = _rng("desummon")
     out = np.zeros(n_(0.60))
     T = 0.375
-    m = n_(0.48)
+    m = n_(0.56)
     tt = tgrid(m)
     fall = 2.0 ** (-1.3 * np.clip(tt / 0.42, 0.0, 1.0) ** 1.25)
     warp = phase_of(fall) / (2.0 * np.pi)
-    chord = _chime_chord(rng, 0.44, notes=(880.00, 1108.73, 1318.51), tau=0.15, strum=0.010, warp=warp, attack=0.008)
+    chord = _chime_chord(rng, 0.52, notes=(880.00, 1108.73, 1318.51), tau=0.15, strum=0.010, warp=warp, attack=0.008)
     put(out, pk(chord), PRE, 0.50)
     fc = lambda t: 5200.0 * (230.0 / 5200.0) ** (np.clip(t / T, 0.0, 1.0) ** 0.9)
     w = shaped_noise(rng, m, lambda t, f: logband(f, fc(t), 0.55))
     env = (0.25 + 0.75 * np.clip(tt / T, 0.0, 1.0) ** 2.0) * smoothstep(tt / 0.03) * (1.0 - smoothstep((tt - T) / 0.045))
     put(out, pk(w * env), 0.0, 0.42)
-    fw = lp(rng.standard_normal(n_(0.20) + 512), 330.0, 2)[512:]
+    fw = lp(rng.standard_normal(n_(0.20) + 512), 330.0, 4)[512:]
     tf = tgrid(len(fw))
-    put(out, pk(fw * smoothstep(tf / 0.035) * np.exp(-tf / 0.035)), T - 0.030, 0.70)
+    put(out, pk(end_fade(fw * smoothstep(tf / 0.035) * np.exp(-tf / 0.035), 0.02)), T - 0.030, 0.70)
     put(out, thump(0.20, 92.0, 44.0, 0.030, 0.050, 0.006), T, 0.75)
     return finalize(out, 0.60, -19.5, 0.004, 0.090)
 
@@ -755,7 +765,7 @@ def snd_switch() -> np.ndarray:
     t0 = PRE + 0.0055
     ping = modal(n_(0.105), [2637.02, 5274.04], [1.0, 0.22], [0.022, 0.011], None, attack=0.0012)
     put(out, ping, t0, 0.21)
-    return finalize(out, 0.12, -21.0, 0.003, 0.030)
+    return finalize(out, 0.12, -22.0, 0.003, 0.030)
 
 
 def snd_deny() -> np.ndarray:
@@ -816,12 +826,13 @@ def snd_swing2() -> np.ndarray:
 def _hit(tag: str, f0: float, f1: float, crack: Tuple[float, float], ring: Sequence[float]) -> np.ndarray:
     rng = _rng(tag)
     out = np.zeros(n_(0.25))
-    put(out, sat(thump(0.20, f0, f1, 0.022, 0.044), 1.4), PRE, 1.00)
-    put(out, pk(noise_burst(rng, 0.060, 170.0, 700.0, 0.013, 0.0006)), PRE, 0.60)
-    put(out, pk(noise_burst(rng, 0.016, crack[0], crack[1], 0.0045, 0.0002, order=3)), PRE, 0.62)
+    put(out, sat(thump(0.20, f0, f1, 0.022, 0.044), 2.2), PRE, 0.62)           # sub thump (+ harmonics)
+    put(out, thump(0.10, 2.3 * f0, 2.6 * f1, 0.012, 0.022, 0.0008), PRE, 0.50)     # mid body, ~300 -> 145 Hz
+    put(out, pk(noise_burst(rng, 0.075, 170.0, 800.0, 0.017, 0.0006)), PRE, 1.00)  # knock
+    put(out, pk(noise_burst(rng, 0.016, crack[0], crack[1], 0.0045, 0.0002, order=3)), PRE, 1.10)   # 15 ms crack
     r = modal(n_(0.22), ring, [1.0, 0.8, 0.5, 0.3], [0.050, 0.042, 0.030, 0.020], rng, attack=0.0004, twin=0.004)
-    put(out, pk(r), PRE, 0.11)
-    return finalize(sat(pk(out), 1.3), 0.25, -16.0, 0.003, 0.040)
+    put(out, pk(r), PRE, 0.17)                                                    # gauntlet ring
+    return finalize(sat(pk(out), 1.6), 0.25, -16.0, 0.003, 0.040)
 
 
 def snd_hit1() -> np.ndarray:
@@ -864,12 +875,7 @@ def snd_heavy_charge() -> np.ndarray:
     t = tgrid(n)
     u = np.clip(t / 0.488, 0.0, 1.0)
     out = np.zeros(n)
-    # accelerating clicks: gaps shrink geometrically from 74 ms to ~13 ms
-    times, tk, gap = [], 0.012, 0.074
-    while tk < 0.486:
-        times.append(tk)
-        tk += gap
-        gap *= 0.868
+    times = heavy_charge_clicks()
     for i, tk in enumerate(times):
         v = i / (len(times) - 1)
         put(out, ratchet_click(rng, rate=0.85 + 0.55 * v), tk, db(-9.0 + 9.0 * v) * 0.80)
@@ -886,7 +892,7 @@ def snd_heavy_charge() -> np.ndarray:
     out += pk(strain * u ** 2.6) * 0.16
     riser = shaped_noise(rng, n, lambda tt, ff: logband(ff, 1400.0 * (5.0 ** np.clip(tt / 0.488, 0.0, 1.0)), 0.6))
     out += pk(riser * u ** 2.4) * 0.22
-    return finalize(out, 0.50, -18.5, 0.004, 0.012)
+    return finalize(out, 0.50, -17.5, 0.004, 0.012)
 
 
 def snd_heavy_hit() -> np.ndarray:
@@ -894,20 +900,21 @@ def snd_heavy_hit() -> np.ndarray:
     rng = _rng("heavy_hit")
     out = np.zeros(n_(0.90))
     T = 0.005
-    put(out, sat(thump(0.85, 70.0, 32.0, 0.085, 0.230, 0.002), 2.2), T, 1.00)
-    wet = np.zeros(n_(0.60))
-    put(wet, pk(noise_burst(rng, 0.25, 70.0, 520.0, 0.055, 0.001)), 0.0, 0.75)
-    put(wet, pk(noise_burst(rng, 0.030, 1200.0, 7000.0, 0.0055, 0.0002, order=3)), 0.0, 0.85)
-    put(wet, pk(noise_burst(rng, 0.090, 350.0, 1500.0, 0.020, 0.0004)), 0.0, 0.55)
+    put(out, sat(thump(0.85, 70.0, 32.0, 0.085, 0.230, 0.002), 3.0), T, 0.40)      # sub drop (+ harmonics)
+    put(out, thump(0.35, 200.0, 78.0, 0.030, 0.075, 0.001), T, 0.42)               # chest-level body
+    wet = np.zeros(n_(0.89))
+    put(wet, pk(noise_burst(rng, 0.25, 90.0, 620.0, 0.055, 0.001)), 0.0, 0.95)
+    put(wet, pk(noise_burst(rng, 0.030, 1200.0, 7000.0, 0.0055, 0.0002, order=3)), 0.0, 1.15)
+    put(wet, pk(noise_burst(rng, 0.110, 350.0, 1700.0, 0.024, 0.0004)), 0.0, 0.90)
     # clock-tower bell: hum A2, prime A3, minor-third tierce, quint, nominal ... then gong-like upper partials
     bf = [110.0, 220.0, 262.4, 331.0, 441.5, 556.0, 663.0, 884.0, 1106.0, 1342.0, 1621.0, 2212.0, 2904.0, 3752.0]
-    ba = [0.90, 0.80, 0.62, 0.45, 0.72, 0.30, 0.40, 0.30, 0.22, 0.20, 0.15, 0.12, 0.08, 0.06]
+    ba = [0.90, 0.80, 0.62, 0.45, 0.72, 0.34, 0.46, 0.42, 0.34, 0.30, 0.24, 0.20, 0.14, 0.10]
     bt = [0.30, 0.28, 0.26, 0.24, 0.22, 0.19, 0.17, 0.15, 0.13, 0.11, 0.095, 0.08, 0.065, 0.05]
-    bell = modal(n_(0.60), bf, ba, bt, rng, attack=0.0006, twin=0.0045, twin_amp=0.6)
-    put(wet, pk(bell), 0.0, 0.62)
-    wet = reverb(wet, room_ir("vault", 0.65, 0.008, 140.0, 6500.0, 0.5, 8), -9.0)
+    bell = modal(n_(0.89), bf, ba, bt, rng, attack=0.0006, twin=0.0045, twin_amp=0.6)
+    put(wet, pk(bell), 0.0, 1.00)
+    wet = reverb(wet, room_ir("vault", 0.65, 0.008, 140.0, 6500.0, 0.5, 8), -8.0)
     put(out, wet, T)
-    return finalize(sat(pk(out), 1.5), 0.90, -13.5, 0.003, 0.120)
+    return finalize(sat(pk(out), 1.9), 0.90, -13.3, 0.003, 0.120)
 
 
 def snd_barrage_voice() -> np.ndarray:
@@ -926,7 +933,7 @@ def snd_barrage_voice() -> np.ndarray:
         syl = syl_tik(rng, 118.0 * 2.0 ** (semis / 12.0), dur_v=0.045 + rng.uniform(-0.004, 0.004),
                       scale=1.0 + rng.normal(0.0, 0.02) + 0.03 * v, tilt=2300.0 + 2000.0 * v,
                       rough=float(np.clip(0.10 + rng.normal(0.0, 0.05), 0.0, 0.3)),
-                      t_gain=db(rng.normal(0.0, 1.2)), k_gain=db(rng.normal(0.0, 1.5)))
+                      t_gain=db(rng.normal(0.0, 0.7)), k_gain=db(rng.normal(0.0, 1.5)))
         put(dry, syl, t0, gain)
         put(clicks, ratchet_click(rng, rate=0.95 + 0.25 * v), t0, 0.11 * db(-3.0 + 3.0 * v))
     y = spirit_fx(dry, "barrage_voice", double=0.30, metal=0.16, drive=2.2, room_db=-19.0, rt60=0.30, tail=0.0)
@@ -956,7 +963,7 @@ def snd_lance_fire() -> np.ndarray:
     m = n_(0.09)
     scrape = shaped_noise(rng, m, lambda t, f: logband(f, 2600.0 * (3.6 ** np.clip(t / 0.06, 0.0, 1.0)), 0.4), nfft=256)
     tt = tgrid(m)
-    put(out, pk(scrape * smoothstep(tt / 0.004) * np.exp(-tt / 0.022)), PRE, 0.45)
+    put(out, pk(end_fade(scrape * smoothstep(tt / 0.004) * np.exp(-tt / 0.022), 0.015)), PRE, 0.45)
     c = n_(0.22)
     tc = tgrid(c)
     ph = phase_of(330.0 + 3500.0 * np.exp(-tc / 0.042))
@@ -966,7 +973,7 @@ def snd_lance_fire() -> np.ndarray:
     tw = tgrid(w)
     fc = lambda t: 3600.0 * (480.0 / 3600.0) ** np.clip(t / 0.42, 0.0, 1.0)
     tail = shaped_noise(rng, w, lambda t, f: logband(f, fc(t), 0.5))
-    put(out, pk(tail * smoothstep(tw / 0.035) * np.exp(-tw / 0.13)), PRE + 0.030, 0.42)
+    put(out, pk(end_fade(tail * smoothstep(tw / 0.035) * np.exp(-tw / 0.13), 0.05)), PRE + 0.030, 0.42)
     return finalize(out, 0.50, -18.0, 0.003, 0.060)
 
 
@@ -995,7 +1002,7 @@ def snd_counter_ready() -> np.ndarray:
     t = tgrid(n)
     out = np.zeros(n)
     hum = sum(a * np.sin(2.0 * np.pi * f * t + p) for f, a, p in ((110.0, 1.0, 0.0), (164.81, 0.55, 1.0), (220.0, 0.35, 2.0), (330.0, 0.15, 0.5)))
-    out += pk(hum * smoothstep(t / 0.070) * (1.0 - smoothstep((t - 0.27) / 0.12))) * 0.34
+    out += pk(hum * smoothstep(t / 0.070) * (1.0 - smoothstep((t - 0.27) / 0.12))) * 0.20
     rise = 2.0 ** ((4.0 / 12.0) * np.clip(t / 0.33, 0.0, 1.0) ** 0.8)
     warp = phase_of(rise) / (2.0 * np.pi)
     fr = np.sort(np.exp(rng.uniform(np.log(2100.0), np.log(7600.0), 12)))
@@ -1004,11 +1011,11 @@ def snd_counter_ready() -> np.ndarray:
         am = 0.6 + 0.4 * np.sin(2.0 * np.pi * rng.uniform(11.0, 24.0) * t + rng.uniform(0.0, 6.28))
         shim += (f / 2100.0) ** -0.5 * am * np.sin(2.0 * np.pi * f * warp + rng.uniform(0.0, 6.28))
     env = smoothstep(t / 0.045) * np.exp(-np.maximum(t - 0.14, 0.0) / 0.10)
-    out += pk(shim * env) * 0.42
+    out += pk(shim * env) * 0.55
     m = n_(0.11)
     tm = tgrid(m)
     scrape = shaped_noise(rng, m, lambda tt, f: logband(f, 2200.0 * (3.4 ** np.clip(tt / 0.08, 0.0, 1.0)), 0.4), nfft=256)
-    put(out, pk(scrape * smoothstep(tm / 0.006) * np.exp(-tm / 0.030)), 0.002, 0.30)
+    put(out, pk(end_fade(scrape * smoothstep(tm / 0.006) * np.exp(-tm / 0.030), 0.02)), 0.002, 0.36)
     return finalize(out, 0.40, -20.0, 0.004, 0.050)
 
 
@@ -1019,9 +1026,9 @@ def snd_counter_trigger() -> np.ndarray:
     out = np.zeros(n_(0.60))
     ratios = np.array([1.0, 1.47, 2.09, 2.56, 3.39, 4.08, 5.21, 6.33, 7.62, 9.10, 10.90, 12.70])
     fr = 622.0 * ratios
-    clang = modal(n_(0.56), fr, ratios ** -0.55 * rng.uniform(0.7, 1.0, len(fr)), 0.21 * ratios ** -0.55, rng,
+    clang = modal(n_(0.60), fr, ratios ** -0.55 * rng.uniform(0.7, 1.0, len(fr)), 0.21 * ratios ** -0.55, rng,
                   attack=0.0003, twin=0.006, twin_amp=0.7)
-    wet = np.zeros(n_(0.56))
+    wet = np.zeros(n_(0.60))
     put(wet, pk(clang), 0.0, 0.80)
     put(wet, pk(noise_burst(rng, 0.020, 1500.0, 12000.0, 0.0040, 0.0002, order=3)), 0.0, 0.70)
     wet = reverb(wet, room_ir("hall", 0.55, 0.012, 300.0, 9000.0, 0.6), -16.0)
@@ -1043,16 +1050,20 @@ def snd_counter_trigger() -> np.ndarray:
 
 
 def snd_timestop_voice() -> np.ndarray:
-    """"ZERO HOUR": the espeak-ng stem, pitched down two semitones (pitch and formants,
-    i.e. a bigger body) and run through the guardian's voice treatment."""
+    """"ZERO HOUR": the espeak-ng stem (a deep voice already: f0 falls from ~105 to ~68 Hz,
+    formants ~10 % below an average male) run through the guardian's voice treatment.
+
+    The stem is deliberately NOT pitch-shifted any further: resampling it two semitones
+    down also drags the formants down, and an offline recogniser then stopped hearing
+    "zero hour" (0 of 8 decodes instead of 8 of 8). All effects below kept 8 of 8."""
     x, sr = _load_stem()
     x = x / np.max(np.abs(x))
     onset = int(np.flatnonzero(np.abs(x) > 0.02)[0])
     last = int(np.flatnonzero(np.abs(x) > 0.02)[-1])
     lead = int(0.006 * sr)
     x = x[max(0, onset - lead): min(len(x), last + int(0.03 * sr))]
-    g = math.gcd(SR * 55, sr * 49)                              # 55/49 = 1.1224 = two semitones down
-    y = signal.resample_poly(x, SR * 55 // g, sr * 49 // g)
+    g = math.gcd(SR, sr)
+    y = signal.resample_poly(x, SR // g, sr // g)               # 22.05 kHz -> 44.1 kHz, same pitch
     y = np.concatenate([np.zeros(n_(0.004)), y])
     y = spirit_fx(y, "timestop_voice", drive=2.0, room_db=-15.0, rt60=0.45, tail=0.30)
     return finalize(y, min(1.30, len(y) / SR), -15.0, 0.003, 0.080)
@@ -1073,6 +1084,27 @@ def _tape_chord(n: int, notes: Sequence[float], speed: np.ndarray, rng: np.rando
 
 
 TIMESTOP_TICK_GAPS = (0.10, 0.14, 0.20, 0.30, 0.45, 0.65)       # gaps between the slowing ticks (s)
+TIMESTOP_END_GAPS = (0.280, 0.210, 0.160, 0.120, 0.090, 0.070, 0.055, 0.045, 0.040)   # ... and the quickening ones
+
+
+def timestop_start_ticks() -> np.ndarray:
+    """Times (s) of the main click of every tick in timestop_start."""
+    return 0.060 + np.concatenate([[0.0], np.cumsum(TIMESTOP_TICK_GAPS)])
+
+
+def timestop_end_ticks() -> np.ndarray:
+    """Times (s) of the ticks in timestop_end; the last entry (1.10 s) is the release itself."""
+    return 0.030 + np.concatenate([[0.0], np.cumsum(TIMESTOP_END_GAPS)])
+
+
+def heavy_charge_clicks() -> List[float]:
+    """Times (s) of the ratchet clicks in heavy_charge: gaps shrink geometrically, 74 -> 13 ms."""
+    times, tk, gap = [], 0.012, 0.074
+    while tk < 0.486:
+        times.append(tk)
+        tk += gap
+        gap *= 0.868
+    return times
 
 
 def snd_timestop_start() -> np.ndarray:
@@ -1083,23 +1115,23 @@ def snd_timestop_start() -> np.ndarray:
     t = tgrid(n)
     T = 0.005
     out = np.zeros(n)
-    put(out, sat(thump(1.40, 78.0, 30.0, 0.150, 0.360, 0.003), 1.9), T, 1.00)
+    put(out, sat(thump(1.00, 78.0, 30.0, 0.110, 0.150, 0.003), 2.8), T, 0.62)      # deep boom (+ harmonics)
+    put(out, thump(0.35, 190.0, 70.0, 0.040, 0.070, 0.002), T, 0.50)               # body of the boom
     wet = np.zeros(n)
-    put(wet, pk(noise_burst(rng, 0.40, 60.0, 420.0, 0.085, 0.002)), T, 0.55)
-    put(wet, pk(noise_burst(rng, 0.080, 500.0, 2600.0, 0.012, 0.0005)), T, 0.36)
+    put(wet, pk(noise_burst(rng, 0.30, 80.0, 560.0, 0.045, 0.002)), T, 0.90)
+    put(wet, pk(noise_burst(rng, 0.090, 500.0, 2600.0, 0.014, 0.0005)), T, 0.60)
     # the chord and its tape stop
     speed = np.clip(1.0 - (t - T) / 1.20, 0.0, 1.0) ** 1.5
-    chord = _tape_chord(n, (220.00, 261.63, 329.63, 440.00, 493.88), speed, rng)
-    chord = lp(chord, 3600.0, 2) * speed ** 0.55 * smoothstep((t - T) / 0.012)
-    out += pk(chord) * 0.30
+    chord = _tape_chord(n, (220.00, 261.63, 329.63, 440.00, 493.88), speed, rng, rolloff=0.9)
+    chord = lp(chord, 4500.0, 2) * speed ** 0.40 * smoothstep((t - T) / 0.012)
+    out += pk(chord) * 0.40
     # slowing ticks
-    times = T + 0.055 + np.concatenate([[0.0], np.cumsum(TIMESTOP_TICK_GAPS)])
-    for i, tk in enumerate(times):
+    for i, tk in enumerate(timestop_start_ticks()):
         rate = 1.0 if i == 0 else (TIMESTOP_TICK_GAPS[0] / TIMESTOP_TICK_GAPS[i - 1]) ** 0.75
         tick = pk(clock_tick(rng, rate=rate, bright=1.0, drop=0.25))
         put(wet, tick, tk - 0.0055 / rate, 0.30 * db(-1.1 * i))
         put(out, tick, tk - 0.0055 / rate, 0.20 * db(-1.1 * i))
-    wet = reverb(wet, room_ir("void", 1.50, 0.020, 110.0, 4200.0, 0.45, 8), -7.0)
+    wet = reverb(wet, room_ir("void", 1.50, 0.020, 110.0, 4200.0, 0.45, 8), -11.0)
     out += wet[:n]
     return finalize(out, 2.60, -15.0, 0.003, 0.300)
 
@@ -1111,8 +1143,8 @@ def snd_timestop_ambience() -> np.ndarray:
     n = n_(5.00)
     t = tgrid(n)
     drone = np.zeros(n)
-    for f, a in ((55.0, 1.00), (55.4, 0.80), (82.4, 0.80), (82.8, 0.60), (110.2, 0.34), (164.6, 0.22), (165.2, 0.15),
-                 (220.4, 0.11), (330.6, 0.05), (155.6, 0.05)):
+    for f, a in ((55.0, 1.00), (55.4, 0.80), (82.4, 0.80), (82.8, 0.60), (110.2, 0.50), (164.6, 0.42), (165.2, 0.30),
+                 (220.4, 0.30), (247.2, 0.16), (330.6, 0.24), (331.4, 0.14), (440.8, 0.12), (155.6, 0.08)):
         drone += a * np.sin(2.0 * np.pi * f * t + rng.uniform(0.0, 2.0 * np.pi))
     drone *= 1.0 - 0.30 * (0.5 + 0.5 * np.cos(2.0 * np.pi * 0.4 * t))          # tremolo, 2.5 s period
     glass = np.zeros(n)
@@ -1121,14 +1153,21 @@ def snd_timestop_ambience() -> np.ndarray:
         am = (0.5 - 0.5 * np.cos(2.0 * np.pi * cyc * t / 5.0 + rng.uniform(0.0, 2.0 * np.pi))) ** 2
         vib = 0.9 * np.sin(2.0 * np.pi * rng.uniform(3.5, 5.5) * t + rng.uniform(0.0, 2.0 * np.pi))
         glass += a * am * np.sin(2.0 * np.pi * f * t + vib)
+    # A mid-range pad (A minor add9, slowly beating pairs) carries the atmosphere on phone speakers,
+    # which reproduce almost nothing of the 55 / 82 Hz drone.
+    pad = np.zeros(n)
+    for f, cyc, a in ((220.0, 2, 1.0), (261.6, 3, 0.7), (329.6, 2, 0.8), (493.9, 4, 0.5), (659.3, 3, 0.4), (880.0, 5, 0.22)):
+        swell = 0.55 + 0.45 * np.cos(2.0 * np.pi * cyc * t / 5.0 + rng.uniform(0.0, 2.0 * np.pi))
+        for det in (-0.7, 0.9):
+            pad += a * swell * np.sin(2.0 * np.pi * (f + det) * t + rng.uniform(0.0, 2.0 * np.pi))
     pulse = np.zeros(n)
     for k in range(5):
         tk = 0.5 + k
         put(pulse, thump(0.30, 74.0, 47.0, 0.030, 0.075, 0.006), tk, 1.0)
-        put(pulse, pk(lp(clock_tick(rng, rate=0.5, bright=0.3, drop=0.0), 420.0, 2)), tk, 0.5)
-    y = pk(drone) + 0.020 * pk(glass) + 0.55 * pk(pulse)
+        put(pulse, pk(lp(clock_tick(rng, rate=0.5, bright=0.3, drop=0.0), 1400.0, 2)), tk, 0.9)
+    y = 0.75 * pk(drone) + 0.42 * pk(pad) + 0.20 * pk(glass) + 0.55 * pk(pulse)
     y *= smoothstep(t / 0.20) * (1.0 - smoothstep((t - 4.65) / 0.35))
-    return finalize(y, 5.00, -28.0, 0.200, 0.350)
+    return finalize(y, 5.00, -23.0, 0.200, 0.350)
 
 
 TIMESTOP_END_RELEASE = 1.10                                     # the chime / release instant (s)
@@ -1142,8 +1181,7 @@ def snd_timestop_end() -> np.ndarray:
     t = tgrid(n)
     TR = TIMESTOP_END_RELEASE
     out = np.zeros(n)
-    gaps = np.array([0.280, 0.210, 0.160, 0.120, 0.090, 0.070, 0.055, 0.045, 0.040])
-    times = 0.030 + np.concatenate([[0.0], np.cumsum(gaps)])                    # last one = 1.10
+    times = timestop_end_ticks()                                                # last one = 1.10
     for i, tk in enumerate(times[:-1]):
         v = i / (len(times) - 2)
         rate = 0.30 + 0.70 * v ** 1.2
@@ -1151,7 +1189,7 @@ def snd_timestop_end() -> np.ndarray:
         put(out, tick, tk - 0.0055 / rate, 0.42 * db(-9.0 + 9.0 * v))
     speed = np.clip(t / TR, 0.0, 1.0) ** 2.2
     chord = _tape_chord(n, (220.00, 277.18, 329.63, 440.00), speed, rng)
-    cenv = speed ** 0.9 * np.where(t < TR, 1.0, np.exp(-(t - TR) / 0.060))
+    cenv = speed ** 0.9 * np.where(t < TR, 1.0, np.exp(-(t - TR) / 0.030))
     out += pk(lp(chord, 4200.0, 2) * cenv) * 0.36
     # release
     m = n_(0.42)
@@ -1168,8 +1206,8 @@ def snd_timestop_end() -> np.ndarray:
     put(out, pk(w * env), TR - 0.035, 0.40)
     chord2 = _chime_chord(rng, 0.38, tau=0.13, strum=0.009)
     put(out, pk(chord2), TR, 0.62)
-    put(out, thump(0.16, 96.0, 50.0, 0.026, 0.045), TR, 0.55)
-    return finalize(out, 1.50, -17.0, 0.003, 0.070)
+    put(out, thump(0.16, 96.0, 50.0, 0.026, 0.045), TR, 0.30)
+    return finalize(out, 1.50, -17.5, 0.003, 0.070)
 
 
 # name -> builder, in a fixed order (the order of SOUND_EVENTS)
