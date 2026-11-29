@@ -123,6 +123,11 @@ framework.register(EmberWolf);   // No.003
 | ของตกแต่งมีอายุ | `spawnProp(dimension, type, location, lifetimeTicks, yaw)` — entity ที่หายเองเมื่อหมดเวลา (เช่นเสาที่ตกลงมา) การเคลื่อนไหวทำด้วยแอนิเมชันฝั่ง client |
 | กระสุน/ของขว้าง | `launchShot(player, type, location, velocityPerTick, { lifetime, radius, onHit, onBlock, pierce, ignoreBlocks, onExpire })` — บินความเร็วคงที่ ตรวจชนเป้าและบล็อกทุก tick ค้างกลางอากาศเมื่อเวลาถูกหยุด และหยุดรออยู่หน้าเป้าที่ถูกหยุดเวลา (`pierce` = ทะลุเป้าแล้วบินต่อ, `ignoreBlocks` = ทะลุบล็อก, `onExpire` = ถึงปลายทาง) |
 | บล็อกที่ถูกทำลาย | `ledger.start()` (เรียกครั้งเดียวตอนโหลดโมดูล), `ledger.nearby(dim, at, radius, max)`, `ledger.preview(rec, payer)`, `ledger.restore(rec, payer)`, หรือ `ledger.claim(rec, payer)` → `ledger.place(rec)` เมื่อเศษยังบินอยู่ — ทุกทางหักของที่บล็อกดรอปคืนเสมอ จึงสร้างไอเทมเพิ่มไม่ได้ |
+| ผู้ช่วยที่สคริปต์บังคับเอง | `launchDrone(player, type, location, { lifetime, onTick(drone, age) → ตำแหน่งถัดไป / undefined / null, onExpire })` และ `removeProp(entity)` |
+| สกิลแบบกดสองจังหวะ | `activate` คืน `false` ในจังหวะแรก (ไม่คิดคูลดาวน์) แล้วคืน `true` ในจังหวะที่สอง; `ctx.held` บอกว่าการกดนี้มาจากการกดค้าง |
+| guardian ไม่ว่าง | `s.sealed = "ข้อความ"` — ระหว่างนี้สกิลและการโจมตีตามถูกปฏิเสธพร้อมแสดงข้อความ (ล้างด้วย `undefined`) |
+| ดักดาเมจก่อนเกิด | `framework.onHurtBefore(ev => boolean)` — ทำงานใน before-event (อ่านอย่างเดียว ต้อง `system.run` ก่อนแก้ไขโลก) |
+| ย้อนสถานะ | `rewind.record(player, radius, now)` วินาทีละครั้ง แล้ว `rewind.apply(player, span, radius, always)`; บล็อกใช้ `ledger.undoSince(...)` ให้เอง |
 | สิ่งก่อสร้างชั่วคราว | `ledger.newCage(onDissolve)` → `ledger.buildCage(dim, cells, lifetimeTicks, cage)` — วางบล็อก `astral:mended_stone` (ไม่ดรอป หายเอง) เฉพาะในช่องอากาศ/ของเหลว แล้วคืนของเดิมเมื่อหมดเวลา |
 | ข้อความสั้นบน Action Bar | `s.notify(text, now)` และ `hudStatus(session, now)` ในนิยาม |
 | เก็บสถานะเฉพาะตัว | `s.data` (Map) |

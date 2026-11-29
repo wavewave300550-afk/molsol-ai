@@ -71,7 +71,19 @@ export interface BlockRecord {
     readonly typeId: string;
     readonly tick: number;
     readonly drops: Drop[];
+    /** Set when the destroyed block had itself been placed by a player at this tick (see `undoSince`). */
+    readonly placedAt?: number;
 }
+
+interface Placement {
+    dimension: Dimension;
+    location: Vector3;
+    typeId: string;
+    tick: number;
+}
+
+/** How long a placement is remembered (a little more than the longest rewind). */
+const PLACEMENT_LIFETIME = 700;
 
 /** Where the pieces of a block will come from. */
 interface Payment {
@@ -120,6 +132,8 @@ class Ledger {
     /** Positions restored by the ledger -> type put there. Breaking such a block leaves no record. */
     private readonly marks = new Map<string, string>();
     private recent: RecentItem[] = [];
+    /** Blocks players put down recently, so that a rewind can take them up again. */
+    private readonly placements = new Map<string, Placement>();
     private readonly cage = new Map<string, CageCell>();
     private readonly dissolve = new Map<number, (cells: Vector3[], dim: Dimension) => void>();
     private nextGroup = 1;
@@ -151,6 +165,18 @@ class Ledger {
         world.afterEvents.blockExplode.subscribe((ev) => {
             this.note(ev.block, ev.explodedBlockPermutation);
         });
+        world.afterEvents.playerPlaceBlock.subscribe((ev) => {
+            try {
+                const b = ev.block;
+                const typeId = b.typeId;
+                const key = cellKey(b.dimension, b.location.x, b.location.y, b.location.z);
+                this.placements.delete(key);
+                if (NEVER.test(typeId)) return;
+                this.placements.set(key, { dimension: b.dimension, location: { ...b.location }, typeId, tick: system.currentTick });
+            } catch {
+                /* unloaded */
+            }
+        });
         world.afterEvents.entitySpawn.subscribe((ev) => {
             const e = ev.entity;
             try {
@@ -178,6 +204,8 @@ class Ledger {
             const key = cellKey(block.dimension, l.x, l.y, l.z);
             const now = system.currentTick;
             this.cage.delete(key);
+            const placed = this.placements.get(key);
+            this.placements.delete(key);
             if (this.marks.get(key) === typeId) {
                 this.marks.delete(key); // rule 2
                 this.records.delete(key);
@@ -196,6 +224,7 @@ class Ledger {
                 typeId,
                 tick: now,
                 drops: [],
+                placedAt: placed && placed.typeId === typeId ? placed.tick : undefined,
             };
             this.records.delete(key); // re-insert at the end: the map doubles as an age queue
             this.records.set(key, rec);
@@ -433,6 +462,38 @@ class Ledger {
         return false;
     }
 
+    /**
+     * Undo what happened to the blocks around a point since `since`: blocks players placed are taken
+     * up again (and handed back as items), blocks that were destroyed are restored under the usual
+     * rule - their drops are taken back, or they stay broken. A block that was both placed and
+     * destroyed inside the window is left as it is: gone, with its item wherever it went.
+     */
+    undoSince(dim: Dimension, at: Vector3, radius: number, since: number, payer: Player | undefined): { restored: number; removed: number; unpaid: number } {
+        const out = { restored: 0, removed: 0, unpaid: 0 };
+        for (const [key, p] of [...this.placements]) {
+            if (p.tick < since || p.dimension.id !== dim.id || dist(center(p.location), at) > radius) continue;
+            try {
+                const b = dim.getBlock(p.location);
+                if (!b || !b.isValid || b.typeId !== p.typeId) continue;
+                const stack = b.getItemStack(1);
+                if (!stack) continue; // cannot be handed back: leave it standing rather than lose it
+                b.setType("minecraft:air");
+                dim.spawnItem(stack, center(p.location));
+                this.placements.delete(key);
+                out.removed++;
+            } catch {
+                /* unloaded: leave it */
+            }
+        }
+        for (const rec of [...this.records.values()]) {
+            if (rec.tick < since || rec.dimension.id !== dim.id || dist(center(rec.location), at) > radius) continue;
+            if (rec.placedAt !== undefined && rec.placedAt >= since) continue;
+            if (this.restore(rec, payer)) out.restored++;
+            else out.unpaid++;
+        }
+        return out;
+    }
+
     private mark(key: string, typeId: string): void {
         this.marks.delete(key);
         this.marks.set(key, typeId);
@@ -514,6 +575,7 @@ class Ledger {
         }
         if (now % 100 === 0) {
             for (const [key, rec] of this.records) if (now - rec.tick > RECORD_LIFETIME) this.records.delete(key);
+            for (const [key, p] of this.placements) if (now - p.tick > PLACEMENT_LIFETIME) this.placements.delete(key);
             this.recent = this.recent.filter((it) => now - it.tick <= DROP_WINDOW);
         } else if (this.recent.length > 64) {
             this.recent = this.recent.filter((it) => now - it.tick <= DROP_WINDOW);

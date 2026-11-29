@@ -1,5 +1,5 @@
 pack.name=Astral Guardians
-pack.description=Guardian spirits that fight beside you. No.001 Midnight Sentinel, No.002 Noon Sovereign, No.003 Dawn Mender. (resource pack)
+pack.description=Guardian spirits that fight beside you. No.001 Midnight Sentinel, No.002 Noon Sovereign, No.003 Dawn Mender, No.004 Dusk Lamplighter. (resource pack)
 item.astral:sigil.name=Astral Sigil
 entity.astral:midnight_sentinel.name=Midnight Sentinel
 entity.astral:noon_sovereign.name=Noon Sovereign
@@ -8,3 +8,6 @@ entity.astral:obelisk.name=Obelisk
 entity.astral:dawn_mender.name=Dawn Mender
 entity.astral:fragment.name=Fragment
 tile.astral:mended_stone.name=Mended Stone
+entity.astral:dusk_lamplighter.name=Dusk Lamplighter
+entity.astral:cinder_moth.name=Cinder Moth
+entity.astral:haze_bubble.name=Haze Bubble

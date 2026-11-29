@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 sounds - the complete, original sound set of Astral Guardians (guardian No.001,
-MIDNIGHT SENTINEL, No.002, NOON SOVEREIGN, and No.003, DAWN MENDER), synthesized
-from nothing but maths.
+MIDNIGHT SENTINEL, No.002, NOON SOVEREIGN, No.003, DAWN MENDER, and No.004, DUSK
+LAMPLIGHTER), synthesized from nothing but maths.
 
 Every file is built in Python/numpy: there are no samples, no downloaded audio and
-nothing copied from anywhere. The only non-procedural inputs are five small speech
+nothing copied from anywhere. The only non-procedural inputs are eight small speech
 stems (tools/voice_stems/*.wav) that were generated with espeak-ng and are
 re-processed here into the guardians' voices; if a stem is missing the build
 re-creates it by calling espeak-ng with the same arguments.
@@ -111,6 +111,23 @@ SOUND_EVENTS: Dict[str, dict] = {
     "astral.mnd_cage_voice":         _event(["mnd_cage_voice"], 1.0, 48.0),
     "astral.mnd_cage_build":         _event(["mnd_cage_build"], 1.0, 48.0),
     "astral.mnd_cage_break":         _event(["mnd_cage_break"], 1.0, 48.0),
+    # guardian No.004, DUSK LAMPLIGHTER
+    "astral.lmp_name_voice":         _event(["lmp_name_voice"]),
+    "astral.lmp_barrage_voice":      _event(["lmp_barrage_voice"]),
+    "astral.lmp_barrage_end_voice":  _event(["lmp_barrage_end_voice"]),
+    "astral.lmp_plant":              _event(["lmp_plant"]),
+    "astral.lmp_pinch":              _event(["lmp_pinch"]),
+    "astral.lmp_charge_blast":       _event(["lmp_charge_blast"], 1.0, 48.0),
+    "astral.lmp_moth_voice":         _event(["lmp_moth_voice"]),
+    "astral.lmp_moth_release":       _event(["lmp_moth_release"]),
+    "astral.lmp_moth_tick":          _event(["lmp_moth_tick1", "lmp_moth_tick2"]),
+    "astral.lmp_moth_blast":         _event(["lmp_moth_blast"], 1.0, 48.0),
+    "astral.lmp_bubble_fire":        _event(["lmp_bubble_fire"]),
+    "astral.lmp_bubble_blast":       _event(["lmp_bubble_blast"], 1.0, 48.0),
+    "astral.lmp_hide":               _event(["lmp_hide"]),
+    "astral.lmp_trigger_voice":      _event(["lmp_trigger_voice"], 1.0, 48.0),
+    "astral.lmp_trigger_blast":      _event(["lmp_trigger_blast"], 1.0, 48.0),
+    "astral.lmp_rewind":             _event(["lmp_rewind"], 1.0, 48.0),
 }
 
 # Timing contract of the barrage cry: syllable k starts at BARRAGE_T0 + k * BARRAGE_STEP.
@@ -2045,6 +2062,485 @@ def snd_mnd_cage_break() -> np.ndarray:
     return finalize(out, 0.80, -18.0, 0.004, 0.120)
 
 
+# ============================================================================= guardian No.004
+# DUSK LAMPLIGHTER - an original character: a tall, eerily calm lamplighter spirit with a
+# brass street-lantern for a head. It plants hidden charges and lights them with a pinch.
+# New code with its own random streams; nothing above is touched.
+#
+# Fourth voice of the pack: low-to-mid (speech ~85-120 Hz, cries 130-170 Hz), soft-spoken
+# and DRY - no growl, no saturation to speak of, hardly any room. What marks it is the
+# lantern: the voice is heard through a small hollow body (three fixed resonances and a
+# glass comb) with a faint flame hiss riding under it. Its battle cry is mostly breath
+# and friction ("KSHA", a match being struck) rather than a sung vowel.
+# Materials: brass lantern clicks, glass, flame hiss, gunpowder fizz and sparks, clockwork.
+
+LMP_STEMS = {
+    "lamplighter":  (["-v", "en-us+m3", "-s", "115", "-p", "50"], "Lamplighter."),
+    "to_the_flame": (["-v", "en-us+m3", "-s", "125", "-p", "50"], "To the flame."),
+    "last_light":   (["-v", "en-us+m3", "-s", "115", "-p", "50"], "Last light!"),
+}
+LMP_VOWEL_A = [(720.0, 100.0), (1220.0, 110.0), (2450.0, 160.0), (3350.0, 230.0)]
+LMP_BELL = (                                                     # brass lantern body rung like a bell, on E4
+    (329.6, 0.55, 0.50), (659.3, 0.90, 0.45), (784.0, 0.55, 0.40), (988.9, 0.50, 0.34), (1318.5, 0.75, 0.30),
+    (1702.0, 0.45, 0.24), (2110.0, 0.40, 0.19), (2760.0, 0.30, 0.15), (3480.0, 0.22, 0.11), (4390.0, 0.15, 0.08),
+)
+LMP_REWIND_SNAP = 0.800                                          # the snap of lmp_rewind (s)
+LMP_REWIND_TICKS = (0.120, 0.260, 0.380, 0.480, 0.565, 0.635, 0.690, 0.735, 0.770)   # reversed ticks end here
+LMP_REWIND_SETTLE = (1.050, 1.350)                               # forward ticks after the snap
+LMP_HIDE_CLUNK = 0.600                                           # lantern door closing in lmp_hide (s)
+
+
+def _lmp_stem(name: str) -> Tuple[np.ndarray, int]:
+    """Raw espeak-ng rendering of one of the Lamplighter's lines (stem file, else espeak-ng), trimmed."""
+    path = os.path.join(HERE, "voice_stems", name + ".wav")
+    if os.path.isfile(path):
+        x, sr = sf.read(path, dtype="float64", always_2d=False)
+    else:
+        args, text = LMP_STEMS[name]
+        exe = shutil.which("espeak-ng") or "/usr/bin/espeak-ng"
+        if not os.path.isfile(exe):
+            raise RuntimeError("voice stem %s is missing and espeak-ng is not installed" % path)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = os.path.join(tmp, name + ".wav")
+            subprocess.run([exe, *args, "-w", wav, text], check=True, capture_output=True)
+            x, sr = sf.read(wav, dtype="float64", always_2d=False)
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    x = x / np.max(np.abs(x))
+    loud = np.flatnonzero(np.abs(x) > 0.02)
+    return x[max(0, int(loud[0]) - int(0.006 * sr)): min(len(x), int(loud[-1]) + int(0.03 * sr))], int(sr)
+
+
+@lru_cache(maxsize=None)
+def _lantern_ir() -> np.ndarray:
+    """Impulse response of the lantern body: three short resonances (a hollow "inside a jar" colour)."""
+    n = n_(0.060)
+    t = tgrid(n)
+    ir = np.zeros(n)
+    for f, a, tau in ((610.0, 1.0, 0.0075), (1480.0, 0.7, 0.0055), (2950.0, 0.45, 0.0040)):
+        ir += a * np.exp(-t / tau) * np.sin(2.0 * np.pi * f * t)
+    ir = end_fade(ir, 0.01)
+    ir /= np.sqrt(np.sum(ir ** 2))
+    ir.setflags(write=False)
+    return ir
+
+
+def lantern_fx(x: np.ndarray, tag: str, *, hollow: float = 0.45, glass: float = 0.08, hiss: float = 0.035, drive: float = 1.05,
+               room_db: float = -23.0, rt60: float = 0.22, tail: float = 0.15) -> np.ndarray:
+    """The Lamplighter's voice treatment: the voice plus itself heard through the lantern
+    body (hollow), a faint glass comb (E6), a crackling flame hiss that follows the voice,
+    practically no drive, lows trimmed, and a very small, dry room."""
+    rng = _rng("lmpfx:" + tag)
+    x = pk(hp(x, 100.0, 2))
+    n = len(x)
+    y = x.copy()
+    if hollow:
+        y += hollow * pk(signal.fftconvolve(x, _lantern_ir())[:n]) * 0.9
+    if glass:
+        y += glass * hp(_comb_wet(y, 1318.5, 0.40), 900.0, 1)
+    y = sat(pk(y), drive)
+    if hiss:
+        env = lp(np.abs(x), 18.0, 2)
+        fl = hp(lp(rng.standard_normal(n + 512), 9000.0, 2), 3500.0, 2)[512:]
+        crackle = 0.6 + 0.4 * np.clip(np.abs(lp(rng.standard_normal(n + 512), 45.0, 2)[512:]) / 0.07, 0.0, 2.5)
+        y += hiss * 4.0 * pk(fl) * crackle * (0.25 * float(np.max(env)) + env)
+    y = shelf(y, 220.0, -3.0)
+    y = peq(y, 2300.0, 2.0, 0.9)
+    y = lp(y, 9500.0, 2)
+    out = reverb(y, room_ir("lmp_voice", rt60, 0.006, 300.0, 6000.0, 0.5), room_db)
+    return out[: n + n_(tail)]
+
+
+def _lmp_speech(stem: str, tag: str, max_dur: float, level_db: float, **fx) -> np.ndarray:
+    x, sr = _lmp_stem(stem)
+    g = math.gcd(SR, sr)
+    y = np.concatenate([np.zeros(n_(0.004)), signal.resample_poly(x, SR // g, sr // g)])
+    y = lantern_fx(y, tag, **fx)
+    return finalize(y, min(max_dur, len(y) / SR), level_db, 0.003, 0.070)
+
+
+def brass_click(rng: np.random.Generator, rate: float = 1.0, ring: float = 1.0) -> np.ndarray:
+    """A brass lantern latch: a click whose metal rings a little longer than a clock tick."""
+    fr = np.array([1850.0, 2950.0, 4400.0, 6300.0, 8600.0]) * rate * rng.uniform(0.98, 1.02, 5)
+    y = modal(n_(0.11 * ring / rate), fr, [0.8, 1.0, 0.7, 0.45, 0.25], np.array([0.016, 0.012, 0.008, 0.005, 0.003]) * ring / rate, rng,
+              attack=0.00015, twin=0.006, twin_amp=0.4)
+    nb = noise_burst(rng, 0.003, 2500.0 * rate, min(12000.0 * rate, 16000.0), 0.0006, 0.0001)
+    y[: len(nb)] += 0.8 * np.max(np.abs(y)) * pk(nb)
+    return pk(y)
+
+
+def flint_tick(rng: np.random.Generator, rate: float = 1.0) -> np.ndarray:
+    """Flint on steel: a hard bright click followed by 25 ms of sparks (a tiny fizz)."""
+    n = n_(0.040)
+    y = np.zeros(n)
+    put(y, pk(noise_burst(rng, 0.004, 3500.0 * rate, 14000.0, 0.0006, 0.0001, order=3)), 0.0, 1.0)
+    fz = hp(rng.standard_normal(n + 256), 5000.0 * rate, 2)[256:] * env_exp(n, 0.008, 0.001)
+    fz *= 0.4 + 0.6 * np.clip(np.abs(lp(rng.standard_normal(n + 256), 400.0, 1)[256:]) / 0.2, 0.0, 2.0)
+    return pk(y + 0.35 * pk(fz))
+
+
+def flame_noise(rng: np.random.Generator, n: int, fc, width: float, flutter_hz: float = 35.0, depth: float = 0.6, nfft: int = 512) -> np.ndarray:
+    """Noise band (centre fc: Hz or a function of time) with the irregular flutter of a flame."""
+    band = (lambda tt, f: logband(f, fc(tt), width)) if callable(fc) else (lambda tt, f: logband(f, fc, width))
+    y = shaped_noise(rng, n, band, nfft=nfft)
+    fl = np.abs(lp(rng.standard_normal(n + 1024), flutter_hz, 2)[1024:])
+    return y * (1.0 - depth + depth * np.clip(fl / (2.0 * np.mean(fl) + 1e-12), 0.0, 1.5))
+
+
+def _sparks(rng: np.random.Generator, n: int, times, f_lo: float = 3000.0, f_hi: float = 11000.0, decay: float = 0.2) -> np.ndarray:
+    """Sparks / crackle: very short bright noise ticks at the given times, later ones quieter."""
+    out = np.zeros(n)
+    for tg in times:
+        fc = float(np.exp(rng.uniform(np.log(f_lo), np.log(f_hi))))
+        g = noise_burst(rng, rng.uniform(0.003, 0.009), fc / 1.4, min(fc * 1.6, 16000.0), rng.uniform(0.0006, 0.0020), 0.0001)
+        put(out, pk(g), tg, rng.uniform(0.3, 1.0) * math.exp(-tg / decay))
+    return out
+
+
+def syl_ksha(rng: np.random.Generator, f0: float, gain_v: float = 0.55, dur_sh: float = 0.046, tilt: float = 2600.0) -> np.ndarray:
+    """"KSHA": a K burst at sample 0, ~46 ms of "sh" friction that dies away like a struck
+    match, and a short, half-voiced /a/ (from 28 ms, ~40 ms long) that never gets loud."""
+    out = np.zeros(n_(0.085))
+    put(out, pk(noise_burst(rng, 0.008, 1500.0, 4200.0, 0.0022, 0.0002)), 0.0, 0.80)
+    m = n_(dur_sh)
+    tm = tgrid(m)
+    sh = bp(rng.standard_normal(m + 512), 2100.0, 7500.0, 2)[512:]
+    put(out, pk(end_fade(sh * smoothstep(tm / 0.0015) * np.exp(-tm / 0.020), 0.006)), 0.0015, 0.85)
+    dur_v = 0.040
+    n = n_(dur_v)
+    track = _formant_track(n, [(520.0, 0), (1600.0, 0), (2500.0, 0), (3350.0, 0)], LMP_VOWEL_A,
+                           [(650.0, 0), (1250.0, 0), (2450.0, 0), (3350.0, 0)], 0.012, 0.012, dur_v)
+    v = pk(_voiced(rng, dur_v, f0 * 1.03, f0 * 0.95, track, 1.0, att=0.006, rel=0.012, breath=0.20, oq=0.70, skew=0.62,
+                   jitter=0.010, shimmer=0.05, tilt=tilt, phase0=0.45))
+    put(out, v, 0.028, gain_v)
+    return out
+
+
+def snd_lmp_name_voice() -> np.ndarray:
+    """"Lamplighter." - espeak-ng stem (en-us+m3, slow) through the lantern treatment; calm."""
+    return _lmp_speech("lamplighter", "lmp_name_voice", 1.10, -16.0, tail=0.15)
+
+
+def snd_lmp_barrage_voice() -> np.ndarray:
+    """30 dry "KSHA" syllables on the exact 100 ms grid (same contract as the other three
+    barrage cries): friction first, a little voice after, rising ~4 semitones and ~6 dB,
+    with a flint tick (click + sparks) on every beat."""
+    rng = _rng("lmp_barrage_voice")
+    n = n_(3.05)
+    dry = np.zeros(n)
+    ticks = np.zeros(n)
+    for k in range(BARRAGE_COUNT):
+        v = k / (BARRAGE_COUNT - 1)
+        t0 = BARRAGE_T0 + k * BARRAGE_STEP                     # exact: no timing jitter
+        semis = 4.0 * v + rng.normal(0.0, 0.30)
+        gain = db(-6.0 + 6.0 * v ** 0.8 + rng.normal(0.0, 0.6))
+        syl = syl_ksha(rng, 132.0 * 2.0 ** (semis / 12.0), gain_v=0.50 + 0.15 * v + rng.normal(0.0, 0.03),
+                       dur_sh=0.046 + rng.uniform(-0.005, 0.005), tilt=2300.0 + 1500.0 * v)
+        put(dry, syl, t0, gain)
+        put(ticks, flint_tick(rng, rate=0.95 + 0.15 * v), t0, 0.16 * db(-3.0 + 3.0 * v))
+    y = lantern_fx(dry, "lmp_barrage_voice", hollow=0.35, hiss=0.0, room_db=-24.0, rt60=0.18, tail=0.0)
+    y = pk(y[:n]) + ticks
+    return finalize(y, 3.05, -16.0, 0.003, 0.040)
+
+
+def snd_lmp_barrage_end_voice() -> np.ndarray:
+    """The finisher: a sharp exhale "HAH" (mostly breath, a short falling /a/) and, right
+    behind it, a flare of flame that roars up and dies within a third of a second."""
+    rng = _rng("lmp_barrage_end_voice")
+    h, dur_v = 0.030, 0.120
+    syl = np.zeros(n_(0.010 + h + dur_v + 0.060))
+    n = n_(dur_v)
+    t = tgrid(n) / dur_v
+    track = _formant_track(n, [(620.0, 0), (1220.0, 0), (2450.0, 0), (3350.0, 0)], LMP_VOWEL_A,
+                           [(600.0, 0), (1200.0, 0), (2450.0, 0), (3350.0, 0)], 0.020, 0.030, dur_v)
+    v = pk(_voiced(rng, dur_v, 158.0 - 34.0 * t, None, track, 1.0, att=0.006, rel=0.030, breath=0.22, oq=0.70, skew=0.62,
+                   jitter=0.012, shimmer=0.06, tilt=3000.0, phase0=0.45))
+    put(syl, v * (1.0 - 0.5 * t), 0.010 + h - 0.006, 0.80)
+    put(syl, pk(_aspiration(rng, h + dur_v + 0.050, LMP_VOWEL_A, 1.0, att=0.12, hp_cut=800.0)), 0.010, 0.75)
+    y = lantern_fx(syl, "lmp_barrage_end_voice", hiss=0.0, room_db=-20.0, rt60=0.30, tail=0.40)
+    out = np.zeros(n_(0.60))
+    put(out, pk(y), 0.0, 1.0)
+    m = n_(0.50)
+    tm = tgrid(m)
+    flare = flame_noise(rng, m, lambda tt: 500.0 + 1600.0 * np.exp(-np.maximum(tt, 0.0) / 0.10), 0.9, 30.0, 0.55)
+    put(out, pk(end_fade(flare * smoothstep(tm / 0.045) * np.exp(-tm / 0.095), 0.05)), 0.060, 0.80)
+    put(out, 0.25 * pk(_sparks(rng, m, 0.02 + rng.exponential(0.09, 16), decay=0.15)), 0.070)
+    return finalize(out, 0.60, -15.5, 0.003, 0.060)
+
+
+def snd_lmp_plant() -> np.ndarray:
+    """Arming a charge: a soft fingertip tap, a tiny fizz that catches and grows for 0.15 s,
+    then a quiet brass latch click at 0.24 s."""
+    rng = _rng("lmp_plant")
+    out = np.zeros(n_(0.35))
+    put(out, pk(lp(noise_burst(rng, 0.030, 500.0, 2600.0, 0.006, 0.001), 3000.0, 2)), PRE, 0.45)
+    m = n_(0.21)
+    tm = tgrid(m)
+    fizz = flame_noise(rng, m, 6500.0, 0.5, 90.0, 0.8, nfft=256)
+    put(out, pk(end_fade(fizz * smoothstep(tm / 0.16) ** 1.5 * (1.0 - smoothstep((tm - 0.17) / 0.04)), 0.01)), 0.035, 0.40)
+    put(out, 0.22 * pk(_sparks(rng, m, 0.04 + 0.16 * rng.uniform(0.0, 1.0, 9) ** 0.6, decay=1e9)), 0.035)
+    put(out, brass_click(rng, rate=0.85, ring=0.8), 0.240, 0.75)
+    return finalize(out, 0.35, -23.0, 0.003, 0.040)
+
+
+def snd_lmp_pinch() -> np.ndarray:
+    """The detonation gesture: a crisp dry "t-k" (two clicks 11 ms apart, the first at
+    4 ms), then the hiss of a snuffed wick sinking from 7 to 3.5 kHz over 0.25 s."""
+    rng = _rng("lmp_pinch")
+    out = np.zeros(n_(0.35))
+    put(out, pk(noise_burst(rng, 0.005, 3200.0, 12000.0, 0.0008, 0.0001, order=3)), PRE, 1.00)
+    k = pk(noise_burst(rng, 0.012, 1300.0, 4200.0, 0.0022, 0.0002)) + 0.5 * modal(n_(0.012), [1750.0, 2600.0], [1.0, 0.6], [0.003, 0.002], rng, 0.0002)
+    put(out, pk(k), PRE + 0.011, 0.85)
+    m = n_(0.30)
+    tm = tgrid(m)
+    hiss = shaped_noise(rng, m, lambda tt, f: logband(f, 7000.0 * 0.5 ** np.clip(tt / 0.25, 0.0, 1.0), 0.45), nfft=256)
+    put(out, pk(end_fade(hiss * smoothstep(tm / 0.012) * np.exp(-tm / 0.075), 0.03)), PRE + 0.024, 0.30)
+    return finalize(out, 0.35, -19.5, 0.003, 0.040)
+
+
+def _lmp_boom(rng: np.random.Generator, out: np.ndarray, wet: np.ndarray, t0: float, size: float = 1.0, crack: float = 1.0) -> None:
+    """Explosion core shared by the fire blasts: crack, saturated boom, mid body, noise slam."""
+    put(out, sat(thump(0.60 * size, 125.0 / size, 45.0 / size, 0.050 * size, 0.130 * size, 0.0010), 3.0), t0, 0.40)
+    put(out, sat(thump(0.35 * size, 400.0 / size, 135.0 / size, 0.024 * size, 0.060 * size, 0.0006), 1.6), t0, 0.60)
+    put(wet, pk(noise_burst(rng, 0.30 * size, 200.0, 1300.0 / size ** 0.5, 0.060 * size, 0.0005)), t0, 1.10)
+    put(wet, pk(noise_burst(rng, 0.030, 1000.0, 9000.0, 0.0050, 0.0002, order=3)), t0, 1.10 * crack)
+    put(wet, pk(noise_burst(rng, 0.004, 3000.0, 14000.0, 0.0007, 0.0001, order=3)), t0, 0.60 * crack)
+
+
+def snd_lmp_charge_blast() -> np.ndarray:
+    """A planted charge going off: a tight crack-boom (crack, saturated 125 -> 45 Hz boom,
+    400 -> 135 Hz body, 200-1300 Hz slam), a 0.3 s flame roar, sparks and falling debris."""
+    rng = _rng("lmp_charge_blast")
+    n = n_(1.30)
+    out = np.zeros(n)
+    wet = np.zeros(n)
+    T = 0.005
+    _lmp_boom(rng, out, wet, T)
+    m = n_(0.80)
+    tm = tgrid(m)
+    roar = flame_noise(rng, m, lambda tt: 380.0 + 1500.0 * np.exp(-np.maximum(tt, 0.0) / 0.16), 1.0, 28.0, 0.55)
+    put(wet, pk(end_fade(roar * smoothstep(tm / 0.015) * np.exp(-tm / 0.17), 0.08)), T + 0.010, 0.75)
+    put(wet, 0.30 * pk(_sparks(rng, n_(1.0), 0.03 + rng.exponential(0.20, 40), decay=0.30)), T)
+    put(wet, 0.35 * pk(_grains(rng, n_(1.1), 0.08 + rng.exponential(0.28, 40), 500.0, 4000.0, 0.40)), T)
+    wet = reverb(wet, room_ir("lmp_street", 0.55, 0.012, 200.0, 7000.0, 0.5, 8), -11.0)
+    out += wet[:n]
+    return finalize(sat(pk(out), 2.1), 1.30, -13.2, 0.003, 0.200)
+
+
+def snd_lmp_moth_voice() -> np.ndarray:
+    """"To the flame." as said by the little clockwork moth: the same stem, band-limited to
+    0.9-4.5 kHz (tinny), fluttered by a 36 Hz wing-beat gate, with a faint gear tick train."""
+    rng = _rng("lmp_moth_voice")
+    x, sr = _lmp_stem("to_the_flame")
+    g = math.gcd(SR, sr)
+    y = np.concatenate([np.zeros(n_(0.004)), signal.resample_poly(x, SR // g, sr // g)])
+    y = lantern_fx(y, "lmp_moth_voice", hollow=0.25, glass=0.15, hiss=0.0, room_db=-30.0, rt60=0.15, tail=0.08)
+    y = pk(lp(hp(y, 900.0, 2), 4500.0, 2))
+    n = len(y)
+    t = tgrid(n)
+    y *= 1.0 - 0.38 * (0.5 + 0.5 * np.sign(np.sin(2.0 * np.pi * 36.0 * t)) * smoothstep(np.abs(np.sin(2.0 * np.pi * 36.0 * t)) / 0.35))
+    env = lp(np.abs(y), 20.0, 2)
+    gears = np.zeros(n)
+    for tk in np.arange(0.010, n / SR - 0.03, 1.0 / 36.0):
+        put(gears, clock_tick(rng, rate=1.7, bright=0.8, drop=0.0), tk, 1.0)
+    y += 0.07 * pk(gears) * (0.3 + pk(env))
+    return finalize(y, min(1.20, n / SR), -17.0, 0.003, 0.050)
+
+
+def snd_lmp_moth_release() -> np.ndarray:
+    """A lantern door clicking open (latch, then the door stop) and stiff wings taking off:
+    13 papery wing beats that speed up (24 -> 40 per second), rise and thin out."""
+    rng = _rng("lmp_moth_release")
+    out = np.zeros(n_(0.50))
+    put(out, brass_click(rng, rate=1.0), PRE, 0.85)
+    put(out, brass_click(rng, rate=0.72, ring=1.3), 0.060, 0.60)
+    tk, k = 0.110, 0
+    while tk < 0.46:
+        v = (tk - 0.11) / 0.35
+        f = 1700.0 + 2600.0 * v
+        beat = noise_burst(rng, 0.016, f, f * 3.2, 0.0045, 0.0015) * (1.0 if k % 2 == 0 else 0.7)
+        put(out, pk(beat), tk, 0.55 * (1.0 - 0.75 * v))
+        put(out, clock_tick(rng, rate=1.5 + 0.6 * v, bright=0.7, drop=0.0), tk - 0.0055 / (1.5 + 0.6 * v), 0.16 * (1.0 - 0.7 * v))
+        tk += 1.0 / (24.0 + 16.0 * v)
+        k += 1
+    return finalize(out, 0.50, -20.0, 0.003, 0.040)
+
+
+def _lmp_moth_tick(tag: str, rate: float) -> np.ndarray:
+    rng = _rng(tag)
+    out = np.zeros(n_(0.18))
+    for i, a in enumerate((0.55, 1.0, 0.7, 0.4)):                       # four wing flicks 13 ms apart
+        f = 1500.0 * rate * (1.0 + 0.12 * i)
+        put(out, pk(noise_burst(rng, 0.010, f, f * 3.0, 0.0028, 0.0008)), PRE + 0.013 * i, 0.50 * a)
+    put(out, lp(clock_tick(rng, rate=0.80 * rate, bright=0.5, drop=0.0), 5500.0, 2), PRE + 0.013 - 0.0055 / (0.80 * rate), 0.85)
+    put(out, modal(n_(0.10), [640.0 * rate, 905.0 * rate], [1.0, 0.6], [0.022, 0.016], rng, 0.0008), PRE + 0.013, 0.12)   # a dark little knock
+    return finalize(out, 0.18, -24.0, 0.003, 0.040)
+
+
+def snd_lmp_moth_tick1() -> np.ndarray:
+    """One clockwork wing-flutter tick: four dry wing flicks 13 ms apart around a muted
+    gear tick, with a faint dark knock (640 / 905 Hz) under it."""
+    return _lmp_moth_tick("lmp_moth_tick1", 1.00)
+
+
+def snd_lmp_moth_tick2() -> np.ndarray:
+    """Variant, about a tone lower."""
+    return _lmp_moth_tick("lmp_moth_tick2", 0.89)
+
+
+def snd_lmp_moth_blast() -> np.ndarray:
+    """The moth's charge: a firecracker - a hard, bright pop on a small, high boom (the
+    blast core at 0.55 size), then a spray of ~70 sparks and a short fizz."""
+    rng = _rng("lmp_moth_blast")
+    n = n_(0.80)
+    out = np.zeros(n)
+    wet = np.zeros(n)
+    T = 0.005
+    _lmp_boom(rng, out, wet, T, size=0.55, crack=1.3)
+    put(wet, 0.55 * pk(_sparks(rng, n_(0.70), 0.012 + rng.exponential(0.11, 70), decay=0.22)), T)
+    m = n_(0.45)
+    tm = tgrid(m)
+    fizz = flame_noise(rng, m, 5500.0, 0.6, 80.0, 0.8, nfft=256)
+    put(wet, pk(end_fade(fizz * smoothstep(tm / 0.01) * np.exp(-tm / 0.11), 0.05)), T + 0.015, 0.30)
+    wet = reverb(wet, room_ir("lmp_street", 0.55, 0.012, 200.0, 7000.0, 0.5, 8), -15.0)
+    out += wet[:n]
+    return finalize(sat(pk(out), 1.7), 0.80, -14.8, 0.003, 0.100)
+
+
+def snd_lmp_bubble_fire() -> np.ndarray:
+    """A soft breath across glass ("fffh", a noise band coloured by two glass resonances)
+    and, at 0.30 s, the small wet pop of a bubble closing (a sine chirping 520 -> 1500 Hz)."""
+    rng = _rng("lmp_bubble_fire")
+    n = n_(0.45)
+    t = tgrid(n)
+    breath = shaped_noise(rng, n, lambda tt, f: logband(f, 2600.0, 0.9))
+    breath = breath + 1.4 * resonator(breath, 1240.0, 90.0) * 0.1 + 1.0 * resonator(breath, 2780.0, 140.0) * 0.1
+    out = pk(breath * smoothstep(t / 0.09) * (1.0 - smoothstep((t - 0.20) / 0.16))) * 0.70
+    m = n_(0.070)
+    tm = tgrid(m)
+    pop = np.sin(phase_of(520.0 * (1500.0 / 520.0) ** np.clip(tm / 0.035, 0.0, 1.0))) * env_exp(m, 0.014, 0.002)
+    put(out, pk(pop), 0.300, 0.55)
+    put(out, pk(noise_burst(rng, 0.012, 1500.0, 6000.0, 0.002, 0.0005)), 0.300, 0.12)
+    return finalize(out, 0.45, -23.0, 0.004, 0.050)
+
+
+def snd_lmp_bubble_blast() -> np.ndarray:
+    """A pressure pop, not fire: air rushing INWARD for 0.19 s (a band sinking 3.2 kHz ->
+    450 Hz, swelling), then at 0.20 s a hollow thump (320 -> 150 Hz, a jar-like 330 / 495 Hz
+    ring, a low-passed puff) and a breath of air escaping."""
+    rng = _rng("lmp_bubble_blast")
+    n = n_(0.90)
+    out = np.zeros(n)
+    TP = 0.200
+    m = n_(TP + 0.02)
+    tm = tgrid(m)
+    suck = shaped_noise(rng, m, lambda tt, f: logband(f, 3200.0 * (450.0 / 3200.0) ** (np.clip(tt / TP, 0.0, 1.0) ** 1.3), 0.55), nfft=256)
+    put(out, pk(suck * (0.05 + 0.95 * np.clip(tm / TP, 0.0, 1.0) ** 2.4) * smoothstep(tm / 0.02) * (1.0 - smoothstep((tm - TP + 0.012) / 0.012))), 0.0, 0.50)
+    put(out, thump(0.30, 320.0, 150.0, 0.030, 0.060, 0.0015), TP, 0.95)
+    put(out, sat(thump(0.35, 150.0, 60.0, 0.040, 0.080, 0.002), 2.0), TP, 0.30)
+    put(out, modal(n_(0.45), [330.0, 495.0, 742.0, 1100.0], [1.0, 0.7, 0.35, 0.15], [0.085, 0.065, 0.040, 0.025], rng, 0.002), TP, 0.50)
+    put(out, pk(lp(noise_burst(rng, 0.20, 200.0, 1600.0, 0.035, 0.002), 1800.0, 2)), TP, 0.80)
+    w = n_(0.60)
+    tw = tgrid(w)
+    air = shaped_noise(rng, w, lambda tt, f: logband(f, 1100.0 + 1400.0 * np.clip(tt / 0.3, 0.0, 1.0), 0.8))
+    put(out, pk(end_fade(air * smoothstep(tw / 0.03) * np.exp(-tw / 0.16), 0.08)), TP + 0.02, 0.38)
+    y = reverb(out, room_ir("lmp_jar", 0.35, 0.008, 250.0, 5000.0, 0.5), -14.0)
+    return finalize(sat(pk(y), 1.4), 0.90, -15.0, 0.004, 0.120)
+
+
+def snd_lmp_hide() -> np.ndarray:
+    """The flame hiding inside a host: an inward rush (a band sinking 2.6 kHz -> 500 Hz while
+    it swells) cut off by a muffled lantern-door clunk at 0.60 s, then a heartbeat-like
+    double pulse (0.68 / 0.82 s) fading away."""
+    rng = _rng("lmp_hide")
+    n = n_(0.90)
+    out = np.zeros(n)
+    TC = LMP_HIDE_CLUNK
+    m = n_(TC + 0.03)
+    tm = tgrid(m)
+    rush = shaped_noise(rng, m, lambda tt, f: logband(f, 2600.0 * (500.0 / 2600.0) ** (np.clip(tt / TC, 0.0, 1.0) ** 1.2), 0.60))
+    put(out, pk(rush * (0.06 + 0.94 * np.clip(tm / TC, 0.0, 1.0) ** 2.0) * smoothstep(tm / 0.03) * (1.0 - smoothstep((tm - TC + 0.010) / 0.020))), 0.0, 0.60)
+    clunk = lp(brass_click(rng, rate=0.30, ring=1.2), 1600.0, 2)
+    put(out, pk(clunk), TC, 0.85)
+    put(out, thump(0.10, 360.0, 170.0, 0.014, 0.024, 0.0008), TC, 0.70)
+    for tb, a in ((0.680, 0.55), (0.820, 0.40)):
+        put(out, thump(0.12, 300.0, 140.0, 0.020, 0.030, 0.003), tb, a)
+        put(out, sat(thump(0.14, 130.0, 60.0, 0.025, 0.040, 0.004), 2.0), tb, 0.35 * a)
+        put(out, pk(lp(noise_burst(rng, 0.05, 250.0, 900.0, 0.012, 0.003), 1000.0, 2)), tb, 0.6 * a)
+    return finalize(out, 0.90, -19.5, 0.004, 0.060)
+
+
+def snd_lmp_trigger_voice() -> np.ndarray:
+    """"Last light!" - the one line said with force: same stem voice, more drive, more of the
+    lantern body, a longer room than its other lines."""
+    return _lmp_speech("last_light", "lmp_trigger_voice", 1.10, -14.5, hollow=0.55, drive=1.7, hiss=0.05, room_db=-17.0,
+                       rt60=0.35, tail=0.18)
+
+
+def snd_lmp_trigger_blast() -> np.ndarray:
+    """The ultimate going off: the blast core (larger), a long flame roar, the lantern body
+    ringing like a brass bell (E4, ten beating partials), and a whine that climbs from
+    500 Hz to 3.4 kHz between 0.35 s and the end of the file, where the rewind takes over."""
+    rng = _rng("lmp_trigger_blast")
+    n = n_(1.50)
+    t = tgrid(n)
+    out = np.zeros(n)
+    wet = np.zeros(n)
+    T = 0.005
+    _lmp_boom(rng, out, wet, T, size=1.25)
+    m = n_(0.90)
+    tm = tgrid(m)
+    roar = flame_noise(rng, m, lambda tt: 350.0 + 1400.0 * np.exp(-np.maximum(tt, 0.0) / 0.20), 1.0, 26.0, 0.55)
+    put(wet, pk(end_fade(roar * smoothstep(tm / 0.015) * np.exp(-tm / 0.22), 0.08)), T + 0.010, 0.70)
+    bell = modal(n_(1.40), [p[0] for p in LMP_BELL], [p[1] for p in LMP_BELL], [p[2] for p in LMP_BELL], rng, attack=0.0005,
+                 twin=0.005, twin_amp=0.6)
+    put(wet, pk(bell), T, 0.70)
+    put(wet, 0.25 * pk(_sparks(rng, n_(1.0), 0.03 + rng.exponential(0.22, 40), decay=0.30)), T)
+    wet = reverb(wet, room_ir("lmp_street", 0.55, 0.012, 200.0, 7000.0, 0.5, 8), -11.0)
+    out = pk(out + wet[:n])
+    u = np.clip((t - 0.35) / 1.13, 0.0, 1.0)
+    ph = phase_of(500.0 * 6.8 ** (u ** 1.5))
+    whine = (np.sin(ph) + 0.8 * np.sin(1.011 * ph + 1.0) + 0.3 * np.sin(2.0 * ph + 0.4)) * u ** 1.6
+    out = sat(out, 2.0) + 0.30 * pk(whine)
+    return finalize(out, 1.50, -13.6, 0.003, 0.020)
+
+
+def snd_lmp_rewind() -> np.ndarray:
+    """Time running backwards, exactly 1.60 s: nine clock ticks played in REVERSE (each one,
+    with its little room, swells up into its click), closer together and higher each time,
+    under a reversed whoosh; a hard snap at exactly 0.800 s; then two ordinary forward
+    ticks at 1.05 and 1.35 s and silence."""
+    rng = _rng("lmp_rewind")
+    n = n_(1.60)
+    out = np.zeros(n)
+    TS = LMP_REWIND_SNAP
+    ir = room_ir("lmp_rewind", 0.28, 0.004, 400.0, 8000.0, 0.6, 4)
+    for i, te in enumerate(LMP_REWIND_TICKS):
+        v = i / (len(LMP_REWIND_TICKS) - 1)
+        rate = 0.62 + 0.95 * v
+        tick = pk(clock_tick(rng, rate=rate, bright=0.9 + 0.3 * v, drop=0.0))
+        k0 = n_(0.0055 / rate)                                   # where the click sits in the forward tick
+        wetk = end_fade(reverb(tick, ir, -5.0)[: len(tick) + n_(0.16)], 0.05)
+        rev = wetk[::-1]
+        put(out, rev, te - (len(wetk) - 1 - k0) / SR, 0.34 * db(-7.0 + 7.0 * v))
+    m = n_(TS)
+    tm = tgrid(m)
+    w = shaped_noise(rng, m, lambda tt, f: logband(f, 700.0 * 6.0 ** (np.clip(tt / TS, 0.0, 1.0) ** 1.5), 0.55))
+    wenv = (0.03 + 0.97 * (tm / TS) ** 2.6) * smoothstep(tm / 0.03) * (1.0 - smoothstep((tm - TS + 0.006) / 0.006))
+    put(out, pk(w * wenv), 0.0, 0.26)
+    out[n_(TS - 0.0015): n_(TS)] *= np.linspace(1.0, 0.0, n_(TS) - n_(TS - 0.0015))      # a breath of nothing before the snap
+    out[n_(TS):] = 0.0
+    snap = np.zeros(n_(0.20))
+    put(snap, pk(noise_burst(rng, 0.006, 2000.0, 14000.0, 0.0010, 0.0001, order=3)), 0.0, 1.00)
+    put(snap, stone_clack(rng, rate=1.5, grit=0.5), 0.0, 0.70)
+    put(snap, brass_click(rng, rate=0.8, ring=1.5), 0.0, 0.60)
+    put(snap, thump(0.09, 420.0, 190.0, 0.012, 0.020, 0.0005), 0.0, 0.55)
+    put(out, pk(snap), TS, 1.00)
+    for ts, a in zip(LMP_REWIND_SETTLE, (0.36, 0.28)):
+        put(out, pk(clock_tick(rng, rate=1.0, bright=1.0, drop=0.25)), ts - 0.0055, a)
+    return finalize(out, 1.60, -17.5, 0.004, 0.100)
+
+
 # name -> builder, in a fixed order (the order of SOUND_EVENTS)
 BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "summon": snd_summon, "desummon": snd_desummon, "switch": snd_switch, "deny": snd_deny, "tick": snd_tick,
@@ -2069,6 +2565,14 @@ BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "mnd_recall_throw": snd_mnd_recall_throw, "mnd_recall_hit1": snd_mnd_recall_hit1,
     "mnd_recall_hit2": snd_mnd_recall_hit2, "mnd_cage_voice": snd_mnd_cage_voice,
     "mnd_cage_build": snd_mnd_cage_build, "mnd_cage_break": snd_mnd_cage_break,
+    # guardian No.004, DUSK LAMPLIGHTER
+    "lmp_name_voice": snd_lmp_name_voice, "lmp_barrage_voice": snd_lmp_barrage_voice,
+    "lmp_barrage_end_voice": snd_lmp_barrage_end_voice, "lmp_plant": snd_lmp_plant, "lmp_pinch": snd_lmp_pinch,
+    "lmp_charge_blast": snd_lmp_charge_blast, "lmp_moth_voice": snd_lmp_moth_voice,
+    "lmp_moth_release": snd_lmp_moth_release, "lmp_moth_tick1": snd_lmp_moth_tick1, "lmp_moth_tick2": snd_lmp_moth_tick2,
+    "lmp_moth_blast": snd_lmp_moth_blast, "lmp_bubble_fire": snd_lmp_bubble_fire, "lmp_bubble_blast": snd_lmp_bubble_blast,
+    "lmp_hide": snd_lmp_hide, "lmp_trigger_voice": snd_lmp_trigger_voice, "lmp_trigger_blast": snd_lmp_trigger_blast,
+    "lmp_rewind": snd_lmp_rewind,
 }
 
 

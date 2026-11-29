@@ -42,6 +42,11 @@ export class GuardianSession {
     /** True while the owner is held inside someone else's stopped time. */
     frozen = false;
     guard: GuardWindow | undefined = undefined;
+    /**
+     * Set by a guardian that is away on other business (hidden inside a host, say): while it holds
+     * a reason, abilities and follow-up attacks are refused and the reason is shown instead.
+     */
+    sealed: string | undefined = undefined;
     /** Scratch space for guardian-specific state. */
     readonly data = new Map<string, unknown>();
 
@@ -114,8 +119,8 @@ export class GuardianSession {
         return this.notice && now <= this.notice.until ? this.notice.text : undefined;
     }
 
-    context(now: number): AbilityContext {
-        return { session: this, player: this.player, guardian: this.entity as Entity, now };
+    context(now: number, held = false): AbilityContext {
+        return { session: this, player: this.player, guardian: this.entity as Entity, now, held };
     }
 
     // ---------------------------------------------------------------- services for abilities
@@ -305,6 +310,14 @@ export class GuardianSession {
         const ab = this.ability;
         const g = this.entity;
         if (!ab || !g || !g.isValid) return;
+        if (this.sealed) {
+            if (!held && now - this.lastDenyTick >= 10) {
+                this.lastDenyTick = now;
+                this.notify(this.sealed, now);
+                fx.soundTo(this.player, this.def.sounds.deny, 0.7, 1);
+            }
+            return;
+        }
         if (this.busy || now < this.gcdUntil) return;
         const left = this.cooldownLeft(ab.id, now);
         if (left > 0) {
@@ -314,7 +327,7 @@ export class GuardianSession {
             }
             return;
         }
-        const ctx = this.context(now);
+        const ctx = this.context(now, held);
         const refusal = ab.canUse?.(ctx);
         if (refusal) {
             this.notify(refusal, now);
@@ -338,7 +351,7 @@ export class GuardianSession {
     /** The owner swung at something (or at the air, when `target` is undefined). */
     ownerAttacked(now: number, target: Entity | undefined): void {
         const basic = this.def.basicAttack;
-        if (!basic || !this.ready || this.frozen || this.busy) return;
+        if (!basic || !this.ready || this.frozen || this.busy || this.sealed) return;
         if (now - this.lastBasicTick < basic.minInterval) return;
         this.lastBasicTick = now;
         try {

@@ -37,10 +37,10 @@ import sounds as S  # noqa: E402
 SR = S.SR
 EXACT = {"heavy_charge": 0.50, "barrage_voice": 3.05, "timestop_ambience": 5.00,
          "sov_barrage_voice": 3.05, "sov_obelisk_fall": 0.60, "sov_timestop_ambience": 9.00,
-         "mnd_barrage_voice": 3.05}
+         "mnd_barrage_voice": 3.05, "lmp_barrage_voice": 3.05, "lmp_rewind": 1.60}
 # spoken lines: upper limits instead of targets
 MAXDUR = {"timestop_voice": 1.30, "sov_obelisk_voice": 1.00, "sov_timestop_voice": 1.30, "sov_timestop_end_voice": 1.60,
-          "mnd_cage_voice": 1.20}
+          "mnd_cage_voice": 1.20, "lmp_name_voice": 1.10, "lmp_moth_voice": 1.20, "lmp_trigger_voice": 1.10}
 TARGET = {"summon": 0.9, "desummon": 0.6, "switch": 0.12, "deny": 0.18, "tick": 0.08, "swing1": 0.2, "swing2": 0.2,
           "hit1": 0.25, "hit2": 0.25, "hit3": 0.25, "cry1": 0.3, "cry2": 0.3, "heavy_charge": 0.5, "heavy_hit": 0.9,
           "barrage_voice": 3.05, "barrage_end_voice": 0.6, "lance_fire": 0.5, "lance_hit": 0.3, "counter_ready": 0.4,
@@ -51,14 +51,19 @@ TARGET = {"summon": 0.9, "desummon": 0.6, "switch": 0.12, "deny": 0.18, "tick": 
           "sov_obelisk_impact": 1.4, "sov_timestop_start": 2.6, "sov_timestop_ambience": 9.0, "sov_timestop_end": 1.5,
           "mnd_barrage_voice": 3.05, "mnd_barrage_end_voice": 0.6, "mnd_mend": 1.2, "mnd_shatter": 0.7, "mnd_restore1": 0.35,
           "mnd_restore2": 0.35, "mnd_rebuild_cast": 1.3, "mnd_recall_throw": 0.5, "mnd_recall_hit1": 0.25,
-          "mnd_recall_hit2": 0.25, "mnd_cage_build": 1.2, "mnd_cage_break": 0.8}
+          "mnd_recall_hit2": 0.25, "mnd_cage_build": 1.2, "mnd_cage_break": 0.8,
+          "lmp_barrage_voice": 3.05, "lmp_barrage_end_voice": 0.6, "lmp_plant": 0.35, "lmp_pinch": 0.35, "lmp_charge_blast": 1.3,
+          "lmp_moth_release": 0.5, "lmp_moth_tick1": 0.18, "lmp_moth_tick2": 0.18, "lmp_moth_blast": 0.8, "lmp_bubble_fire": 0.45,
+          "lmp_bubble_blast": 0.9, "lmp_hide": 0.9, "lmp_trigger_blast": 1.5, "lmp_rewind": 1.6}
 VOICE = {"cry1", "cry2", "barrage_voice", "barrage_end_voice", "timestop_voice",
          "sov_barrage_voice", "sov_barrage_end_voice", "sov_obelisk_voice", "sov_timestop_voice", "sov_timestop_end_voice",
-         "mnd_barrage_voice", "mnd_barrage_end_voice", "mnd_cage_voice"}
+         "mnd_barrage_voice", "mnd_barrage_end_voice", "mnd_cage_voice",
+         "lmp_name_voice", "lmp_barrage_voice", "lmp_barrage_end_voice", "lmp_moth_voice", "lmp_trigger_voice"}
 # the spoken lines: file -> (words, raw stem); "obelisk" is not in the recogniser's dictionary
 SPOKEN = {"timestop_voice": ("zero hour", "zero_hour"), "sov_obelisk_voice": ("obelisk", "obelisk"),
           "sov_timestop_voice": ("high noon", "high_noon"), "sov_timestop_end_voice": ("the shadow moves", "shadow_moves"),
-          "mnd_cage_voice": ("keystone", "keystone")}
+          "mnd_cage_voice": ("keystone", "keystone"), "lmp_name_voice": ("lamplighter", "lamplighter"),
+          "lmp_moth_voice": ("to the flame", "to_the_flame"), "lmp_trigger_voice": ("last light", "last_light")}
 # loudness classes (active RMS, dBFS)
 CLASS = {
     "impact/voice/clang (-14..-18)": (-18.6, -13.0, ["hit1", "hit2", "hit3", "heavy_hit", "counter_trigger", "lance_hit",
@@ -70,11 +75,15 @@ CLASS = {
                                                     "sov_timestop_end",
                                                     "mnd_barrage_voice", "mnd_barrage_end_voice", "mnd_cage_voice", "mnd_shatter",
                                                     "mnd_recall_hit1", "mnd_recall_hit2", "mnd_cage_build", "mnd_mend",
-                                                    "mnd_rebuild_cast", "mnd_cage_break"]),
+                                                    "mnd_rebuild_cast", "mnd_cage_break",
+                                                    "lmp_name_voice", "lmp_barrage_voice", "lmp_barrage_end_voice", "lmp_moth_voice",
+                                                    "lmp_trigger_voice", "lmp_charge_blast", "lmp_moth_blast", "lmp_bubble_blast",
+                                                    "lmp_trigger_blast", "lmp_rewind"]),
     "the loudest (-12..-13)": (-13.0, -12.0, ["sov_obelisk_impact"]),
     "whoosh/UI (-20..-24)": (-24.5, -18.8, ["swing1", "swing2", "switch", "deny", "tick", "desummon", "counter_ready",
                                             "sov_kick_swing", "sov_blade_throw", "mnd_recall_throw", "mnd_restore1",
-                                            "mnd_restore2"]),
+                                            "mnd_restore2", "lmp_plant", "lmp_pinch", "lmp_moth_release", "lmp_moth_tick1",
+                                            "lmp_moth_tick2", "lmp_bubble_fire", "lmp_hide"]),
     # raised from the first draft's -27 and given a mid-range pad so it survives phone speakers
     "ambience (-22..-28)": (-28.0, -22.0, ["timestop_ambience", "sov_timestop_ambience"]),
 }
@@ -227,7 +236,7 @@ def main(argv) -> int:
         else:
             check(abs(len(x) / SR - TARGET[name]) <= 0.15 * TARGET[name] + 0.01, "%s duration %.3f s vs target %.2f" % (name, len(x) / SR, TARGET[name]))
     print("total: %d files, %d bytes (%.0f KB)" % (len(data), total, total / 1024))
-    check(total < 1024 * 1024, "total size above 1 MB (the first guardian alone was budgeted at 700 KB)")
+    check(total < 1536 * 1024, "total size above 1.5 MB (four guardians; the first alone was budgeted at 700 KB)")
 
     print("\nloudness classes (active RMS = RMS over 20 ms frames within 20 dB of the loudest frame)")
     for label, (lo, hi, names) in CLASS.items():
@@ -235,7 +244,7 @@ def main(argv) -> int:
         print("  %-30s %s" % (label, "  ".join("%s %.1f" % (n, v) for n, v in vals.items())))
         for n, v in vals.items():
             check(lo <= v <= hi, "%s active RMS %.1f outside %s" % (n, v, label))
-    nonvoice = {n: S.active_rms_db(x) for n, x in data.items() if n not in VOICE and not n.startswith(("sov_", "mnd_"))}
+    nonvoice = {n: S.active_rms_db(x) for n, x in data.items() if n not in VOICE and not n.startswith(("sov_", "mnd_", "lmp_"))}
     order = sorted(nonvoice, key=nonvoice.get, reverse=True)
     print("  Sentinel, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, nonvoice[n]) for n in order[:4]))
     check(set(order[:2]) == {"heavy_hit", "counter_trigger"}, "heavy_hit / counter_trigger are not the two loudest non-voice sounds")
@@ -259,6 +268,58 @@ def main(argv) -> int:
         check(not weak, "relies on sub-250 Hz energy: %s" % ", ".join(weak))
         order = sorted((n for n in mnd if n not in VOICE), key=lambda n: S.active_rms_db(mnd[n]), reverse=True)
         print("  Mender, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, S.active_rms_db(mnd[n])) for n in order[:3]))
+
+    lmp = {n: x for n, x in data.items() if n.startswith("lmp_")}
+    if lmp:
+        loss = {n: rms_db(x) - hp_rms_db(x) for n, x in lmp.items()}
+        print("  Lamplighter: loss when everything below 250 Hz is removed (dB): %s" % "  ".join("%s %.1f" % (n[4:], v) for n, v in loss.items()))
+        weak = [n for n, v in loss.items() if v > 6.0]
+        check(not weak, "relies on sub-250 Hz energy: %s" % ", ".join(weak))
+        order = sorted((n for n in lmp if n not in VOICE), key=lambda n: S.active_rms_db(lmp[n]), reverse=True)
+        print("  Lamplighter, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, S.active_rms_db(lmp[n])) for n in order[:4]))
+        check(order[0] == "lmp_charge_blast", "lmp_charge_blast is not the loudest sound of the Lamplighter set")
+
+    # Lamplighter timing contracts
+    if "lmp_pinch" in data:
+        x = data["lmp_pinch"]
+        e = envelope(x, 0.0005)
+        onset = int(np.argmax(e > 0.25 * e.max())) / SR
+        print("\nlmp_pinch: first transient reaches 25 %% of the peak at %.2f ms; envelope peak at %.2f ms" % (onset * 1e3, int(np.argmax(e)) / SR * 1e3))
+        check(onset <= 0.010, "lmp_pinch transient later than 10 ms")
+    if "lmp_rewind" in data:
+        x = data["lmp_rewind"]
+        e = envelope(x, 0.001)
+        a, b = int((S.LMP_REWIND_SNAP - 0.012) * SR), int((S.LMP_REWIND_SNAP + 0.020) * SR)
+        floor = float(np.min(e[a - int(0.004 * SR): a + int(0.011 * SR)]))
+        onset = (a + int(np.argmax(e[a:b] > floor + 0.25 * (float(np.max(e[a:b])) - floor)))) / SR
+        peak_t = int(np.argmax(np.abs(x))) / SR
+        print("lmp_rewind: snap designed at %.3f s; onset %.4f s (%+.2f ms); largest sample of the file at %.4f s; swell just before it is %.1f dB below the snap" % (
+            S.LMP_REWIND_SNAP, onset, (onset - S.LMP_REWIND_SNAP) * 1e3, peak_t, dbfs(float(np.max(e[a:b])) / max(float(np.max(e[:a])), 1e-9))))
+        check(abs(onset - S.LMP_REWIND_SNAP) <= 0.002, "lmp_rewind snap is %.2f ms off 0.800 s" % ((onset - S.LMP_REWIND_SNAP) * 1e3))
+        check(abs(peak_t - S.LMP_REWIND_SNAP) <= 0.010, "the loudest instant of lmp_rewind is not the snap")
+        sos = signal.butter(4, 1500.0, btype="high", fs=SR, output="sos")
+        eh = envelope(signal.sosfiltfilt(sos, x), 0.002)
+        rows = []
+        for te in S.LMP_REWIND_TICKS:
+            i = int(te * SR)
+            w = int(0.030 * SR)
+            pk_i = i - w + int(np.argmax(eh[i - w: i + w]))
+            before = rms_db(signal.sosfiltfilt(sos, x)[pk_i - w: pk_i - int(0.002 * SR)])
+            after = rms_db(signal.sosfiltfilt(sos, x)[pk_i + int(0.002 * SR): pk_i + w])
+            rows.append((pk_i / SR, before - after))
+        print("  reversed ticks, click found at (s): %s" % " ".join("%.3f" % r[0] for r in rows))
+        print("  level in the 30 ms before minus the 30 ms after each click (dB; positive = it swells INTO the click): %s" % " ".join("%+.0f" % r[1] for r in rows))
+        check(max(abs(r[0] - te) for r, te in zip(rows, S.LMP_REWIND_TICKS)) <= 0.004, "lmp_rewind: a reversed tick is not where it was designed")
+        check(sum(r[1] > 3.0 for r in rows) >= len(rows) - 2, "lmp_rewind: the ticks before the snap do not swell into their clicks")
+        found = tick_times(x[int(0.9 * SR):], 2500.0, 0.050, 0.3) + 0.9
+        print("  forward ticks after the snap found at (s): %s (designed %s); level of the last 150 ms: %.1f dBFS" % (
+            " ".join("%.3f" % v for v in found), " ".join("%.3f" % v for v in S.LMP_REWIND_SETTLE), rms_db(x[-int(0.15 * SR):])))
+        check(len(found) == 2 and np.max(np.abs(found - np.array(S.LMP_REWIND_SETTLE))) <= 0.006, "lmp_rewind: the two settling ticks are not at 1.05 / 1.35 s")
+        check(rms_db(x[-int(0.15 * SR):]) < -55.0, "lmp_rewind does not end in silence")
+    if "lmp_hide" in data:
+        found = tick_times(data["lmp_hide"], 300.0, 0.050, 0.3)
+        print("lmp_hide: events found at (s): %s (clunk designed at %.3f, pulses at 0.680 / 0.820)" % (" ".join("%.3f" % v for v in found), S.LMP_HIDE_CLUNK))
+        check(np.min(np.abs(found - S.LMP_HIDE_CLUNK)) <= 0.006, "lmp_hide: no clunk at 0.60 s")
 
     # Mender timing contracts: the lock of the cage and the clack of the restore variants
     if "mnd_cage_build" in data:
@@ -310,7 +371,8 @@ def main(argv) -> int:
         print("  speech onset (first sample above -20 dB re peak): %.1f ms" % (first * 1e3))
         check(first <= 0.050, "speech starts later than 50 ms")
 
-    for bname, cutoff in (("barrage_voice", 4000.0), ("sov_barrage_voice", 7000.0), ("mnd_barrage_voice", 7000.0)):
+    for bname, cutoff in (("barrage_voice", 4000.0), ("sov_barrage_voice", 7000.0), ("mnd_barrage_voice", 7000.0),
+                          ("lmp_barrage_voice", 9000.0)):
         if bname not in data:
             continue
         on, pkt = barrage_onsets(data[bname])

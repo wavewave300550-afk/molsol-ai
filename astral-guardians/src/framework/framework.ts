@@ -4,6 +4,7 @@ import {
     CustomCommandParamType,
     CustomCommandStatus,
     Entity,
+    EntityHurtBeforeEvent,
     EntitySwingSource,
     EquipmentSlot,
     InputButton,
@@ -35,6 +36,7 @@ export class Framework {
     private readonly sessions = new Map<string, GuardianSession>();
     /** Cooldown tables per "player|guardian", so they survive switching guardians. */
     private readonly cooldownStore = new Map<string, Map<string, number>>();
+    private readonly hurtHooks: Array<(ev: EntityHurtBeforeEvent) => boolean> = [];
     private readonly lastSwitch = new Map<string, number>();
     private started = false;
     private running = false;
@@ -96,6 +98,15 @@ export class Framework {
             this.cooldownStore.set(key, table);
         }
         return table;
+    }
+
+    /**
+     * Let a guardian module look at damage before it is applied (after stopped time has had its say,
+     * before counters). The hook runs inside a before-event: it may cancel the event and must defer
+     * every change to the world with system.run. Return true to stop further handling.
+     */
+    onHurtBefore(hook: (ev: EntityHurtBeforeEvent) => boolean): void {
+        this.hurtHooks.push(hook);
     }
 
     /**
@@ -277,6 +288,7 @@ export class Framework {
                     return;
                 }
                 if (freeze.onHurtBefore(ev)) return;
+                for (const hook of this.hurtHooks) if (hook(ev)) return;
                 const s = this.sessions.get(victim.id);
                 const guard = s?.guard;
                 if (!s || !guard || system.currentTick > guard.until) return;

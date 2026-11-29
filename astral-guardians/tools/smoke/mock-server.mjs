@@ -232,6 +232,10 @@ class Block {
     if (!this.isValid) throw new Error("LocationInUnloadedChunkError");
     this.dimension.__setBlock(this.x, this.y, this.z, perm);
   }
+  getItemStack(amount = 1) {
+    if (this.isAir || this.isLiquid) return undefined;
+    return new ItemStack(this.typeId, amount);
+  }
   setType(id) {
     mutating("Block.setType");
     if (!this.isValid) throw new Error("LocationInUnloadedChunkError");
@@ -534,6 +538,13 @@ export class Entity {
     }
     return out.sort((a, b) => a.distance - b.distance);
   }
+  extinguishFire(useEffects = true) {
+    mutating("extinguishFire");
+    this.__check("extinguishFire");
+    if (typeof useEffects !== "boolean") issue("extinguishFire takes a boolean");
+    const was = this.__components.delete("minecraft:onfire");
+    return was;
+  }
   getBlockFromViewDirection(o = {}) {
     this.__check("getBlockFromViewDirection");
     return this.dimension.getBlockFromRay(this.getHeadLocation(), this.getViewDirection(), o);
@@ -773,7 +784,7 @@ class Dimension {
 }
 
 const afterNames = ["worldLoad", "itemUse", "entityHitEntity", "entityDie", "entityHurt", "playerSpawn", "playerButtonInput",
-  "playerSwingStart", "projectileHitEntity", "playerBreakBlock", "blockExplode", "entitySpawn"];
+  "playerSwingStart", "projectileHitEntity", "playerBreakBlock", "blockExplode", "entitySpawn", "playerPlaceBlock"];
 const beforeNames = ["entityHurt", "playerLeave", "explosion"];
 
 export const world = {
@@ -862,6 +873,14 @@ export const __test = {
     world.afterEvents.playerBreakBlock.fire({ block, dimension: dim, player, brokenBlockPermutation: before });
     if (!itemsFirst) items = spawn();
     return items;
+  },
+  /** A player puts a block down (the item leaves their hand elsewhere; the test accounts for it). */
+  placeBlock(player, loc, typeId) {
+    const dim = player.dimension;
+    const block = dim.getBlock(loc);
+    dim.__setBlock(block.x, block.y, block.z, typeId);
+    world.afterEvents.playerPlaceBlock.fire({ block, dimension: dim, player });
+    return block;
   },
   /** An explosion destroys blocks; each may leave a drop. */
   explodeBlocks(dim, locs, dropFor = () => undefined, source = undefined) {

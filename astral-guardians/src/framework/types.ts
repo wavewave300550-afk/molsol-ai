@@ -33,6 +33,8 @@ export interface AbilityContext {
     guardian: Entity;
     /** Current server tick. */
     now: number;
+    /** True when this activation comes from the use button being held down, not from a fresh press. */
+    held: boolean;
 }
 
 export interface AbilityDefinition {

@@ -57,15 +57,35 @@ interface Shot extends Prop {
     struck?: Set<string>;
 }
 
+export interface DroneOptions {
+    /** Ticks the drone may live (time spent frozen does not count). */
+    lifetime: number;
+    /**
+     * Called every tick with the drone and its age. Return where it should be next (it is moved
+     * there by the script, so it goes exactly where it is told), `undefined` to stay put, or
+     * `null` to remove it now.
+     */
+    onTick(drone: Entity, age: number): Vector3 | undefined | null;
+    /** The drone's lifetime ran out (not called when `onTick` returned null). */
+    onExpire?(at: Vector3): void;
+}
+
+interface Drone extends Prop {
+    owner: Player;
+    born: number;
+    opts: DroneOptions;
+}
+
 const props = new Map<string, Prop>();
 const shots = new Map<string, Shot>();
+const drones = new Map<string, Drone>();
 
 export function isTrackedProp(id: string): boolean {
-    return props.has(id) || shots.has(id);
+    return props.has(id) || shots.has(id) || drones.has(id);
 }
 
 export function trackedCount(): number {
-    return props.size + shots.size;
+    return props.size + shots.size + drones.size;
 }
 
 function discard(e: Entity): void {
@@ -108,6 +128,61 @@ export function launchShot(owner: Player, type: string, loc: Vector3, velocity: 
         if (CONFIG.debug) console.warn(`[astral] could not launch ${type}: ${err}`);
         return undefined;
     }
+}
+
+/**
+ * Launch a script-steered helper entity for `owner` (a seeker, a familiar ...). Unlike a shot it has
+ * no fixed course: every tick it asks where to go.
+ */
+export function launchDrone(owner: Player, type: string, loc: Vector3, opts: DroneOptions): Entity | undefined {
+    try {
+        const e = owner.dimension.spawnEntity(type, loc);
+        const now = system.currentTick;
+        drones.set(e.id, { entity: e, owner, born: now, expires: now + Math.max(1, Math.floor(opts.lifetime)), opts });
+        return e;
+    } catch (err) {
+        if (CONFIG.debug) console.warn(`[astral] could not launch ${type}: ${err}`);
+        return undefined;
+    }
+}
+
+/** Remove a prop, shot or drone before its time. */
+export function removeProp(e: Entity): void {
+    props.delete(e.id);
+    shots.delete(e.id);
+    drones.delete(e.id);
+    discard(e);
+}
+
+function stepDrone(d: Drone, now: number): boolean {
+    const e = d.entity;
+    if (!e.isValid) return false;
+    if (!d.owner.isValid) {
+        discard(e);
+        return false;
+    }
+    if (freeze.isFrozen(e)) {
+        d.expires++;
+        d.born++;
+        return true;
+    }
+    if (now >= d.expires) {
+        d.opts.onExpire?.({ ...e.location });
+        discard(e);
+        return false;
+    }
+    const cur = e.location;
+    const next = d.opts.onTick(e, now - d.born);
+    if (next === null) {
+        discard(e);
+        return false;
+    }
+    if (next && e.isValid) {
+        const step = sub(next, cur);
+        const turn = Math.hypot(step.x, step.z) > 0.01 ? { rotation: { x: 0, y: (Math.atan2(-step.x, step.z) * 180) / Math.PI } } : {};
+        e.teleport(next, turn);
+    }
+    return e.isValid;
 }
 
 /** Sweep one stretch of flight. Returns true if the shot ended there, or parked in front of a frozen target. */
@@ -256,7 +331,17 @@ function stepShot(s: Shot, now: number): boolean {
 }
 
 export function tickProps(now: number): void {
-    if (props.size === 0 && shots.size === 0) return;
+    if (props.size === 0 && shots.size === 0 && drones.size === 0) return;
+    for (const [id, d] of drones) {
+        let alive = false;
+        try {
+            alive = stepDrone(d, now);
+        } catch (err) {
+            console.warn(`[astral] drone failed: ${err}`);
+            discard(d.entity);
+        }
+        if (!alive) drones.delete(id);
+    }
     for (const [id, p] of props) {
         if (!p.entity.isValid) props.delete(id);
         else if (now >= p.expires) {
@@ -278,6 +363,11 @@ export function tickProps(now: number): void {
 
 /** Remove every helper entity owned by a player (they left, or their guardian was dismissed for good). */
 export function clearShotsOf(ownerId: string): void {
+    for (const [id, d] of drones) {
+        if (d.owner.id !== ownerId) continue;
+        discard(d.entity);
+        drones.delete(id);
+    }
     for (const [id, s] of shots) {
         if (s.owner.id !== ownerId) continue;
         discard(s.entity);
