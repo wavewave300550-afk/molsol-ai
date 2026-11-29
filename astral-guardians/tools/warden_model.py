@@ -528,11 +528,12 @@ def build() -> Model:
 
     # the seedling it holds while idle: it grows out of the palm (which faces backwards in the bind pose)
     sd = m.bone("seedling", (-8.8, 17.9, 1.2), parent="hand_r")
-    sd.add((-9.7, 17.0, 1.1), (1.8, 1.8, 0.5), MS)
-    sd.add((-9.0, 17.7, 1.5), (0.4, 0.4, 2.0), stem())
-    sd.add((-10.3, 17.75, 3.0), (1.4, 0.3, 1.0), leaf_blade(LEAF_L, hx("d2f29a"), LEAF), pivot=(-8.9, 17.9, 3.4), rotation=(0, -20, 0))
-    sd.add((-8.7, 17.75, 3.0), (1.4, 0.3, 1.0), leaf_blade(LEAF_L, hx("d2f29a"), LEAF), pivot=(-8.7, 17.9, 3.4), rotation=(0, 20, 0))
-    sd.add((-9.05, 17.65, 3.5), (0.5, 0.5, 0.5), GL)
+    sd.add((-9.8, 16.9, 1.1), (2.0, 2.0, 0.5), MS)
+    sd.add((-9.05, 17.65, 1.5), (0.5, 0.5, 3.0), stem())
+    young = leaf_blade(LEAF_L, hx("d2f29a"), LEAF)
+    sd.add((-10.9, 17.75, 3.9), (2.0, 0.3, 1.3), young, pivot=(-8.9, 17.9, 4.5), rotation=(0, -22, 0))
+    sd.add((-8.7, 17.75, 3.9), (2.0, 0.3, 1.3), young, pivot=(-8.7, 17.9, 4.5), rotation=(0, 22, 0))
+    sd.add((-9.15, 17.55, 4.4), (0.7, 0.7, 0.7), GL)                                             # the bud, already lit
 
     pa = m.bone("pauldron_r", (-8.0, 34.2, 0), parent="chest", rotation=(0, 0, -16))
     pa.add((-12.8, 33.8, -3.2), (5.8, 1.6, 6.4), BM, decals={"north": d_veins(71, 1, "top")})

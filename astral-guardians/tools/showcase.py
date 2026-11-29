@@ -55,6 +55,7 @@ def main() -> None:
     sovereign()
     mender()
     lamplighter()
+    warden()
     print("wrote", sorted(os.listdir(OUT)))
 
 
@@ -208,6 +209,65 @@ def lamplighter() -> None:
              render(bubble, pose=wobble.sample(0.3), yaw=30, pitch=20, size=320, zoom=20, center=(0, 4.8), bg=grey)]
     contact_sheet(props, 4, ["cinder moth (wings up)", "cinder moth (wings down)", "haze bubble", "haze bubble (wobble)"]).save(
         os.path.join(OUT, "lamplighter_props.png"))
+
+
+def warden() -> None:
+    """The sheets for No.005: turnaround, one key frame per ability, and the growth of its three props."""
+    import warden_anims as wda
+    import warden_model as wdm
+
+    os.makedirs(OUT, exist_ok=True)
+    model = wdm.build()
+    model.paint()
+    anims = wda.build_all()
+    amb = anims["ambient"]
+    ghosts = set(wdm.GHOST_BONES)
+
+    def shown(name: str):
+        # the same rules the render controller applies: ghost arms in the barrage, the ring in the ultimate,
+        # the seedling in its palm only while idle
+        keep = set()
+        if name == "barrage":
+            keep |= ghosts
+        if name == "overload":
+            keep.add("fx_ring")
+        if name == "idle_pose":
+            keep.add("seedling")
+        return lambda n: n in wdm.FX_BONES and n not in keep
+
+    hide = lambda n: n in wdm.FX_BONES  # noqa: E731
+    views = [(0, 8, "front"), (35, 12, "three-quarter"), (180, 8, "back"), (215, 12, "back three-quarter")]
+    ims = [render(model, yaw=y, pitch=p, size=400, hidden=hide) for y, p, _ in views]
+    contact_sheet(ims, 4, [v[2] for v in views]).save(os.path.join(OUT, "warden_turnaround.png"))
+
+    # (animation, time, camera yaw, zoom, camera centre, label)
+    shots = [("idle_pose", 0.0, 30, 4.8, (0, 25), "idle"),
+             ("barrage", 0.0, 55, 4.6, (0, 25), "1 - Budburst"),
+             ("sow", 0.27, 62, 4.6, (-3, 21), "2 - Wild Seed"),
+             ("graft", 0.42, 60, 4.6, (-3, 25), "3 - Graft"),
+             ("bloom", 0.34, -42, 4.6, (0, 21), "4 - Thornbloom"),
+             ("overload", 0.52, 62, 4.2, (-6, 22), "U - QUICKENING")]
+    frames = []
+    for name, t, yaw, zoom, centre, _ in shots:
+        pose = combine(amb.sample(1.3 + t, {"life_time": 1.3 + t}), anims[name].sample(t))
+        frames.append(render(model, pose=pose, yaw=yaw, pitch=12, size=360, hidden=shown(name), zoom=zoom, center=centre))
+    contact_sheet(frames, 3, [s[5] for s in shots]).save(os.path.join(OUT, "warden_abilities.png"))
+
+    props = wda.prop_animations()
+    sprout, bramble, flower = wdm.build_sproutling(), wdm.build_bramble(), wdm.build_thornbloom()
+    for mdl in (sprout, bramble, flower):
+        mdl.paint()
+    (born, run), (b_grow, _), (f_grow, pulse) = props["sproutling"], props["bramble"], props["thornbloom"]
+    sp = dict(yaw=35, pitch=20, size=320, zoom=28, center=(0, 4))
+    br = dict(yaw=35, pitch=18, size=320, zoom=11.5, center=(0, 9))
+    fl = dict(yaw=35, pitch=20, size=320, zoom=18, center=(0, 7))
+    sheet = [render(sprout, pose=born.sample(0.1), **sp), render(sprout, pose=born.sample(0.5), **sp),
+             render(sprout, pose=run.sample(0.08, {"life_time": 0.08}), **{**sp, "yaw": 70}),
+             render(bramble, pose=b_grow.sample(0.3), **br), render(bramble, pose=b_grow.sample(0.6), **br),
+             render(flower, pose=f_grow.sample(0.3), **fl), render(flower, pose=pulse.sample(0.4, {"life_time": 0.4}), **fl)]
+    labels = ["sproutling: born 0.1 s", "sproutling: born 0.5 s", "sproutling: run", "bramble: half grown (0.3 s)",
+              "bramble: full", "thornbloom: half grown (0.3 s)", "thornbloom: open"]
+    contact_sheet(sheet, 4, labels).save(os.path.join(OUT, "warden_props.png"))
 
 
 if __name__ == "__main__":

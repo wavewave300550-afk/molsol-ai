@@ -670,6 +670,130 @@ def lamplighter_effects() -> Dict[str, dict]:
     return fx
 
 
+# The Vernal Warden's light: spring. The aura runs pale gold -> bright gold-green pollen -> leaf green.
+SPRING_PALETTE = {"VIOLET": [0.80, 0.95, 0.30], "VIOLET_D": [0.34, 0.70, 0.24], "LILAC": [1.0, 0.96, 0.62],
+                  "CYAN": [1.0, 0.85, 0.28]}
+POLLEN = SPRING_PALETTE["CYAN"]
+LEAF_GREEN = SPRING_PALETTE["VIOLET_D"]
+
+
+def warden_effects() -> Dict[str, dict]:
+    """Effects only the Vernal Warden uses (on top of its recoloured copy of the common set). None of them takes
+    script variables. Leaves and thorns are the diamond `shard` sprite; where one effect mixes two kinds of
+    particle, each particle picks its kind (sprite, size, colour) from v.particle_random_2."""
+    fx: Dict[str, dict] = {}
+    sheet = {"texture_width": SHEET, "texture_height": SHEET}
+    shard, mote, glow, spark = (_sprite_px(n) for n in ("shard", "mote", "glow", "spark"))
+
+    def pick(cond: str, a, b) -> str:
+        return f"({cond} ? {a} : {b})"
+
+    # --- something coming alive: leaves and gold pollen thrown up and out from a point, then falling
+    leaf = "v.particle_random_2 < 0.6"
+    fx["astral:vrn_life"] = _effect("astral:vrn_life", {
+        "minecraft:emitter_rate_instant": {"num_particles": 24},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_sphere": {"offset": [0, 0.1, 0], "radius": 0.3, "surface_only": False,
+                                           "direction": ["Math.random(-1, 1)", "Math.random(0.7, 1.8)", "Math.random(-1, 1)"]},
+        "minecraft:particle_initial_speed": "Math.random(2.2, 4.6)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": "Math.random(-420, 420)"},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.55, 0.8)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, -5.5, 0], "linear_drag_coefficient": 2.2},
+        "minecraft:particle_appearance_billboard": {
+            "size": [pick(leaf, "0.07 + v.particle_random_1 * 0.05",
+                          "(0.035 + v.particle_random_1 * 0.03) * (0.7 + 0.3 * Math.sin(v.particle_age * 900))")] * 2,
+            "facing_camera_mode": "lookat_xyz",
+            "uv": {**sheet, "uv": [pick(leaf, shard[0], mote[0]), pick(leaf, shard[1], mote[1])], "uv_size": [CELL, CELL]}},
+        "minecraft:particle_appearance_tinting": {"color": [
+            pick(leaf, "0.36 + v.particle_random_3 * 0.3", POLLEN[0]), pick(leaf, "0.68 + v.particle_random_3 * 0.22", POLLEN[1]),
+            pick(leaf, 0.22, POLLEN[2]), f"1 - Math.pow({AGE}, 3)"]},
+    })
+
+    # --- a sproutling turning back into its block: dust drawn sharply inwards, a few leaves left to fall
+    leaf = "v.particle_random_2 > 0.72"
+    fx["astral:vrn_revert"] = _effect("astral:vrn_revert", {
+        "minecraft:emitter_rate_instant": {"num_particles": 14},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_sphere": {"offset": [0, 0, 0], "radius": 0.75, "surface_only": True, "direction": "inwards"},
+        "minecraft:particle_initial_speed": "Math.random(1.6, 2.6)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": "Math.random(-300, 300)"},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.35, 0.5)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, -2.5, 0], "linear_drag_coefficient": 2},
+        "minecraft:particle_appearance_billboard": {
+            "size": [pick(leaf, "0.06 + v.particle_random_1 * 0.04", f"(0.16 + v.particle_random_1 * 0.12) * (0.6 + {AGE} * 0.6)")] * 2,
+            "facing_camera_mode": "lookat_xyz",
+            "uv": {**sheet, "uv": [pick(leaf, shard[0], glow[0]), pick(leaf, shard[1], glow[1])], "uv_size": [CELL, CELL]}},
+        "minecraft:particle_appearance_tinting": {"color": [
+            pick(leaf, 0.45, 0.76), pick(leaf, 0.76, 0.73), pick(leaf, 0.28, 0.66),
+            pick(leaf, f"1 - Math.pow({AGE}, 3)", f"0.55 * (1 - {AGE})")]},
+    })
+
+    # --- Graft: soft green-gold motes rising around the patient (spawn at the middle of the body)
+    gold = "v.particle_random_2 < 0.45"
+    fx["astral:vrn_heal"] = _effect("astral:vrn_heal", {
+        "minecraft:emitter_rate_steady": {"spawn_rate": 34, "max_particles": 24},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.5},
+        "minecraft:emitter_shape_box": {"offset": [0, -0.1, 0], "half_dimensions": [0.45, 0.7, 0.45],
+                                        "direction": ["Math.random(-0.15, 0.15)", 1, "Math.random(-0.15, 0.15)"]},
+        "minecraft:particle_initial_speed": "Math.random(0.5, 1.1)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.45, 0.7)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.5, 0], "linear_drag_coefficient": 0.9},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.06 + v.particle_random_1 * 0.07) * (0.75 + 0.25 * Math.sin(v.particle_age * 540 + v.particle_random_3 * 360))", "mote"),
+        "minecraft:particle_appearance_tinting": {"color": [
+            pick(gold, POLLEN[0], 0.62), pick(gold, POLLEN[1], 0.95), pick(gold, POLLEN[2], 0.36),
+            f"0.9 * (1 - Math.pow(2 * {AGE} - 1, 4))"]},
+    })
+
+    # --- a bramble holding something: thorn and leaf flecks kicked up low around its feet
+    thorn = "v.particle_random_2 < 0.5"
+    fx["astral:vrn_snare"] = _effect("astral:vrn_snare", {
+        "minecraft:emitter_rate_instant": {"num_particles": 6},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_disc": {"offset": [0, 0.08, 0], "radius": 0.55, "plane_normal": [0, 1, 0],
+                                         "direction": ["Math.random(-1, 1)", "Math.random(0.3, 1.0)", "Math.random(-1, 1)"]},
+        "minecraft:particle_initial_speed": "Math.random(0.5, 1.1)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": "Math.random(-360, 360)"},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.28, 0.4)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, -3, 0], "linear_drag_coefficient": 1},
+        "minecraft:particle_appearance_billboard": _billboard("0.045 + v.particle_random_1 * 0.03", "shard"),
+        "minecraft:particle_appearance_tinting": {"color": [
+            pick(thorn, 0.66, 0.3), pick(thorn, 0.54, 0.56), pick(thorn, 0.34, 0.22), f"1 - Math.pow({AGE}, 2)"]},
+    })
+
+    # --- a thornbloom turning a blow back: one sharp glint; the script lays them along the line to the attacker
+    comps = _single()
+    comps.update({
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": 0},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.25},
+        "minecraft:particle_appearance_billboard": _billboard(f"0.13 * (1 - {AGE} * {AGE})", "spark"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.35: _c(POLLEN, 1.0), 1.0: _c(LEAF_GREEN, 0.0)}),
+    })
+    fx["astral:vrn_reflect"] = _effect("astral:vrn_reflect", comps)
+
+    # --- QUICKENING, once per heartbeat: a ring of light round the body that swells and is gone - a throb, not a
+    #     blast. The ring is twenty soft dots on a level circle pushed outwards against heavy drag (they stop about
+    #     0.8 of a block out); about a quarter of them are bright sparks instead.
+    bright = "v.particle_random_2 > 0.74"
+    fx["astral:vrn_overload"] = _effect("astral:vrn_overload", {
+        "minecraft:emitter_rate_instant": {"num_particles": 20},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_disc": {"offset": [0, 0, 0], "radius": 0.35, "plane_normal": [0, 1, 0], "surface_only": True,
+                                         "direction": "outwards"},
+        "minecraft:particle_initial_speed": "Math.random(2.7, 3.1)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": 120},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.32, 0.4)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.3, 0], "linear_drag_coefficient": 6.5},
+        "minecraft:particle_appearance_billboard": {
+            "size": [f"{pick(bright, '0.09 + v.particle_random_1 * 0.05', '0.08 + v.particle_random_1 * 0.03')} * (0.55 + 0.45 * Math.sin({AGE} * 180))"] * 2,
+            "facing_camera_mode": "lookat_xyz",
+            "uv": {**sheet, "uv": [pick(bright, spark[0], glow[0]), pick(bright, spark[1], glow[1])], "uv_size": [CELL, CELL]}},
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 0.9), 0.25: _c(POLLEN, 0.95), 0.7: _c(SPRING_PALETTE["VIOLET"], 0.6),
+                                                        1.0: _c(LEAF_GREEN, 0.0)}),
+    })
+    return fx
+
+
 def obelisk_dust() -> dict:
     """Ring of stone dust thrown out when the obelisk lands."""
     return _effect("astral:obelisk_dust", {
@@ -705,6 +829,8 @@ def build(rp_dir: str) -> List[str]:
     fx.update(mender_effects())
     fx.update(recoloured("lmp", EMBER_PALETTE))
     fx.update(lamplighter_effects())
+    fx.update(recoloured("vrn", SPRING_PALETTE))
+    fx.update(warden_effects())
     os.makedirs(os.path.join(rp_dir, "particles"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "textures", "particle"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "fogs"), exist_ok=True)

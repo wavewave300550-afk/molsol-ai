@@ -32,6 +32,8 @@ import sentinel_anims as sa  # noqa: E402
 import sentinel_model as sm  # noqa: E402
 import sovereign_anims as sva  # noqa: E402
 import sovereign_model as sv  # noqa: E402
+import warden_anims as wda  # noqa: E402
+import warden_model as wdm  # noqa: E402
 
 BUILD = os.path.join(ROOT, "build")
 BP_NAME, RP_NAME = "AstralGuardians_BP", "AstralGuardians_RP"
@@ -213,6 +215,43 @@ def build_lamplighter():
     return model, anims
 
 
+def build_warden():
+    """Guardian No.005 and the three living things it raises (sproutling, bramble, thornbloom)."""
+    model = wdm.build()
+    model.paint()
+    write_json(os.path.join(RP, "models", "entity", "vernal_warden.geo.json"),
+               model.geometry_json(bounds_w=9, bounds_h=7, offset_y=1.75))
+    tex = os.path.join(RP, wda.TEXTURE_PATH + ".png")
+    os.makedirs(os.path.dirname(tex), exist_ok=True)
+    model.texture.save(tex)
+    anims = wda.build_all()
+    _check_anims("warden", anims, model, wda.PARTICLE_ALIASES)
+    write_json(os.path.join(RP, "animations", "vernal_warden.animation.json"),
+               animkit.animations_file(list(anims.values())))
+    write_json(os.path.join(RP, "animation_controllers", "vernal_warden.animation_controllers.json"),
+               wda.controllers_file())
+    write_json(os.path.join(RP, "render_controllers", "vernal_warden.render_controllers.json"),
+               wda.render_controllers_file(wdm.GHOST_BONES))
+    write_json(os.path.join(RP, "entity", "vernal_warden.entity.json"), wda.client_entity(anims))
+
+    # the props: each has a one-shot birth animation and a loop, joined by its own small animation controller
+    props = wda.prop_animations()
+    write_json(os.path.join(RP, "animations", "vernal_warden_props.animation.json"),
+               animkit.animations_file([a for group in props.values() for a in group]))
+    write_json(os.path.join(RP, "animation_controllers", "vernal_warden_props.animation_controllers.json"),
+               wda.prop_controllers_file())
+    for name, builder, bounds in (("sproutling", wdm.build_sproutling, (2, 2, 0.3)), ("bramble", wdm.build_bramble, (4, 3, 0.75)),
+                                  ("thornbloom", wdm.build_thornbloom, (2, 3, 0.5))):
+        mdl = builder()
+        mdl.paint()
+        _check_anims(name, {a.name: a for a in props[name]}, mdl, {})
+        write_json(os.path.join(RP, "models", "entity", f"{name}.geo.json"),
+                   mdl.geometry_json(bounds_w=bounds[0], bounds_h=bounds[1], offset_y=bounds[2]))
+        mdl.texture.save(os.path.join(RP, "textures", "entity", "astral", f"{name}.png"))
+        write_json(os.path.join(RP, "entity", f"{name}.entity.json"), wda.prop_client_entity(name))
+    return model, anims
+
+
 def build_icons(model) -> None:
     os.makedirs(os.path.join(RP, "textures", "items"), exist_ok=True)
     for variant in icons.VARIANTS:
@@ -292,6 +331,7 @@ def main() -> None:
     sov_model, sov_anims = build_sovereign()
     mnd_model, mnd_anims = build_mender()
     lmp_model, lmp_anims = build_lamplighter()
+    wdn_model, wdn_anims = build_warden()
     particle_ids = particles.build(RP)
     build_icons(model)
     sound_defs = {} if "--no-sounds" in sys.argv else build_sounds()
@@ -301,6 +341,7 @@ def main() -> None:
     print(f"No.001: {model.stats()} animations: {len(anims)}   No.002: {sov_model.stats()} animations: {len(sov_anims)}")
     print(f"No.003: {mnd_model.stats()} animations: {len(mnd_anims)}")
     print(f"No.004: {lmp_model.stats()} animations: {len(lmp_anims)}")
+    print(f"No.005: {wdn_model.stats()} animations: {len(wdn_anims)}")
     print(f"particles: {len(particle_ids)}  sounds: {len(sound_defs)}")
     print(f"packs: {n_files} files -> {os.path.relpath(addon, ROOT)} ({os.path.getsize(addon) / 1024:.0f} KiB)")
 
