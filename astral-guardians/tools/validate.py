@@ -22,6 +22,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import sentinel_anims as sa  # noqa: E402
+import sovereign_anims as sva  # noqa: E402
 
 BP = os.path.join(ROOT, "build", "behavior_packs", "AstralGuardians_BP")
 RP = os.path.join(ROOT, "build", "resource_packs", "AstralGuardians_RP")
@@ -134,22 +135,10 @@ for f in scripts:
             ok(spec == "@minecraft/server", f"{rel(f)}: unexpected module '{spec}'")
     ok("require(" not in text, f"{rel(f)}: CommonJS require is not available in Bedrock")
 
-# --------------------------------------------------------------------------- 4. behaviour pack content
+# --------------------------------------------------------------------------- 4. shared pack content
 ref = load(os.path.join(HERE, "vanilla", "reference.json"))
 vanilla_entity_components = set(ref["entity_components"])
 vanilla_item_components = set(ref["item_components"]) | {"minecraft:glint", "minecraft:can_destroy_in_creative"}
-ent = load(os.path.join(BP, "entities", "midnight_sentinel.json"))["minecraft:entity"]
-props = ent["description"]["properties"]
-ok(ent["description"]["identifier"] == sa.ENTITY_ID, "BP entity identifier mismatch")
-ok(ent["description"].get("is_summonable") is True, "guardian entity must be summonable (scripts spawn it)")
-for c in ent["components"]:
-    ok(c in vanilla_entity_components, f"entity component {c} is not a known vanilla component")
-for need in ("minecraft:physics", "minecraft:damage_sensor", "minecraft:transient", "minecraft:type_family"):
-    ok(need in ent["components"], f"guardian entity is missing {need}")
-ok("astral_guardian" in ent["components"]["minecraft:type_family"]["family"], "guardian entity needs the astral_guardian family")
-ok(ent["components"]["minecraft:physics"].get("has_gravity") is False, "guardian must not fall")
-for p in props.values():
-    ok(p.get("client_sync") is True, "entity properties must be client synced")
 item = load(os.path.join(BP, "items", "sigil.json"))["minecraft:item"]
 for c in item["components"]:
     ok(c in vanilla_item_components, f"item component {c} is not known")
@@ -160,46 +149,14 @@ used_keys = set("".join(recipe["pattern"]).replace(" ", ""))
 ok(used_keys == set(recipe["key"].keys()), "recipe pattern and key disagree")
 ok(all(len(r) == 3 for r in recipe["pattern"]) and len(recipe["pattern"]) == 3, "recipe pattern must be 3x3")
 
-# --------------------------------------------------------------------------- 5. geometry / texture
-geo = load(os.path.join(RP, "models", "entity", "midnight_sentinel.geo.json"))["minecraft:geometry"][0]
-gd = geo["description"]
-tex_path = os.path.join(RP, sa.TEXTURE_PATH + ".png")
-size = png_size(tex_path) if os.path.isfile(tex_path) else None
-ok(size is not None, "guardian texture missing")
-ok(size == (gd["texture_width"], gd["texture_height"]), f"geometry texture size {gd['texture_width']}x{gd['texture_height']} != png {size}")
-bone_names = [b["name"] for b in geo["bones"]]
-ok(len(bone_names) == len(set(bone_names)), "duplicate bone names")
-bones = set(bone_names)
-locators = set()
-n_cubes = 0
-for b in geo["bones"]:
-    ok("parent" not in b or b["parent"] in bones, f"bone {b['name']}: unknown parent")
-    ok("parent" not in b or bone_names.index(b["parent"]) < bone_names.index(b["name"]), f"bone {b['name']}: parent must come first")
-    locators |= set(b.get("locators", {}).keys())
-    for c in b.get("cubes", []):
-        n_cubes += 1
-        ok(all(s >= 0 for s in c["size"]), f"bone {b['name']}: negative cube size")
-        for face, uv in c["uv"].items():
-            u0, v0 = uv["uv"]
-            u1, v1 = u0 + uv["uv_size"][0], v0 + uv["uv_size"][1]
-            ok(0 <= min(u0, u1) and max(u0, u1) <= gd["texture_width"] and 0 <= min(v0, v1) and max(v0, v1) <= gd["texture_height"],
-               f"bone {b['name']}: {face} UV leaves the texture")
-ok(n_cubes > 100, "model lost its detail?")
+all_anims, all_ctrls, all_rcs = {}, {}, {}
+for f in glob.glob(os.path.join(RP, "animations", "*.json")):
+    all_anims.update(load(f)["animations"])
+for f in glob.glob(os.path.join(RP, "animation_controllers", "*.json")):
+    all_ctrls.update(load(f)["animation_controllers"])
+for f in glob.glob(os.path.join(RP, "render_controllers", "*.json")):
+    all_rcs.update(load(f)["render_controllers"])
 
-# --------------------------------------------------------------------------- 6. animations / controllers / client entity
-anims = load(os.path.join(RP, "animations", "midnight_sentinel.animation.json"))["animations"]
-ctrls = load(os.path.join(RP, "animation_controllers", "midnight_sentinel.animation_controllers.json"))["animation_controllers"]
-rcs = load(os.path.join(RP, "render_controllers", "midnight_sentinel.render_controllers.json"))["render_controllers"]
-ce = load(os.path.join(RP, "entity", "midnight_sentinel.entity.json"))["minecraft:client_entity"]["description"]
-ok(ce["identifier"] == sa.ENTITY_ID, "client entity identifier mismatch")
-ok(ce["geometry"]["default"] == gd["identifier"], "client entity geometry does not match the .geo.json identifier")
-ok(os.path.isfile(os.path.join(RP, ce["textures"]["default"] + ".png")), "client entity texture missing")
-for alias, full in ce["animations"].items():
-    ok(full in anims or full in ctrls, f"client entity animation {alias} -> {full} does not exist")
-for alias in ce["scripts"]["animate"]:
-    ok(alias in ce["animations"], f"scripts.animate entry {alias} is not declared")
-for rc in ce["render_controllers"]:
-    ok(rc in rcs, f"render controller {rc} missing")
 particle_ids = set()
 for f in glob.glob(os.path.join(RP, "particles", "*.json")):
     pe = load(f)["particle_effect"]
@@ -220,42 +177,138 @@ for f in glob.glob(os.path.join(RP, "particles", "*.json")):
     uv = comps["minecraft:particle_appearance_billboard"]["uv"]
     tsize = png_size(os.path.join(RP, tex + ".png"))
     ok(tsize == (uv["texture_width"], uv["texture_height"]), f"particle {pid}: uv texture size != png size")
-for alias, pid in ce["particle_effects"].items():
-    ok(pid in particle_ids, f"client entity particle {alias} -> {pid} does not exist")
-for name, a in anims.items():
-    for b in a.get("bones", {}):
-        ok(b in bones, f"{name}: animates unknown bone {b}")
-    for _, entry in a.get("particle_effects", {}).items():
-        for e in (entry if isinstance(entry, list) else [entry]):
-            ok(e["effect"] in ce["particle_effects"], f"{name}: particle alias {e['effect']} not declared")
-            ok("locator" not in e or e["locator"] in locators, f"{name}: unknown locator {e.get('locator')}")
-    ok(a.get("animation_length", 0) > 0, f"{name}: no length")
-for cname, c in ctrls.items():
-    states = c["states"]
-    ok(c["initial_state"] in states, f"{cname}: initial state missing")
-    for sname, st in states.items():
-        for an in st.get("animations", []):
-            ok(an in ce["animations"], f"{cname}.{sname}: animation alias {an} not declared")
-        for tr in st.get("transitions", []):
-            for target, cond in tr.items():
-                ok(target in states, f"{cname}.{sname}: transition to unknown state {target}")
-                for prop in re.findall(r"q\.property\('([^']+)'\)", cond):
-                    ok(prop in props, f"{cname}.{sname}: unknown property {prop}")
-        for pe in st.get("particle_effects", []):
-            ok(pe["effect"] in ce["particle_effects"], f"{cname}.{sname}: particle alias {pe['effect']} not declared")
-            ok(pe.get("locator") in locators, f"{cname}.{sname}: unknown locator {pe.get('locator')}")
-for expr_owner, text in (("animations", json.dumps(anims)), ("render controllers", json.dumps(rcs))):
-    for prop in re.findall(r"q\.property\('([^']+)'\)", text):
-        ok(prop in props, f"{expr_owner}: unknown property {prop}")
-for rc in rcs.values():
-    for entry in rc["materials"]:
-        for bone, mat in entry.items():
-            ok(bone == "*" or bone in bones, f"render controller material for unknown bone {bone}")
-            ok(mat.split(".")[1] in ce["materials"], f"render controller uses undeclared material {mat}")
-    for entry in rc.get("part_visibility", []):
-        for bone in entry:
-            ok(bone == "*" or bone in bones, f"render controller visibility for unknown bone {bone}")
-ok(os.path.isfile(os.path.join(RP, "fogs", "astral_timestop.fog.json")), "time-stop fog missing")
+fog_ids = {load(f)["minecraft:fog_settings"]["description"]["identifier"] for f in glob.glob(os.path.join(RP, "fogs", "*.json"))}
+ok({"astral:timestop_fog", "astral:noon_fog"} <= fog_ids, "time-stop fogs missing")
+
+
+def check_entity(name: str, guardian: bool) -> dict:
+    """Behaviour entity <-> client entity <-> geometry <-> texture <-> animations of one entity."""
+    ent = load(os.path.join(BP, "entities", f"{name}.json"))["minecraft:entity"]
+    ident = ent["description"]["identifier"]
+    props = ent["description"].get("properties", {})
+    ok(ent["description"].get("is_summonable") is True, f"{ident} must be summonable (scripts spawn it)")
+    for c in ent["components"]:
+        ok(c in vanilla_entity_components, f"{ident}: component {c} is not a known vanilla component")
+    for need in ("minecraft:physics", "minecraft:damage_sensor", "minecraft:transient", "minecraft:type_family"):
+        ok(need in ent["components"], f"{ident} is missing {need}")
+    fam = ent["components"]["minecraft:type_family"]["family"]
+    ok(("astral_guardian" in fam) if guardian else ("astral_prop" in fam), f"{ident}: wrong family {fam}")
+    ok(ent["components"]["minecraft:physics"].get("has_gravity") is False, f"{ident} must not fall")
+    for p in props.values():
+        ok(p.get("client_sync") is True, f"{ident}: entity properties must be client synced")
+
+    ce = load(os.path.join(RP, "entity", f"{name}.entity.json"))["minecraft:client_entity"]["description"]
+    ok(ce["identifier"] == ident, f"{name}: client entity identifier mismatch")
+    geo = load(os.path.join(RP, "models", "entity", f"{name}.geo.json"))["minecraft:geometry"][0]
+    gd = geo["description"]
+    ok(ce["geometry"]["default"] == gd["identifier"], f"{name}: client entity geometry does not match the .geo.json")
+    tex_path = os.path.join(RP, ce["textures"]["default"] + ".png")
+    size = png_size(tex_path) if os.path.isfile(tex_path) else None
+    ok(size == (gd["texture_width"], gd["texture_height"]), f"{name}: geometry texture size != png {size}")
+    bone_names = [b["name"] for b in geo["bones"]]
+    ok(len(bone_names) == len(set(bone_names)), f"{name}: duplicate bone names")
+    bones, locators, n_cubes = set(bone_names), set(), 0
+    for b in geo["bones"]:
+        ok("parent" not in b or (b["parent"] in bones and bone_names.index(b["parent"]) < bone_names.index(b["name"])),
+           f"{name}: bone {b['name']} has a bad parent")
+        locators |= set(b.get("locators", {}).keys())
+        for c in b.get("cubes", []):
+            n_cubes += 1
+            ok(all(sz >= 0 for sz in c["size"]), f"{name}: bone {b['name']} has a negative cube size")
+            for face, uv in c["uv"].items():
+                u0, v0 = uv["uv"]
+                u1, v1 = u0 + uv["uv_size"][0], v0 + uv["uv_size"][1]
+                ok(0 <= min(u0, u1) and max(u0, u1) <= gd["texture_width"] and 0 <= min(v0, v1) and max(v0, v1) <= gd["texture_height"],
+                   f"{name}: bone {b['name']} {face} UV leaves the texture")
+    ok(n_cubes > (100 if guardian else 4), f"{name}: model lost its detail?")
+
+    for alias, full in ce["animations"].items():
+        ok(full in all_anims or full in all_ctrls, f"{name}: animation {alias} -> {full} does not exist")
+    for alias in ce["scripts"]["animate"]:
+        ok(alias in ce["animations"], f"{name}: scripts.animate entry {alias} is not declared")
+    for rc in ce["render_controllers"]:
+        ok(rc in all_rcs, f"{name}: render controller {rc} missing")
+        for entry in all_rcs.get(rc, {}).get("materials", []):
+            for bone, mat in entry.items():
+                ok(bone == "*" or bone in bones, f"{name}: render controller material for unknown bone {bone}")
+                ok(mat.split(".")[1] in ce["materials"], f"{name}: render controller uses undeclared material {mat}")
+        for entry in all_rcs.get(rc, {}).get("part_visibility", []):
+            for bone, cond in entry.items():
+                ok(bone == "*" or bone in bones, f"{name}: render controller visibility for unknown bone {bone}")
+                for prop in re.findall(r"q\.property\('([^']+)'\)", str(cond)):
+                    ok(prop in props, f"{name}: render controller uses unknown property {prop}")
+    for alias, pid in ce.get("particle_effects", {}).items():
+        ok(pid in particle_ids, f"{name}: particle {alias} -> {pid} does not exist")
+    for alias, full in ce["animations"].items():
+        if full in all_anims:
+            a = all_anims[full]
+            ok(a.get("animation_length", 0) > 0, f"{full}: no length")
+            for b in a.get("bones", {}):
+                ok(b in bones, f"{full}: animates unknown bone {b}")
+            for prop in re.findall(r"q\.property\('([^']+)'\)", json.dumps(a)):
+                ok(prop in props, f"{full}: unknown property {prop}")
+            for _, entry in a.get("particle_effects", {}).items():
+                for e in (entry if isinstance(entry, list) else [entry]):
+                    ok(e["effect"] in ce.get("particle_effects", {}), f"{full}: particle alias {e['effect']} not declared")
+                    ok("locator" not in e or e["locator"] in locators, f"{full}: unknown locator {e.get('locator')}")
+        else:
+            c = all_ctrls[full]
+            states = c["states"]
+            ok(c["initial_state"] in states, f"{full}: initial state missing")
+            for sname, st in states.items():
+                for an in st.get("animations", []):
+                    ok(an in ce["animations"], f"{full}.{sname}: animation alias {an} not declared")
+                for tr in st.get("transitions", []):
+                    for target, cond in tr.items():
+                        ok(target in states, f"{full}.{sname}: transition to unknown state {target}")
+                        for prop in re.findall(r"q\.property\('([^']+)'\)", cond):
+                            ok(prop in props, f"{full}.{sname}: unknown property {prop}")
+                for pe in st.get("particle_effects", []):
+                    ok(pe["effect"] in ce.get("particle_effects", {}), f"{full}.{sname}: particle alias {pe['effect']} not declared")
+                    ok(pe.get("locator") in locators, f"{full}.{sname}: unknown locator {pe.get('locator')}")
+    return {"ident": ident, "props": props, "anims": {a: f for a, f in ce["animations"].items() if f in all_anims}}
+
+
+def read_ts(path: str) -> str:
+    with open(os.path.join(SRC, path), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def check_guardian(name: str, mod, ts_dir: str) -> dict:
+    """Everything check_entity does, plus the pose / timing contract with the guardian's script."""
+    info = check_entity(name, True)
+    props = info["props"]
+    for need in ("astral:pose", "astral:moving", "astral:aim", "astral:ts_active"):
+        ok(need in props, f"{name}: property {need} missing")
+    ts = read_ts(os.path.join("guardians", ts_dir, "poses.ts"))
+    pose = ts_table(ts, "Pose")
+    ok(len(pose) == len(mod.POSES), f"{name}: Pose table has {len(pose)} entries, animations define {len(mod.POSES)}")
+    for key, pid in pose.items():
+        ok(mod.POSE_ID.get(snake(key)) == pid, f"{name}: Pose.{key} = {pid} but the controller uses {mod.POSE_ID.get(snake(key))}")
+    ok(props["astral:pose"]["default"] == pose.get("Summon"), f"{name}: astral:pose must default to the summon pose")
+    ok(props["astral:pose"]["range"][1] >= max(pose.values() or [0]), f"{name}: astral:pose range too small")
+    time = ts_table(ts, "TIME")
+    ok(len(time) >= 10, f"{name}: TIME table missing")
+    for key, ticks in time.items():
+        parts = snake(key).split("_")
+        anim, field = "_".join(parts[:-1]), parts[-1]
+        seconds = mod.TIMING.get(anim, {}).get(field)
+        ok(seconds is not None and ticks == round(seconds * 20), f"{name}: TIME.{key} = {ticks} ticks but the animation says {seconds}s")
+    for anim, t in mod.TIMING.items():
+        if "length" not in t or "loop" in t:
+            continue
+        for short in ((anim + "_r", anim + "_l") if anim == "attack" else (anim,)):
+            a = all_anims.get(mod.NS + short)
+            ok(a is not None and abs(a["animation_length"] - t["length"]) < 1e-6, f"{name}: animation {short} length differs from TIMING")
+    return info
+
+
+sentinel = check_guardian("midnight_sentinel", sa, "midnight_sentinel")
+sovereign = check_guardian("noon_sovereign", sva, "noon_sovereign")
+shard = check_entity("sun_shard", False)
+obelisk = check_entity("obelisk", False)
+t = sva.TIMING["decree"]
+ok(abs((t["impact"] - t["drop"]) - sva.OBELISK_FALL) < 1e-6, "the obelisk must land exactly when the decree strikes")
 
 # --------------------------------------------------------------------------- 7. sounds
 sd_path = os.path.join(RP, "sounds", "sound_definitions.json")
@@ -266,52 +319,30 @@ if ok(os.path.isfile(sd_path), "sounds/sound_definitions.json missing (build wit
     referenced = set()
     for sid, d in sdefs.items():
         ok(len(d["sounds"]) >= 1, f"sound {sid} has no files")
-        for s in d["sounds"]:
-            path = os.path.join(RP, s["name"] + ".ogg")
+        for snd in d["sounds"]:
+            path = os.path.join(RP, snd["name"] + ".ogg")
             referenced.add(os.path.normpath(path))
-            if ok(os.path.isfile(path), f"sound {sid}: {s['name']}.ogg missing"):
+            if ok(os.path.isfile(path), f"sound {sid}: {snd['name']}.ogg missing"):
                 with open(path, "rb") as fh:
-                    ok(fh.read(4) == b"OggS", f"sound {sid}: {s['name']}.ogg is not an Ogg file")
-                ok(os.path.getsize(path) > 500, f"sound {sid}: {s['name']}.ogg is empty")
+                    ok(fh.read(4) == b"OggS", f"sound {sid}: {snd['name']}.ogg is not an Ogg file")
+                ok(os.path.getsize(path) > 500, f"sound {sid}: {snd['name']}.ogg is empty")
     for f in glob.glob(os.path.join(RP, "sounds", "**", "*.ogg"), recursive=True):
         ok(os.path.normpath(f) in referenced, f"{rel(f)} is not referenced by any sound definition")
 
 # --------------------------------------------------------------------------- 8. script <-> packs
 ts = src_text()
-pose = ts_table(ts, "Pose")
-ok(len(pose) == len(sa.POSES), f"Pose table has {len(pose)} entries, animations define {len(sa.POSES)}")
-for name, pid in pose.items():
-    ok(sa.POSE_ID.get(snake(name)) == pid, f"Pose.{name} = {pid} but the animation controller uses {sa.POSE_ID.get(snake(name))}")
-ok(props["astral:pose"]["default"] == pose.get("Summon"), "astral:pose must default to the summon pose")
-ok(props["astral:pose"]["range"][1] >= max(pose.values() or [0]), "astral:pose range too small")
-time = ts_table(ts, "TIME")
-expect = {
-    "summonLength": sa.TIMING["summon"]["length"], "desummonLength": sa.TIMING["desummon"]["length"],
-    "attackImpact": sa.TIMING["attack"]["impact"], "attackLength": sa.TIMING["attack"]["length"],
-    "barrageBeat": sa.TIMING["barrage"]["beat"], "barrageEndImpact": sa.TIMING["barrage_end"]["impact"],
-    "barrageEndLength": sa.TIMING["barrage_end"]["length"], "lanceImpact": sa.TIMING["lance"]["impact"],
-    "lanceLength": sa.TIMING["lance"]["length"], "heavyImpact": sa.TIMING["heavy"]["impact"],
-    "heavyLength": sa.TIMING["heavy"]["length"], "counterHitImpact": sa.TIMING["counter_hit"]["impact"],
-    "counterHitLength": sa.TIMING["counter_hit"]["length"], "timestopCastImpact": sa.TIMING["timestop_cast"]["impact"],
-    "timestopCastLength": sa.TIMING["timestop_cast"]["length"], "resumeLength": sa.TIMING["resume"]["length"],
-}
-for key, seconds in expect.items():
-    ok(time.get(key) == round(seconds * 20), f"TIME.{key} = {time.get(key)} ticks but the animation says {seconds}s")
-for name in ("summon", "desummon", "attack_r", "attack_l", "barrage_end", "lance", "heavy", "counter_hit", "timestop_cast", "resume"):
-    a = anims[sa.NS + name]
-    key = "attack" if name.startswith("attack") else name
-    ok(abs(a["animation_length"] - sa.TIMING[key]["length"]) < 1e-6, f"animation {name} length differs from TIMING")
+entity_ids = {sentinel["ident"], sovereign["ident"], shard["ident"], obelisk["ident"]}
 for sid in sorted(set(re.findall(r'"(astral\.[a-z_0-9]+)"', ts))):
     ok(sid in sound_ids, f"script plays unknown sound {sid}")
+known = (particle_ids | fog_ids | entity_ids | set(sentinel["props"]) | {
+    item["description"]["identifier"], "astral:owner", "astral:got_sigil", "astral:guardian", "astral:ability",
+    "astral:locked", "astral:sigil", "astral:reset", "astral:bind", "astral:list", "astral:debug"})
 for pid in sorted(set(re.findall(r'"(astral:[a-z_0-9]+)"', ts))):
-    known = (particle_ids | set(props) | {sa.ENTITY_ID, item["description"]["identifier"], "astral:timestop_fog",
-             "astral:owner", "astral:got_sigil", "astral:guardian", "astral:ability", "astral:locked",
-             "astral:sigil", "astral:reset", "astral:bind", "astral:list", "astral:debug"})
     ok(pid in known, f"script references unknown identifier {pid}")
-fog = load(os.path.join(RP, "fogs", "astral_timestop.fog.json"))["minecraft:fog_settings"]["description"]["identifier"]
-ok(fog == "astral:timestop_fog", "fog identifier mismatch")
-for prop in re.findall(r'"(astral:(?:pose|moving|aim|ts_active))"', ts):
-    ok(prop in props, f"script sets unknown property {prop}")
+for name in ("midnight_sentinel", "noon_sovereign"):
+    gts = read_ts(os.path.join("guardians", name, "index.ts"))
+    m = re.search(r'entityType:\s*"([^"]+)"', gts)
+    ok(bool(m) and m.group(1) in entity_ids, f"{name}: entityType is not a pack entity")
 
 # --------------------------------------------------------------------------- 9. names and icons
 lang = {}
@@ -319,7 +350,7 @@ for line in open(os.path.join(RP, "texts", "en_US.lang"), encoding="utf-8"):
     if "=" in line:
         k, v = line.rstrip("\n").split("=", 1)
         lang[k] = v
-for key in ("pack.name", "pack.description", item["components"]["minecraft:display_name"]["value"], f"entity.{sa.ENTITY_ID}.name"):
+for key in ["pack.name", "pack.description", item["components"]["minecraft:display_name"]["value"]] + [f"entity.{i}.name" for i in sorted(entity_ids)]:
     ok(key in lang, f"lang key {key} missing")
 itex = load(os.path.join(RP, "textures", "item_texture.json"))["texture_data"]
 icon_key = item["components"]["minecraft:icon"]["textures"]["default"]

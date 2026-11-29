@@ -86,7 +86,7 @@ const bite: AbilityDefinition = {
 
 export const EmberWolf: GuardianDefinition = {
     id: "mypack:ember_wolf",
-    number: 2,
+    number: 3,
     name: "EMBER WOLF",
     entityType: "mypack:ember_wolf",
     poses: { idle: Pose.Idle, summon: Pose.Summon, desummon: Pose.Desummon },
@@ -102,7 +102,7 @@ export const EmberWolf: GuardianDefinition = {
 
 ```ts
 import { EmberWolf } from "./guardians/ember_wolf/index.js";
-framework.register(EmberWolf);   // No.002
+framework.register(EmberWolf);   // No.003
 ```
 
 > import แบบ relative ต้องลงท้ายด้วย `.js` เสมอ (ข้อกำหนดของ Bedrock) `npm run validate` จะฟ้องถ้าลืม
@@ -118,16 +118,29 @@ framework.register(EmberWolf);   // No.002
 | ทำดาเมจ | `dealDamage(player, target, amount, { pierce, pin, knockback })` (นับคิลให้เจ้าของ และรองรับดาเมจสะสมช่วงหยุดเวลา) |
 | เอฟเฟกต์ | `fx.particle`, `fx.sound`, `fx.soundTo`, `fx.line`, `fx.stopSoundNear` (ไม่ throw แม้ chunk ยังไม่โหลด) |
 | ป้องกัน/สวนกลับ | `s.guard = { until, onHit(attacker, damage, projectile) }` |
-| หยุดเวลา | `freeze.start(player, options, now)`, `freeze.end(...)`, `freeze.remaining(...)` |
+| หยุดเวลา | `freeze.start(player, options, now)`, `freeze.end(...)`, `freeze.remaining(...)` — `options.effects` กำหนดเสียง อนุภาค หมอก สีแฟลช และเสียงประกาศตอนจบ (`endVoice`) ของแต่ละ guardian ได้เอง |
+| หาเป้าหมายเป็นวง | `targetsInRadius(player, center, radius)` |
+| ของตกแต่งมีอายุ | `spawnProp(dimension, type, location, lifetimeTicks, yaw)` — entity ที่หายเองเมื่อหมดเวลา (เช่นเสาที่ตกลงมา) การเคลื่อนไหวทำด้วยแอนิเมชันฝั่ง client |
+| กระสุน/ของขว้าง | `launchShot(player, type, location, velocityPerTick, { lifetime, radius, onHit, onBlock })` — บินความเร็วคงที่ ตรวจชนเป้าและบล็อกทุก tick ค้างกลางอากาศเมื่อเวลาถูกหยุด และหยุดรออยู่หน้าเป้าที่ถูกหยุดเวลา |
 | ข้อความสั้นบน Action Bar | `s.notify(text, now)` และ `hudStatus(session, now)` ในนิยาม |
 | เก็บสถานะเฉพาะตัว | `s.data` (Map) |
 | hook | `onSummon`, `onDismiss`, `onTick`, `basicAttack.onAttack` |
 
 `basicAttack` (ไม่บังคับ) คือการโจมตีตามเมื่อเจ้าของโจมตีปกติ ดูตัวอย่างใน `src/guardians/midnight_sentinel/index.ts`
 
+**Entity ประกอบสกิล** (ที่ใช้กับ `spawnProp` / `launchShot`) ต้องมี family `astral_prop` และ `inanimate`
+(กระสุนเพิ่ม `astral_projectile` เพื่อให้บริการหยุดเวลาปฏิบัติเหมือนลูกธนู), ไม่มี `minecraft:health`, ไม่มีแรงโน้มถ่วง, `damage_sensor` ปิดทุกดาเมจ
+และ `minecraft:transient` ดูตัวอย่างที่ `packs/BP/entities/sun_shard.json` และ `obelisk.json`
+ตัวที่ไม่ได้ถูกติดตามโดย Framework (เช่นค้างจากเซิร์ฟเวอร์ล่ม) จะถูกเก็บกวาดอัตโนมัติ
+
+ตัวอย่างครบทั้งสองแบบอยู่ใน `src/guardians/noon_sovereign/index.ts` (No.002) ซึ่งใช้ชื่อ bone ชุดเดียวกับ No.001
+จึงนำตัวสร้างแอนิเมชันร่วม (ambient, summon, attack, barrage ฯลฯ) มาใช้ซ้ำได้ — ดู `tools/sovereign_anims.py`
+
 ## 4. ให้ผู้เล่นใช้ guardian ตัวใหม่
 
 * ค่าเริ่มต้นของทุกคน: `CONFIG.defaultGuardian` ใน `src/config.ts`
+* ผู้เล่นเปลี่ยนเอง: ถือ Sigil แล้วกดย่อ + กระโดดตอนที่ไม่มี guardian อยู่ข้างนอก (วนตามลำดับ `number`) หรือ `/astral:guardian [หมายเลข]`
+  — guardian ใหม่ที่ `register` แล้วเข้าวงนี้เองโดยไม่ต้องทำอะไรเพิ่ม คูลดาวน์เก็บแยกตามผู้เล่นและ guardian
 * เปลี่ยนรายคน (ผู้ดูแล): `/scriptevent astral:bind mypack:ember_wolf` — ค่าที่เลือกถูกเก็บติดตัวผู้เล่น
 * ดูรายการทั้งหมด: `/scriptevent astral:list`
 * จากสคริปต์ของคุณเอง: `framework.bind(player, "mypack:ember_wolf")` (ทำระบบปลดล็อก, ไอเทมเลือก guardian ฯลฯ ได้ตามต้องการ)
@@ -143,6 +156,6 @@ npm test        # typecheck → build → validate → smoke test
 ```
 
 * `tools/validate.py` ตรวจว่าทุกการอ้างอิงมีอยู่จริง (bone, locator, particle, sound, property, pose, import)
-  ถ้าเพิ่ม guardian ด้วยเครื่องมือ Python ให้เพิ่มตารางของตัวใหม่ในไฟล์นี้ด้วย
+  ถ้าเพิ่ม guardian ด้วยเครื่องมือ Python ให้เพิ่มบรรทัด `check_guardian(...)` / `check_entity(...)` ของตัวใหม่ในไฟล์นี้ด้วย
 * `tools/smoke/smoke.mjs` รันสคริปต์ที่ compile แล้วบน mock ของ Script API ที่เข้มงวด เพิ่มฉากทดสอบของสกิลใหม่ได้ที่นี่
 * ผลลัพธ์อยู่ที่ `dist/AstralGuardians.mcaddon`

@@ -10,11 +10,11 @@ export function renderHud(s: GuardianSession, now: number): string {
     const def = s.def;
     const ab = s.ability;
     const n = def.abilities.length;
-    const head = `§d§l${def.name}§r`;
+    const head = `${def.hudColor ?? "§d"}§l${def.name}§r`;
     const notice = s.noticeText(now);
 
     if (s.state === "dormant" || s.state === "desummoning") {
-        const hint = notice ?? "§fUse§7: summon  §8|  §fSneak+Use§7: next ability";
+        const hint = notice ?? "§fUse§7: summon §8| §fSneak+Use§7: ability §8| §fSneak+Jump§7: guardian";
         return `${head} §8| §b${ab.name} §7(${s.abilityIndex + 1}/${n})\n${hint}`;
     }
 

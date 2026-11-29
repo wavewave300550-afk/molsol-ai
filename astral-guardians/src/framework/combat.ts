@@ -80,8 +80,26 @@ export function targetsInCone(owner: Player, origin: Vector3, dir: Vector3, rang
     return out.slice(0, max).map((o) => o.e);
 }
 
+/** Valid targets whose body centre lies within `radius` of a point, nearest first. */
+export function targetsInRadius(owner: Player, center: Vector3, radius: number, max = 16): Entity[] {
+    let list: Entity[];
+    try {
+        list = owner.dimension.getEntities({ location: center, maxDistance: radius + 2 });
+    } catch {
+        return [];
+    }
+    const out: Array<{ e: Entity; dist: number }> = [];
+    for (const e of list) {
+        if (!isValidTarget(owner, e, false)) continue;
+        const dist = length(sub(bodyCenter(e), center));
+        if (dist <= radius) out.push({ e, dist });
+    }
+    out.sort((a, b) => a.dist - b.dist);
+    return out.slice(0, max).map((o) => o.e);
+}
+
 /** Valid targets within `radius` of the segment a-b, ordered along the segment. */
-export function targetsOnLine(owner: Player, a: Vector3, b: Vector3, radius: number, max = 12): Entity[] {
+export function targetsOnLine(owner: Player, a: Vector3, b: Vector3, radius: number, max = 12, direct = true): Entity[] {
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
     const half = length(sub(b, a)) / 2;
     let list: Entity[];
@@ -92,7 +110,7 @@ export function targetsOnLine(owner: Player, a: Vector3, b: Vector3, radius: num
     }
     const out: Array<{ e: Entity; t: number }> = [];
     for (const e of list) {
-        if (!isValidTarget(owner, e, true)) continue;
+        if (!isValidTarget(owner, e, direct)) continue;
         const hit = pointSegment(bodyCenter(e), a, b);
         if (hit.dist <= radius) out.push({ e, t: hit.t });
     }

@@ -26,6 +26,8 @@ import icons  # noqa: E402
 import particles  # noqa: E402
 import sentinel_anims as sa  # noqa: E402
 import sentinel_model as sm  # noqa: E402
+import sovereign_anims as sva  # noqa: E402
+import sovereign_model as sv  # noqa: E402
 
 BUILD = os.path.join(ROOT, "build")
 BP_NAME, RP_NAME = "AstralGuardians_BP", "AstralGuardians_RP"
@@ -87,6 +89,54 @@ def build_animations(model) -> dict:
                sa.render_controllers_file(sm.GHOST_BONES))
     write_json(os.path.join(RP, "entity", "midnight_sentinel.entity.json"), sa.client_entity(anims))
     return anims
+
+
+def _check_anims(label, anims, model, aliases) -> None:
+    bones = set(model.bone_names())
+    locators = {loc for b in model.bones for loc in b.locators}
+    for name, a in anims.items():
+        missing = [b for b in a.bones() if b not in bones]
+        if missing:
+            raise SystemExit(f"{label} animation {name} animates unknown bones: {missing}")
+        for _, eff, loc in a.particles:
+            if eff not in aliases:
+                raise SystemExit(f"{label} animation {name}: particle alias {eff} is not declared")
+            if loc and loc not in locators:
+                raise SystemExit(f"{label} animation {name}: unknown locator {loc}")
+
+
+def build_sovereign():
+    """Guardian No.002 and its helper entities (sun shard, obelisk)."""
+    model = sv.build()
+    model.paint()
+    write_json(os.path.join(RP, "models", "entity", "noon_sovereign.geo.json"),
+               model.geometry_json(bounds_w=9, bounds_h=6, offset_y=1.5))
+    tex = os.path.join(RP, sva.TEXTURE_PATH + ".png")
+    model.texture.save(tex)
+    anims = sva.build_all()
+    _check_anims("sovereign", anims, model, sva.PARTICLE_ALIASES)
+    write_json(os.path.join(RP, "animations", "noon_sovereign.animation.json"),
+               animkit.animations_file(list(anims.values())))
+    write_json(os.path.join(RP, "animation_controllers", "noon_sovereign.animation_controllers.json"),
+               sva.controllers_file())
+    write_json(os.path.join(RP, "render_controllers", "noon_sovereign.render_controllers.json"),
+               sva.render_controllers_file(sv.GHOST_BONES))
+    write_json(os.path.join(RP, "entity", "noon_sovereign.entity.json"), sva.client_entity(anims))
+
+    props = sva.prop_animations()
+    write_json(os.path.join(RP, "animations", "astral_props.animation.json"), animkit.animations_file(props))
+    by_name = {a.name: a for a in props}
+    for name, mdl, anim, bounds, particles in (
+            ("sun_shard", sv.build_shard(), "animation.astral.sun_shard.spin", (2, 2, 0.2), {}),
+            ("obelisk", sv.build_obelisk(), "animation.astral.obelisk.fall", (4, 44, 10.0), {"dust": "astral:obelisk_dust"})):
+        mdl.paint()
+        _check_anims(name, {anim: by_name[anim]}, mdl, particles)
+        write_json(os.path.join(RP, "models", "entity", f"{name}.geo.json"),
+                   mdl.geometry_json(bounds_w=bounds[0], bounds_h=bounds[1], offset_y=bounds[2]))
+        mdl.texture.save(os.path.join(RP, "textures", "entity", "astral", f"{name}.png"))
+        write_json(os.path.join(RP, "entity", f"{name}.entity.json"),
+                   sva.prop_client_entity(f"astral:{name}", mdl.identifier, f"textures/entity/astral/{name}", anim, particles))
+    return model, anims
 
 
 def build_icons(model) -> None:
@@ -163,13 +213,15 @@ def main() -> None:
     clean()
     model = build_model()
     anims = build_animations(model)
+    sov_model, sov_anims = build_sovereign()
     particle_ids = particles.build(RP)
     build_icons(model)
     sound_defs = {} if "--no-sounds" in sys.argv else build_sounds()
     build_scripts()
     addon = package()
     n_files = sum(len(f) for _, _, f in os.walk(BUILD))
-    print(f"model: {model.stats()}  animations: {len(anims)}  particles: {len(particle_ids)}  sounds: {len(sound_defs)}")
+    print(f"No.001: {model.stats()} animations: {len(anims)}   No.002: {sov_model.stats()} animations: {len(sov_anims)}")
+    print(f"particles: {len(particle_ids)}  sounds: {len(sound_defs)}")
     print(f"packs: {n_files} files -> {os.path.relpath(addon, ROOT)} ({os.path.getsize(addon) / 1024:.0f} KiB)")
 
 

@@ -6,7 +6,9 @@
  */
 import { framework } from "./framework/index.js";
 import { MidnightSentinel } from "./guardians/midnight_sentinel/index.js";
+import { NoonSovereign } from "./guardians/noon_sovereign/index.js";
 
 framework.register(MidnightSentinel); // No.001
+framework.register(NoonSovereign); // No.002
 
 framework.start();

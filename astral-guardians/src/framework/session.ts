@@ -46,7 +46,7 @@ export class GuardianSession {
     readonly data = new Map<string, unknown>();
 
     private stateUntil = 0;
-    private readonly cooldowns = new Map<string, number>();
+    private readonly cooldowns: Map<string, number>;
     private readonly pendingReady = new Set<string>();
     private gcdUntil = 0;
     private mover: MoverState = newMoverState();
@@ -61,10 +61,16 @@ export class GuardianSession {
     private castLock = false;
     private notice: { text: string; until: number } | undefined = undefined;
 
-    constructor(player: Player, def: GuardianDefinition) {
+    /**
+     * @param cooldowns cooldown table to use; the framework passes one per player and guardian so
+     *                  that switching guardians back and forth cannot be used to skip a cooldown.
+     */
+    constructor(player: Player, def: GuardianDefinition, cooldowns?: Map<string, number>) {
         this.playerId = player.id;
         this.player = player;
         this.def = def;
+        this.cooldowns = cooldowns ?? new Map<string, number>();
+        for (const id of this.cooldowns.keys()) this.pendingReady.add(id);
         try {
             const saved = player.getDynamicProperty(DP.ability);
             if (typeof saved === "number" && saved >= 0 && saved < def.abilities.length) this.abilityIndex = Math.floor(saved);

@@ -23,6 +23,8 @@ export const EntityDamageCause = Object.fromEntries(
 export const GameMode = { Adventure: "Adventure", Creative: "Creative", Spectator: "Spectator", Survival: "Survival" };
 export const CommandPermissionLevel = { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 };
 export const CustomCommandStatus = { Success: 0, Failure: 1 };
+export const CustomCommandParamType = { BlockType: "BlockType", Boolean: "Boolean", EntitySelector: "EntitySelector", EntityType: "EntityType",
+  Enum: "Enum", Float: "Float", Integer: "Integer", ItemType: "ItemType", Location: "Location", PlayerSelector: "PlayerSelector", String: "String" };
 export const InputButton = { Jump: "Jump", Sneak: "Sneak" };
 export const ButtonState = { Pressed: "Pressed", Released: "Released" };
 export const InputPermissionCategory = { Camera: 1, Movement: 2, LateralMovement: 4, Sneak: 5, Jump: 6, Mount: 7, Dismount: 8 };
@@ -458,6 +460,10 @@ export class Entity {
     }
     return out.sort((a, b) => a.distance - b.distance);
   }
+  getBlockFromViewDirection(o = {}) {
+    this.__check("getBlockFromViewDirection");
+    return this.dimension.getBlockFromRay(this.getHeadLocation(), this.getViewDirection(), o);
+  }
   remove() {
     mutating("remove");
     this.__check("remove");
@@ -715,6 +721,10 @@ export const __test = {
         registerCommand(def, cb) {
           if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(def.name)) issue(`custom command name must be namespaced: ${def.name}`);
           if (typeof def.description !== "string" || !(def.permissionLevel in Object.fromEntries(Object.values(CommandPermissionLevel).map((v) => [v, 1])))) issue(`bad custom command definition ${def.name}`);
+          for (const prm of [...(def.mandatoryParameters ?? []), ...(def.optionalParameters ?? [])]) {
+            if (typeof prm.name !== "string" || !(prm.type in CustomCommandParamType)) issue(`bad parameter on custom command ${def.name}`);
+          }
+          if (commands.some((c) => c.def.name === def.name)) issue(`custom command ${def.name} registered twice`);
           commands.push({ def, cb });
         },
         registerEnum() {},
@@ -727,13 +737,15 @@ export const __test = {
     return commands;
   },
   /** Run a registered custom command as a player (callbacks run in read-only mode). */
-  runCommand(commands, name, player) {
+  runCommand(commands, name, player, ...args) {
     const c = commands.find((x) => x.def.name === name);
     if (!c) throw new Error(`command ${name} is not registered`);
     const was = readOnly;
     readOnly = true;
     try {
-      return c.cb({ sourceEntity: player, sourceType: "Entity" });
+      const max = (c.def.mandatoryParameters ?? []).length + (c.def.optionalParameters ?? []).length;
+      if (args.length > max) throw new Error(`command ${name} takes at most ${max} argument(s)`);
+      return c.cb({ sourceEntity: player, sourceType: "Entity" }, ...args);
     } finally {
       readOnly = was;
     }

@@ -82,6 +82,8 @@ export interface GuardianDefinition {
     number: number;
     /** Display name. */
     name: string;
+    /** Minecraft colour code of the name on the action bar (default "§d"). */
+    hudColor?: string;
     /** Identifier of the behaviour-pack entity that embodies the guardian. */
     entityType: string;
     /** Values of the `astral:pose` property the framework itself sets. */

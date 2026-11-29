@@ -44,6 +44,10 @@ export interface FreezeEffects {
     hitParticle?: string;
     /** Fog definition pushed onto players inside the zone. */
     fog?: string;
+    /** Colour of the screen flash when a player enters stopped time (default: pale violet). */
+    flash?: { red: number; green: number; blue: number };
+    /** Spoken line played at the caster when time resumes on schedule. */
+    endVoice?: string;
 }
 
 export interface FreezeOptions {
@@ -181,13 +185,14 @@ export class FreezeService {
         for (const p of players) {
             if (!zone.fogged.has(p.id)) continue;
             if (fxs.fog) runQuiet(p, `fog @s remove ${FOG_TAG}`);
-            if (early && fxs.ambienceSound) stopSound(p, fxs.ambienceSound);
+            if (fxs.ambienceSound) stopSound(p, fxs.ambienceSound); // the bed never outlives the stop
         }
         if (zone.caster.isValid) {
             const center = zone.caster.location;
             const dim = zone.caster.dimension;
             if (fxs.resumeParticle) particle(dim, fxs.resumeParticle, center, molang({ radius: zone.opts.radius, life: 0.45 }));
             if (fxs.endSound) sound(dim, fxs.endSound, center, 1, 1);
+            if (fxs.endVoice && !early) sound(dim, fxs.endVoice, center, 1, 1);
         }
         try {
             zone.opts.onEnd?.();
@@ -264,11 +269,11 @@ export class FreezeService {
                 }
                 if (mode === GameMode.Creative || mode === GameMode.Spectator) continue;
                 kind = "player";
-            } else if (e.hasComponent("minecraft:health")) {
-                kind = "mob";
+            } else if (e.hasComponent("minecraft:health") && !isProjectile(e)) {
+                kind = "mob"; // (a thrown thing stays a thing, whatever components the engine gives it)
             }
             let holdFrom = now;
-            if (!first && kind === "other" && e.hasComponent("minecraft:projectile")) holdFrom = now + PROJECTILE_GRACE;
+            if (!first && kind === "other" && isProjectile(e)) holdFrom = now + PROJECTILE_GRACE;
             const loc = e.location;
             this.frozen.set(e.id, {
                 entity: e,
@@ -311,7 +316,7 @@ export class FreezeService {
         if (fxs.fog) runQuiet(p, `fog @s push ${fxs.fog} ${FOG_TAG}`);
         try {
             p.camera.fade({
-                fadeColor: { red: 0.82, green: 0.78, blue: 1.0 },
+                fadeColor: fxs.flash ?? { red: 0.82, green: 0.78, blue: 1.0 },
                 fadeTime: { fadeInTime: 0.05, holdTime: 0.05, fadeOutTime: 0.45 },
             });
         } catch {
@@ -497,6 +502,16 @@ export class FreezeService {
             /* ignore */
         }
         runQuiet(p, `fog @s remove ${FOG_TAG}`);
+    }
+}
+
+/** Real projectiles, and script-driven shots (family `astral_projectile`). */
+function isProjectile(e: Entity): boolean {
+    try {
+        if (e.hasComponent("minecraft:projectile")) return true;
+        return !!e.getComponent("minecraft:type_family")?.hasTypeFamily("astral_projectile");
+    } catch {
+        return false;
     }
 }
 

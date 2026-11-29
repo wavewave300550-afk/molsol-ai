@@ -34,7 +34,7 @@ for (const f of walk(path.join(BP, "entities"))) {
   const e = readJson(f)["minecraft:entity"];
   entities[e.description.identifier] = {
     families: e.components["minecraft:type_family"].family,
-    health: e.components["minecraft:health"].max,
+    health: e.components["minecraft:health"]?.max,
     properties: e.description.properties,
     events: Object.keys(e.events ?? {}),
   };
@@ -68,6 +68,9 @@ const { CONFIG } = await import(pathToFileURL(path.join(tmp, "scripts", "config.
 const sentinel = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "midnight_sentinel", "index.js")).href);
 const { Pose, TIME } = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "midnight_sentinel", "poses.js")).href);
 const T = sentinel.TUNING;
+const sovereign = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "noon_sovereign", "index.js")).href);
+const { Pose: SPose, TIME: ST } = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "noon_sovereign", "poses.js")).href);
+const S = sovereign.TUNING;
 
 // ------------------------------------------------------------------ tiny assertion kit
 let passed = 0;
@@ -97,7 +100,11 @@ const ow = (() => {
   mc.__setEarly(true);
   return d;
 })();
+const SOVEREIGN = "astral:noon_sovereign";
 const guardians = (dim = ow) => dim.__all().filter((e) => e.typeId === GUARDIAN);
+const sovereigns = (dim = ow) => dim.__all().filter((e) => e.typeId === SOVEREIGN);
+const shards = () => ow.__all().filter((e) => e.typeId === "astral:sun_shard");
+const obelisks = () => ow.__all().filter((e) => e.typeId === "astral:obelisk");
 const session = (p) => framework.sessionOf(p.id);
 const pose = (p) => session(p).entity?.getProperty("astral:pose");
 const mob = (type, x, y, z, hp) => {
@@ -140,7 +147,7 @@ function halt(p) {
   p.__velocity = { x: 0, y: 0, z: 0 };
 }
 function cleanupMobs() {
-  for (const e of ow.__all()) if (!(e instanceof Player) && e.typeId !== GUARDIAN) {
+  for (const e of ow.__all()) if (!(e instanceof Player) && e.typeId !== GUARDIAN && e.typeId !== SOVEREIGN) {
     e.__valid = false;
     world.__entities.delete(e.id);
   }
@@ -151,9 +158,12 @@ begin("boot");
 eq(__issues.length, 0, "no API use during early execution");
 const commands = __test.boot();
 check(commands.some((c) => c.def.name === "astral:sigil"), "custom command astral:sigil registered");
-eq(framework.list().length, 1, "one guardian registered");
+check(commands.some((c) => c.def.name === "astral:guardian"), "custom command astral:guardian registered");
+eq(framework.list().length, 2, "two guardians registered");
 eq(framework.list()[0].id, GUARDIAN, "No.001 is the Midnight Sentinel");
+eq(framework.list()[1].id, SOVEREIGN, "No.002 is the Noon Sovereign");
 for (const [name, id] of Object.entries(sentinel.MidnightSentinel.sounds)) check(id in soundDefs, `sound for ${name} exists`);
+for (const [name, id] of Object.entries(sovereign.NoonSovereign.sounds)) check(id in soundDefs, `No.002 sound for ${name} exists`);
 
 // ================================================================== first join
 begin("join");
@@ -693,6 +703,388 @@ resetCooldowns(alice);
 tick(10);
 summon(alice);
 eq(session(alice).state, "active", "and can be summoned again");
+
+// ================================================================== switching guardians
+begin("switch guardian");
+function gesture(p) {
+  press(p, InputButton.Sneak);
+  press(p, InputButton.Jump);
+  release(p, InputButton.Jump);
+  release(p, InputButton.Sneak);
+}
+const lastMessage = (p) => String(p.messages[p.messages.length - 1] ?? "");
+cleanupMobs();
+resetCooldowns(alice);
+alice.__rotation = { x: 0, y: 0 };
+tick(10);
+selectAbility(alice, 1);
+__test.use(alice); // put the lance on cooldown, to see what happens to it across a switch
+tick(TIME.lanceLength + 4);
+check(session(alice).cooldownLeft("lance", now()) > 0, "the lance is cooling down");
+let res2 = __test.runCommand(commands, "astral:guardian", alice, 2);
+tick(2);
+eq(res2?.status, 0, "/astral:guardian runs");
+eq(session(alice).def.id, GUARDIAN, "no switching while a guardian is out");
+check(lastMessage(alice).includes("Could not switch"), "and the player is told why");
+gesture(alice);
+eq(session(alice).state, "desummoning", "sneak+jump still dismisses No.001");
+tick(TIME.desummonLength + 2);
+eq(session(alice).def.id, GUARDIAN, "the gesture that dismisses does not also switch");
+tick(20);
+alice.selectedSlotIndex = 5; // an empty slot
+gesture(alice);
+eq(session(alice).def.id, GUARDIAN, "without the sigil in hand the gesture does nothing");
+alice.selectedSlotIndex = 0;
+tick(2);
+t0 = now();
+gesture(alice);
+eq(session(alice).def.id, SOVEREIGN, "sneak+jump while dormant binds the next guardian");
+eq(alice.getDynamicProperty("astral:guardian"), SOVEREIGN, "the choice is persisted on the player");
+eq(alice.sounds.filter((x) => x.tick >= t0 && x.id === "astral.switch").length, 1, "switch sound");
+eq(guardians().length + sovereigns().length, 0, "switching does not summon anything");
+gesture(alice);
+eq(session(alice).def.id, SOVEREIGN, "a bouncing button does not skip a guardian");
+tick(4);
+check((alice.onScreenDisplay.actionbar ?? "").includes("No.002"), "the action bar confirms the new bond");
+for (const ab of sovereign.NoonSovereign.abilities) eq(session(alice).cooldownLeft(ab.id, now()), 0, `No.002 ${ab.id} starts ready`);
+tick(16);
+gesture(alice);
+eq(session(alice).def.id, GUARDIAN, "the catalogue wraps around");
+check(session(alice).cooldownLeft("lance", now()) > 0, "cooldowns survive switching away and back");
+tick(20);
+__test.runCommand(commands, "astral:guardian", alice, 2);
+tick(2);
+eq(session(alice).def.id, SOVEREIGN, "/astral:guardian 2 binds No.002");
+check(lastMessage(alice).includes("NOON SOVEREIGN"), "and says so");
+__test.runCommand(commands, "astral:guardian", alice, 7);
+tick(2);
+eq(session(alice).def.id, SOVEREIGN, "an unknown number changes nothing");
+check(lastMessage(alice).includes("Could not switch"), "and is reported");
+__test.runCommand(commands, "astral:guardian", alice);
+tick(2);
+eq(session(alice).def.id, GUARDIAN, "/astral:guardian without a number picks the next one");
+__test.runCommand(commands, "astral:guardian", alice);
+tick(2);
+eq(session(alice).def.id, SOVEREIGN, "and the next");
+tick(60);
+check((alice.onScreenDisplay.actionbar ?? "").includes("NOON SOVEREIGN"), "dormant HUD names the new guardian");
+
+// ================================================================== No.002 - summon
+begin("No.002 summon");
+t0 = now();
+__test.use(alice);
+eq(sovereigns().length, 1, "use summons the Noon Sovereign");
+eq(guardians().length, 0, "and not the Sentinel");
+const sov2 = sovereigns()[0];
+eq(sov2.getProperty("astral:pose"), SPose.Summon, "it appears in its summon pose");
+eq(soundsSince(t0, "astral.summon"), 1, "summon sound");
+tick(ST.summonLength + 18);
+eq(session(alice).state, "active", "No.002 becomes active");
+eq(pose(alice), SPose.Idle, "and idles");
+check(dist(sov2.location, { x: 0.7, y: 64.5, z: -1.0 }) < 0.1, `it hovers behind the owner's left shoulder (off by ${dist(sov2.location, { x: 0.7, y: 64.5, z: -1.0 }).toFixed(3)})`);
+check(particlesSince(t0, "astral:sov_owner_aura") >= 1, "the owner wears the golden aura");
+eq(particlesSince(t0, "astral:owner_aura"), 0, "not the Sentinel's violet one");
+press(alice, InputButton.Sneak);
+const names2 = [];
+for (let i = 0; i < 5; i++) {
+  __test.use(alice);
+  tick(5);
+  names2.push(session(alice).ability.name);
+}
+release(alice, InputButton.Sneak);
+eq(names2.join(","), "Zenith Kick,Gnomon Volley,Obelisk Fall,HIGH NOON,Sunstorm", "sneak+use cycles the Sovereign's five abilities");
+tick(6);
+
+// ================================================================== No.002 - follow-up attack
+begin("No.002 basic attack");
+z1 = mob("minecraft:zombie", 0, 64, 2.5);
+t0 = now();
+__test.melee(alice, z1, 1);
+eq(pose(alice), SPose.AttackR, "the Sovereign strikes along");
+tick(ST.attackImpact + 1);
+eq(hp(z1), 19 - S.basic.damage, "follow-up damage");
+check(particlesSince(t0, "astral:sov_hit_spark") >= 1, "golden hit sparks");
+tick(ST.attackLength + 4);
+eq(pose(alice), SPose.Idle, "idle after the blow");
+cleanupMobs();
+
+// ================================================================== No.002 - 1 Sunstorm
+begin("No.002 sunstorm");
+selectAbility(alice, 0);
+z1 = mob("minecraft:zombie", 0.5, 64, 3.2, 200);
+let spared = mob("minecraft:villager_v2", -0.3, 64, 3.0);
+t0 = now();
+__test.use(alice);
+eq(pose(alice), SPose.Barrage, "barrage pose");
+eq(soundsSince(t0, "astral.sov_barrage_voice"), 1, "the Sovereign's own barrage cry");
+eq(soundsSince(t0, "astral.barrage_voice"), 0, "not the Sentinel's");
+tick(S.sunstorm.hits * ST.barrageBeat + 1);
+eq(hp(z1), 200 - S.sunstorm.hits * S.sunstorm.damage, "every blow of the storm counts");
+eq(pose(alice), SPose.BarrageEnd, "finisher pose");
+eq(soundsSince(t0, "astral.sov_barrage_end_voice"), 1, "finisher shout");
+tick(ST.barrageEndImpact + 1);
+eq(hp(z1), 200 - S.sunstorm.hits * S.sunstorm.damage - S.sunstorm.finisher, "finisher damage");
+check(z1.__knockbacks.some((k) => k.y > 0.5), "the finisher launches the target");
+eq(hp(spared), 20, "villagers are spared");
+tick(ST.barrageEndLength);
+eq(pose(alice), SPose.Idle, "idle after the storm");
+check(session(alice).cooldownLeft("sunstorm", now()) > 150, "Sunstorm has its own cooldown");
+eq(session(alice).cooldownLeft("kick", now()), 0, "which does not touch the other abilities");
+cleanupMobs();
+tick(10);
+
+// ================================================================== No.002 - 2 Zenith Kick
+begin("No.002 kick");
+selectAbility(alice, 1);
+z1 = mob("minecraft:zombie", 0, 64, 3, 40);
+spared = mob("minecraft:villager_v2", 0.6, 64, 3.2);
+t0 = now();
+__test.use(alice);
+eq(pose(alice), SPose.Kick, "kick pose");
+eq(soundsSince(t0, "astral.sov_kick_swing"), 1, "kick whoosh");
+tick(ST.kickImpact - 1);
+eq(hp(z1), 40, "nothing lands before the impact frame");
+tick(2);
+eq(hp(z1), 40 - S.kick.damage, "the kick lands on its impact frame");
+check(z1.__knockbacks.some((k) => Math.hypot(k.x, k.z) > 2 && k.z > 0 && k.y > 0.5), "and sends the target flying away from the owner");
+eq(soundsSince(t0, "astral.sov_kick_hit"), 1, "impact sound");
+check(particlesSince(t0, "astral:sov_shock_ring") >= 1, "shock ring");
+eq(hp(spared), 20, "villagers are spared");
+tick(10);
+check(z1.location.z > 4, "the target really moves");
+tick(ST.kickLength);
+eq(pose(alice), SPose.Idle, "idle after the kick");
+check(session(alice).cooldownLeft("kick", now()) > 60, "Zenith Kick has its own cooldown");
+cleanupMobs();
+tick(10);
+
+// ================================================================== No.002 - 3 Gnomon Volley
+begin("No.002 volley");
+selectAbility(alice, 2);
+let v1 = mob("minecraft:zombie", 0, 64, 8);
+const v2 = mob("minecraft:zombie", -1.66, 64, 7.83); // on the path of the shard thrown 12 degrees to the side
+spared = mob("minecraft:villager_v2", 1.66, 64, 7.83);
+ow.__walls.push({ axis: "z", at: 14 });
+t0 = now();
+__test.use(alice);
+eq(pose(alice), SPose.Volley, "throwing pose");
+eq(soundsSince(t0, "astral.sov_blade_throw"), 1, "throw sound");
+eq(shards().length, 0, "nothing leaves the hand before the release frame");
+tick(ST.volleyRelease + 1);
+eq(shards().length, S.volley.shards, "seven shards fly");
+eq(new Set(shards().map((x) => x.__velocity.x.toFixed(3))).size, S.volley.shards, "in a fan");
+for (const x of shards()) close(Math.hypot(x.__velocity.x, x.__velocity.y, x.__velocity.z), S.volley.speed, 1e-6, "shard speed");
+tick(7);
+eq(hp(v1), 20 - S.volley.damage, "the centre shard strikes the enemy ahead");
+eq(hp(v2), 20 - S.volley.damage, "a side shard strikes the enemy beside it");
+eq(hp(spared), 20, "a volley never harms a villager");
+check(soundsSince(t0, "astral.sov_blade_hit") >= 2, "blade impacts");
+tick(8);
+eq(shards().length, 0, "shards that reach a wall are gone");
+check(soundsSince(t0, "astral.sov_blade_hit") >= 5, "and clatter against it");
+tick(ST.volleyLength);
+eq(pose(alice), SPose.Idle, "idle after the throw");
+check(session(alice).cooldownLeft("volley", now()) > 60, "Gnomon Volley has its own cooldown");
+ow.__walls.length = 0;
+cleanupMobs();
+// nothing in the way: constant speed, then they expire
+resetCooldowns(alice);
+tick(12);
+__test.use(alice);
+tick(ST.volleyRelease + 1);
+const centre = shards().find((x) => Math.abs(x.__velocity.x) < 1e-6);
+const startZ = centre.location.z;
+tick(20);
+close(centre.location.z - startZ, 20 * S.volley.speed, 0.01, "shards keep a constant speed (drag is cancelled)");
+tick(S.volley.lifetime);
+eq(shards().length, 0, "shards expire after their lifetime");
+// a server that ignores scripted impulses: the shards are moved by hand instead
+resetCooldowns(alice);
+tick(12);
+v1 = mob("minecraft:zombie", 0, 64, 16);
+__test.use(alice);
+tick(ST.volleyRelease + 1);
+for (const x of shards()) {
+  x.__ignoreImpulse = true;
+  x.__velocity = { x: 0, y: 0, z: 0 };
+}
+tick(16);
+eq(hp(v1), 20 - S.volley.damage, "shards still arrive when the engine will not carry them");
+tick(S.volley.lifetime);
+eq(shards().length, 0, "and still expire");
+cleanupMobs();
+resetCooldowns(alice);
+tick(12);
+
+// ================================================================== No.002 - 4 Obelisk Fall
+begin("No.002 obelisk");
+selectAbility(alice, 3);
+const o1 = mob("minecraft:zombie", 0, 64, 10, 40);
+const o2 = mob("minecraft:zombie", 2.5, 64, 10, 40);
+const o3 = mob("minecraft:zombie", 6, 64, 10, 40);
+spared = mob("minecraft:villager_v2", -1, 64, 10);
+alice.__lookAt({ x: 0, y: 64.9, z: 10 });
+t0 = now();
+__test.use(alice);
+eq(pose(alice), SPose.Decree, "decree pose");
+eq(soundsSince(t0, "astral.sov_obelisk_voice"), 1, "the decree is spoken");
+eq(obelisks().length, 0, "the sky is still empty");
+tick(ST.decreeDrop + 1);
+eq(obelisks().length, 1, "an obelisk appears");
+check(dist(obelisks()[0].location, { x: 0, y: 64, z: 10 }) < 0.01, "above the enemy the owner looks at");
+eq(soundsSince(t0, "astral.sov_obelisk_fall"), 1, "falling sound");
+eq(hp(o1), 40, "nobody is hurt while it falls");
+tick(ST.decreeImpact - ST.decreeDrop);
+eq(hp(o1), 40 - S.obelisk.damage, "full damage under the obelisk");
+eq(hp(o2), 40 - S.obelisk.edgeDamage, "reduced damage at the edge");
+eq(hp(o3), 40, "nothing outside the radius");
+eq(hp(spared), 20, "villagers are spared");
+check(o2.__knockbacks.some((k) => k.x > 1), "bystanders are thrown outwards");
+check(!!o1.getEffect("slowness"), "survivors are staggered");
+eq(soundsSince(t0, "astral.sov_obelisk_impact"), 1, "impact sound");
+check(particlesSince(t0, "astral:obelisk_dust") >= 1, "dust cloud");
+tick(ST.decreeLength - ST.decreeImpact + 1);
+eq(pose(alice), SPose.Idle, "idle after the decree");
+eq(obelisks().length, 1, "the monument stands for a moment");
+tick(70);
+eq(obelisks().length, 0, "then it is gone");
+check(session(alice).cooldownLeft("obelisk", now()) > 300, "Obelisk Fall has its own cooldown");
+cleanupMobs();
+// no enemy in sight: it lands where the owner's gaze meets the ground
+resetCooldowns(alice);
+tick(12);
+ow.__walls.push({ axis: "y", at: 64 });
+alice.__lookAt({ x: 0, y: 64, z: 8 });
+__test.use(alice);
+tick(ST.decreeDrop + 1);
+check(obelisks().length === 1 && dist(obelisks()[0].location, { x: 0, y: 64, z: 8 }) < 0.05, "aimed at the ground, the obelisk lands on that spot");
+tick(100);
+ow.__walls.length = 0;
+alice.__rotation = { x: 0, y: 0 };
+resetCooldowns(alice);
+tick(12);
+
+// ================================================================== No.002 - U HIGH NOON
+begin("No.002 time stop");
+selectAbility(alice, 4);
+const marcher = mob("minecraft:zombie", 0, 64, 6, 40);
+marcher.__ai = (e) => {
+  e.__velocity = { x: 0, y: 0, z: -0.05 };
+};
+t0 = now();
+__test.use(alice);
+eq(pose(alice), SPose.TimestopCast, "cast pose");
+eq(soundsSince(t0, "astral.sov_timestop_voice"), 1, "the announcement is spoken");
+tick(ST.timestopCastImpact + 1);
+const noon = freeze.zoneOf(alice.id);
+check(!!noon, "time stops when the cast lands");
+eq(noon.endTick - (t0 + ST.timestopCastImpact), 180, "HIGH NOON lasts nine seconds");
+eq(S.timestop.duration, 180, "as configured");
+eq(soundsSince(t0, "astral.sov_timestop_start"), 1, "time-stop sound");
+eq(soundsSince(t0, "astral.timestop_start"), 0, "not the Sentinel's");
+check(alice.__commands.some((c) => c === "fog @s push astral:noon_fog astral_ts"), "the world turns to gilded haze");
+check(alice.__fades > 0, "with a flash");
+check(ow.particles.some((p) => p.tick >= t0 && p.id === "astral:sov_timestop_wave" && p.vars?.["variable.radius"] === S.timestop.radius), "golden shock wave carries the radius");
+eq(session(alice).entity.getProperty("astral:ts_active"), true, "the Sovereign shows the stopped-time state");
+tick(ST.timestopCastLength - ST.timestopCastImpact + 4);
+check((alice.onScreenDisplay.actionbar ?? "").includes("TIME STOPPED"), "HUD counts the stopped time down");
+const marcherAt = { ...marcher.location };
+// blades thrown into stopped time
+selectAbility(alice, 2);
+__test.use(alice);
+tick(ST.volleyRelease + 1);
+eq(shards().length, S.volley.shards, "shards are thrown in stopped time");
+tick(14);
+eq(shards().length, S.volley.shards, "none of them is lost");
+const hung = shards().map((x) => ({ x, at: { ...x.location } }));
+tick(30);
+check(hung.every((h) => h.x.isValid && dist(h.x.location, h.at) < 0.01), "every shard hangs motionless in the air");
+const waiting = hung.find((h) => Math.abs(h.at.x) < 0.05);
+check(!!waiting && waiting.at.z > 2.5 && waiting.at.z < marcher.location.z, `the centre shard waits just short of the frozen enemy (z=${waiting?.at.z.toFixed(2)})`);
+check(hung.filter((h) => h.at.z > 6).length >= 4, "the others fly on a little before time catches them");
+eq(hp(marcher), 40, "the frozen enemy is not struck yet");
+check(dist(marcher.location, marcherAt) < 0.06, "and does not move");
+eq(alice.sounds.filter((x) => x.tick >= t0 && x.id === "astral.sov_timestop_ambience").length, 1, "the nine-second ambience plays exactly once");
+tick(noon.endTick - now() + 1);
+check(!freeze.zoneOf(alice.id), "time moves again after nine seconds");
+eq(soundsSince(t0, "astral.sov_timestop_end"), 1, "time-resumes sound");
+eq(soundsSince(t0, "astral.sov_timestop_end_voice"), 1, "the Sovereign announces it");
+check(alice.stopped.includes("astral.sov_timestop_ambience"), "the ambience is cut");
+check(!alice.__fog.includes("astral_ts"), "the haze lifts");
+eq(session(alice).entity.getProperty("astral:ts_active"), false, "stopped-time state cleared");
+eq(pose(alice), SPose.Resume, "the Sovereign relaxes");
+tick(4);
+eq(hp(marcher), 40 - S.volley.damage, "the waiting shard strikes the moment time moves");
+tick(S.volley.lifetime + 4);
+eq(shards().length, 0, "and the rest fly on and expire");
+eq(pose(alice), SPose.Idle, "idle again");
+check(session(alice).cooldownLeft("timestop", now()) > 1500, "the ultimate has the longest cooldown");
+check(session(alice).cooldownLeft("timestop", now()) > T.timestop.cooldown, "longer than No.001's");
+cleanupMobs();
+resetCooldowns(alice);
+tick(12);
+
+// ================================================================== both guardians at once
+begin("two guardians");
+const carol = __test.join("Carol", ow, { x: 5, y: 64, z: 0 });
+tick(2);
+eq(carol.__inv.getItem(0)?.typeId, SIGIL, "a new player still receives the sigil");
+eq(session(carol)?.def.id ?? framework.list()[0].id, GUARDIAN, "and starts with No.001");
+summon(carol);
+eq(guardians().length, 1, "Carol's Sentinel is out");
+eq(sovereigns().length, 1, "next to Alice's Sovereign");
+tick(8);
+check((carol.onScreenDisplay.actionbar ?? "").includes("Thousand Ticks"), "Carol's HUD shows the Sentinel's abilities");
+check((alice.onScreenDisplay.actionbar ?? "").includes("Gnomon Volley"), "Alice's HUD shows the Sovereign's");
+// each time stop keeps its own length
+world.gameRules.pvp = false;
+selectAbility(alice, 4);
+selectAbility(carol, 4);
+__test.use(alice);
+__test.use(carol);
+tick(Math.max(ST.timestopCastImpact, TIME.timestopCastImpact) + 2);
+const zoneA = freeze.zoneOf(alice.id);
+const zoneC = freeze.zoneOf(carol.id);
+check(!!zoneA && !!zoneC, "both stop time at once");
+eq(zoneA.endTick - zoneA.startTick, S.timestop.duration, "No.002's stop lasts 180 ticks");
+eq(zoneC.endTick - zoneC.startTick, T.timestop.duration, "No.001's stop still lasts 100 ticks");
+tick(zoneC.endTick - now() + 2);
+check(!freeze.zoneOf(carol.id) && !!freeze.zoneOf(alice.id), "the shorter stop ends first, the longer one carries on");
+check(alice.__fog.includes("astral_ts"), "Alice's haze stays while her stop lasts");
+tick(zoneA.endTick - now() + 2);
+check(!alice.__fog.includes("astral_ts") && !carol.__fog.includes("astral_ts"), "all fog is lifted in the end");
+eq(alice.__fog.length + carol.__fog.length, 0, "no fog setting is left behind");
+world.gameRules.pvp = true;
+tick(ST.resumeLength + 4);
+// stray helper entities are swept; tracked ones are not
+new Entity("astral:sun_shard", ow, { x: 30, y: 64, z: 30 });
+resetCooldowns(alice);
+tick(12);
+selectAbility(alice, 3);
+alice.__lookAt({ x: 0, y: 64, z: 8 });
+ow.__walls.push({ axis: "y", at: 64 });
+const sweepAt = Math.ceil((now() + 1) / CONFIG.sweepInterval) * CONFIG.sweepInterval;
+tick(sweepAt - now() - ST.decreeDrop - 3);
+__test.use(alice);
+tick(ST.decreeDrop + 5);
+eq(shards().length, 0, "a stray helper entity is swept away");
+eq(obelisks().length, 1, "a tracked one is left alone");
+ow.__walls.length = 0;
+alice.__rotation = { x: 0, y: 0 };
+tick(100);
+// leaving with blades in the air
+resetCooldowns(alice);
+tick(12);
+selectAbility(alice, 2);
+__test.use(alice);
+tick(ST.volleyRelease + 2);
+eq(shards().length, S.volley.shards, "blades in the air");
+__test.leave(alice);
+tick(2);
+eq(shards().length, 0, "a leaving player's blades vanish");
+eq(sovereigns().length, 0, "and so does their guardian");
+eq(guardians().length, 1, "the other player's guardian is unaffected");
+eq(session(carol).state, "active", "and still active");
 
 // ================================================================== report
 console.warn = realWarn;

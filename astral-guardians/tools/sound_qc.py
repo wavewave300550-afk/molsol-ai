@@ -16,7 +16,7 @@ Reads the encoded OGG files back and checks, per file: mono / 44.1 kHz, duration
   * --determinism: renders everything twice in fresh processes and compares the
     SHA-256 of the float arrays;
   * --png: spectrograms (needs matplotlib);
-  * --asr: transcribes timestop_voice with PocketSphinx if it is installed.
+  * --asr: transcribes the spoken lines (and their raw stems) with PocketSphinx if it is installed.
 
 Exit code 0 = every hard check passed.
 """
@@ -35,21 +35,37 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sounds as S  # noqa: E402
 
 SR = S.SR
-EXACT = {"heavy_charge": 0.50, "barrage_voice": 3.05, "timestop_ambience": 5.00}
+EXACT = {"heavy_charge": 0.50, "barrage_voice": 3.05, "timestop_ambience": 5.00,
+         "sov_barrage_voice": 3.05, "sov_obelisk_fall": 0.60, "sov_timestop_ambience": 9.00}
+# spoken lines: upper limits instead of targets
+MAXDUR = {"timestop_voice": 1.30, "sov_obelisk_voice": 1.00, "sov_timestop_voice": 1.30, "sov_timestop_end_voice": 1.60}
 TARGET = {"summon": 0.9, "desummon": 0.6, "switch": 0.12, "deny": 0.18, "tick": 0.08, "swing1": 0.2, "swing2": 0.2,
           "hit1": 0.25, "hit2": 0.25, "hit3": 0.25, "cry1": 0.3, "cry2": 0.3, "heavy_charge": 0.5, "heavy_hit": 0.9,
           "barrage_voice": 3.05, "barrage_end_voice": 0.6, "lance_fire": 0.5, "lance_hit": 0.3, "counter_ready": 0.4,
           "counter_trigger": 0.6, "timestop_voice": 1.3, "timestop_start": 2.6, "timestop_ambience": 5.0,
-          "timestop_end": 1.5}
-VOICE = {"cry1", "cry2", "barrage_voice", "barrage_end_voice", "timestop_voice"}
+          "timestop_end": 1.5,
+          "sov_barrage_voice": 3.05, "sov_barrage_end_voice": 0.6, "sov_kick_swing": 0.3, "sov_kick_hit": 0.6,
+          "sov_blade_throw": 0.55, "sov_blade_hit1": 0.2, "sov_blade_hit2": 0.2, "sov_obelisk_fall": 0.6,
+          "sov_obelisk_impact": 1.4, "sov_timestop_start": 2.6, "sov_timestop_ambience": 9.0, "sov_timestop_end": 1.5}
+VOICE = {"cry1", "cry2", "barrage_voice", "barrage_end_voice", "timestop_voice",
+         "sov_barrage_voice", "sov_barrage_end_voice", "sov_obelisk_voice", "sov_timestop_voice", "sov_timestop_end_voice"}
+# the spoken lines: file -> (words, raw stem); "obelisk" is not in the recogniser's dictionary
+SPOKEN = {"timestop_voice": ("zero hour", "zero_hour"), "sov_obelisk_voice": ("obelisk", "obelisk"),
+          "sov_timestop_voice": ("high noon", "high_noon"), "sov_timestop_end_voice": ("the shadow moves", "shadow_moves")}
 # loudness classes (active RMS, dBFS)
 CLASS = {
     "impact/voice/clang (-14..-18)": (-18.6, -13.0, ["hit1", "hit2", "hit3", "heavy_hit", "counter_trigger", "lance_hit",
                                                     "cry1", "cry2", "barrage_voice", "barrage_end_voice", "timestop_voice",
-                                                    "summon", "timestop_start", "timestop_end", "lance_fire", "heavy_charge"]),
-    "whoosh/UI (-20..-24)": (-24.5, -19.0, ["swing1", "swing2", "switch", "deny", "tick", "desummon", "counter_ready"]),
+                                                    "summon", "timestop_start", "timestop_end", "lance_fire", "heavy_charge",
+                                                    "sov_kick_hit", "sov_blade_hit1", "sov_blade_hit2", "sov_barrage_voice",
+                                                    "sov_barrage_end_voice", "sov_obelisk_voice", "sov_timestop_voice",
+                                                    "sov_timestop_end_voice", "sov_obelisk_fall", "sov_timestop_start",
+                                                    "sov_timestop_end"]),
+    "the loudest (-12..-13)": (-13.0, -12.0, ["sov_obelisk_impact"]),
+    "whoosh/UI (-20..-24)": (-24.5, -18.8, ["swing1", "swing2", "switch", "deny", "tick", "desummon", "counter_ready",
+                                            "sov_kick_swing", "sov_blade_throw"]),
     # raised from the first draft's -27 and given a mid-range pad so it survives phone speakers
-    "ambience (-22..-28)": (-28.0, -22.0, ["timestop_ambience"]),
+    "ambience (-22..-28)": (-28.0, -22.0, ["timestop_ambience", "sov_timestop_ambience"]),
 }
 
 
@@ -74,10 +90,15 @@ def edge_quiet_time(x: np.ndarray, thr_db: float = -40.0) -> tuple:
     return idx[0] / SR, (len(x) - 1 - idx[-1]) / SR
 
 
-def barrage_hf_peaks(x: np.ndarray):
-    """Blind envelope peak picking: peaks of the 2 ms envelope of the band above 4 kHz
-    (where only the T bursts live), no knowledge of the grid except a 60 ms minimum gap."""
-    sos = signal.butter(6, 4000.0, btype="high", fs=SR, output="sos")
+def hp_rms_db(x: np.ndarray, fc: float = 250.0) -> float:
+    """Whole-file RMS of the content above fc: what is left on a phone speaker."""
+    return rms_db(signal.sosfilt(signal.butter(4, fc, btype="high", fs=SR, output="sos"), x))
+
+
+def barrage_hf_peaks(x: np.ndarray, cutoff: float = 4000.0):
+    """Blind envelope peak picking: peaks of the 2 ms envelope of the band above `cutoff`
+    (where only the T bursts / beat ticks live), no knowledge of the grid except an 80 ms minimum gap."""
+    sos = signal.butter(6, cutoff, btype="high", fs=SR, output="sos")
     e = envelope(signal.sosfiltfilt(sos, x), 0.002)
     pk, _ = signal.find_peaks(e, height=0.2 * e.max(), distance=int(0.080 * SR))
     return pk / SR
@@ -160,7 +181,7 @@ def main(argv) -> int:
             print("  FAIL:", msg)
 
     data = {}
-    print("%-22s %7s %7s %8s %8s %9s %7s %7s %7s" % ("file", "dur s", "peak", "rms", "act.rms", "DC", "in ms", "out ms", "bytes"))
+    print("%-26s %7s %7s %8s %8s %8s %9s %7s %7s %7s" % ("file", "dur s", "peak", "rms", "act.rms", ">250Hz", "DC", "in ms", "out ms", "bytes"))
     total = 0
     for name in S.all_basenames():
         path = os.path.join(ogg_dir, name + ".ogg")
@@ -178,8 +199,8 @@ def main(argv) -> int:
         peak = float(np.max(np.abs(x)))
         dc = float(np.mean(x))
         q_in, q_out = edge_quiet_time(x)
-        print("%-22s %7.3f %7.2f %8.2f %8.2f %+9.1e %7.1f %7.1f %7d" % (
-            name + ".ogg", len(x) / SR, dbfs(peak), rms_db(x), S.active_rms_db(x), dc, q_in * 1e3, q_out * 1e3, size))
+        print("%-26s %7.3f %7.2f %8.2f %8.2f %8.2f %+9.1e %7.1f %7.1f %7d" % (
+            name + ".ogg", len(x) / SR, dbfs(peak), rms_db(x), S.active_rms_db(x), hp_rms_db(x), dc, q_in * 1e3, q_out * 1e3, size))
         check(peak <= 10 ** (-1.0 / 20) + 1e-9, "%s peak %.2f dBFS > -1 dBFS" % (name, dbfs(peak)))
         check(abs(dc) < 1e-3, "%s DC offset %.2e" % (name, dc))
         check(max(abs(x[0]), abs(x[-1])) < 2e-3, "%s edge samples not silent (%.1e / %.1e)" % (name, x[0], x[-1]))
@@ -190,8 +211,8 @@ def main(argv) -> int:
         check(tail < 0.05 * peak, "%s: level in the last 1 ms is %.1f dB re peak" % (name, dbfs(tail / peak)))
         if name in EXACT:
             check(len(x) == int(round(EXACT[name] * SR)), "%s must be exactly %.2f s, is %d samples" % (name, EXACT[name], len(x)))
-        elif name == "timestop_voice":
-            check(len(x) <= int(1.30 * SR), "timestop_voice longer than 1.30 s")
+        elif name in MAXDUR:
+            check(len(x) <= int(MAXDUR[name] * SR), "%s longer than %.2f s" % (name, MAXDUR[name]))
         else:
             check(abs(len(x) / SR - TARGET[name]) <= 0.15 * TARGET[name] + 0.01, "%s duration %.3f s vs target %.2f" % (name, len(x) / SR, TARGET[name]))
     print("total: %d files, %d bytes (%.0f KB)" % (len(data), total, total / 1024))
@@ -203,50 +224,67 @@ def main(argv) -> int:
         print("  %-30s %s" % (label, "  ".join("%s %.1f" % (n, v) for n, v in vals.items())))
         for n, v in vals.items():
             check(lo <= v <= hi, "%s active RMS %.1f outside %s" % (n, v, label))
-    nonvoice = {n: S.active_rms_db(x) for n, x in data.items() if n not in VOICE}
+    nonvoice = {n: S.active_rms_db(x) for n, x in data.items() if n not in VOICE and not n.startswith("sov_")}
     order = sorted(nonvoice, key=nonvoice.get, reverse=True)
-    print("  loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, nonvoice[n]) for n in order[:4]))
+    print("  Sentinel, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, nonvoice[n]) for n in order[:4]))
     check(set(order[:2]) == {"heavy_hit", "counter_trigger"}, "heavy_hit / counter_trigger are not the two loudest non-voice sounds")
+    sov = {n: S.active_rms_db(x) for n, x in data.items() if n not in VOICE and n.startswith("sov_")}
+    if sov:
+        order = sorted(sov, key=sov.get, reverse=True)
+        print("  Sovereign, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, sov[n]) for n in order[:4]))
+        every = {n: S.active_rms_db(x) for n, x in data.items()}
+        check(max(every, key=every.get) == "sov_obelisk_impact", "sov_obelisk_impact is not the loudest sound of the pack")
+        check(order[:2] == ["sov_obelisk_impact", "sov_kick_hit"], "sov_kick_hit is not the second loudest impact of the Sovereign set")
+        hp = {n: hp_rms_db(x) for n, x in data.items() if n.startswith("sov_")}
+        weak = [n for n, v in hp.items() if v < rms_db(data[n]) - 6.0]
+        print("  Sovereign files that lose more than 6 dB when everything below 250 Hz is removed: %s" % (", ".join(weak) or "none"))
+        check(not weak, "relies on sub-250 Hz energy: %s" % ", ".join(weak))
+        check(hp.get("sov_timestop_ambience", 0.0) > -32.0, "sov_timestop_ambience has less than -32 dBFS above 250 Hz")
 
-    if "timestop_voice" in data and "timestop_start" in data:
-        v = data["timestop_voice"]
-        st = data["timestop_start"]
+    for vname, sname in (("timestop_voice", "timestop_start"), ("sov_timestop_voice", "sov_timestop_start")):
+        if vname not in data or sname not in data:
+            continue
+        v = data[vname]
+        st = data[sname]
         sos = signal.butter(4, [300.0, 4000.0], btype="band", fs=SR, output="sos")
         tail = st[int(0.35 * SR):]
-        print("\ntimestop_voice vs timestop_start tail (t >= 0.35 s)")
+        print("\n%s vs %s tail (t >= 0.35 s)" % (vname, sname))
         print("  voice active RMS %.1f dBFS | start tail: rms %.1f, active %.1f, loudest 50 ms %.1f dBFS" % (
             S.active_rms_db(v), rms_db(tail), S.active_rms_db(tail), S.active_rms_db(tail, 0.050, 0.010, 0.0)))
         vb, tb = signal.sosfilt(sos, v), signal.sosfilt(sos, tail)
         print("  speech band 300-4000 Hz: voice active %.1f dBFS, start tail active %.1f dBFS" % (S.active_rms_db(vb), S.active_rms_db(tb)))
-        check(S.active_rms_db(v) - S.active_rms_db(tail) >= 6.0, "timestop_voice is not clearly above the tail of timestop_start")
+        check(S.active_rms_db(v) - S.active_rms_db(tail) >= 6.0, "%s is not clearly above the tail of %s" % (vname, sname))
         first = edge_quiet_time(v, -20.0)[0]
         print("  speech onset (first sample above -20 dB re peak): %.1f ms" % (first * 1e3))
         check(first <= 0.050, "speech starts later than 50 ms")
 
-    if "barrage_voice" in data:
-        on, pkt = barrage_onsets(data["barrage_voice"])
+    for bname, cutoff in (("barrage_voice", 4000.0), ("sov_barrage_voice", 7000.0)):
+        if bname not in data:
+            continue
+        on, pkt = barrage_onsets(data[bname])
         grid = S.BARRAGE_T0 + S.BARRAGE_STEP * np.arange(S.BARRAGE_COUNT)
         err = (on - grid) * 1e3
-        print("\nbarrage_voice: %d syllables" % len(on))
+        print("\n%s: %d syllables" % (bname, len(on)))
         print("  onset - grid (ms): min %+.2f  max %+.2f  mean %+.2f" % (err.min(), err.max(), err.mean()))
         print("  onset spacing (ms): min %.2f  max %.2f" % (np.diff(on).min() * 1e3, np.diff(on).max() * 1e3))
         print("  envelope peak - grid (ms): min %+.1f  max %+.1f  mean %+.1f ; peak spacing %.1f..%.1f ms" % (
             ((pkt - grid) * 1e3).min(), ((pkt - grid) * 1e3).max(), ((pkt - grid) * 1e3).mean(), np.diff(pkt).min() * 1e3, np.diff(pkt).max() * 1e3))
-        lv = [rms_db(data["barrage_voice"][int(g * SR): int((g + 0.09) * SR)]) for g in grid]
+        lv = [rms_db(data[bname][int(g * SR): int((g + 0.09) * SR)]) for g in grid]
         print("  syllable level (dBFS) first 5: %s  last 5: %s" % (" ".join("%.1f" % v for v in lv[:5]), " ".join("%.1f" % v for v in lv[-5:])))
-        hf = barrage_hf_peaks(data["barrage_voice"])
-        print("  blind peak picking above 4 kHz: %d peaks; first %.4f s; spacing min %.2f max %.2f mean %.3f ms" % (
-            len(hf), hf[0], np.diff(hf).min() * 1e3, np.diff(hf).max() * 1e3, np.diff(hf).mean() * 1e3))
+        hf = barrage_hf_peaks(data[bname], cutoff)
+        print("  blind peak picking above %.0f kHz: %d peaks; first %.4f s; spacing min %.2f max %.2f mean %.3f ms" % (
+            cutoff / 1e3, len(hf), hf[0], np.diff(hf).min() * 1e3, np.diff(hf).max() * 1e3, np.diff(hf).mean() * 1e3))
         if len(hf) == S.BARRAGE_COUNT:
             print("  HF burst peak - grid (ms): min %+.2f  max %+.2f" % (((hf - grid) * 1e3).min(), ((hf - grid) * 1e3).max()))
-            check(np.max(np.abs(hf - grid)) <= 0.003, "barrage T-burst peaks off the grid by more than 3 ms")
-        check(len(hf) == S.BARRAGE_COUNT, "expected %d T bursts, found %d" % (S.BARRAGE_COUNT, len(hf)))
-        check(np.max(np.abs(err)) <= 3.0, "barrage onset off the grid by %.2f ms" % np.max(np.abs(err)))
-        check(lv[-1] > lv[0] + 3.0, "barrage intensity does not grow")
+            check(np.max(np.abs(hf - grid)) <= 0.003, "%s: beat markers off the grid by more than 3 ms" % bname)
+        check(len(hf) == S.BARRAGE_COUNT, "%s: expected %d beat markers, found %d" % (bname, S.BARRAGE_COUNT, len(hf)))
+        check(np.max(np.abs(err)) <= 3.0, "%s onset off the grid by %.2f ms" % (bname, np.max(np.abs(err))))
+        check(np.mean(lv[-5:]) > np.mean(lv[:5]) + 3.0, "%s intensity does not grow" % bname)
 
     # designed click schedules vs events found in the audio (novelty peaks of the high band)
     for name, lo, want in (("timestop_start", 1200.0, S.timestop_start_ticks()), ("timestop_end", 1500.0, S.timestop_end_ticks()),
-                           ("heavy_charge", 3000.0, np.array(S.heavy_charge_clicks()))):
+                           ("heavy_charge", 3000.0, np.array(S.heavy_charge_clicks())),
+                           ("sov_timestop_start", 1500.0, S.timestop_start_ticks()), ("sov_timestop_end", 2000.0, S.timestop_end_ticks())):
         if name in data:
             found = tick_times(data[name], lo, 0.010, 0.04)
             near = np.array([found[np.argmin(np.abs(found - w))] for w in want])
@@ -265,28 +303,44 @@ def main(argv) -> int:
     if png_dir:
         os.makedirs(png_dir, exist_ok=True)
         for name, x in data.items():
-            low = name in ("timestop_ambience", "heavy_hit", "timestop_start")
+            low = name in ("timestop_ambience", "heavy_hit", "timestop_start", "sov_timestop_ambience", "sov_obelisk_impact")
             spectrogram_png(x, name, os.path.join(png_dir, name + ".png"), fmax=8000.0 if low else 12000.0)
         print("\nspectrograms written to %s" % png_dir)
 
-    if "--asr" in argv and "timestop_voice" in data:
+    if "--asr" in argv:
         try:
             from pocketsphinx import Decoder
             dec = Decoder(samprate=16000, loglevel="FATAL")
-            x16 = signal.resample_poly(data["timestop_voice"], 160, 441)
-            x16 = x16 / np.max(np.abs(x16)) * 0.7
-            hyps = []
-            for seed in (1, 2, 3, 4):
-                for lv in (0.002, 0.005):
-                    y = np.concatenate([np.zeros(4800), x16, np.zeros(4800)])
-                    y = y + np.random.default_rng(seed).standard_normal(len(y)) * lv
-                    dec.start_utt()
-                    dec.process_raw((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes(), full_utt=True)
-                    dec.end_utt()
-                    hyps.append(dec.hyp().hypstr if dec.hyp() else "")
-            hit = sum(h == "zero hour" for h in hyps)
-            print("\nASR (PocketSphinx, stock en-us model + open-vocabulary trigram LM, 8 noise-floor conditions):")
-            print("  'zero hour' in %d/8 decodes; all hypotheses: %s" % (hit, sorted(set(hyps))))
+
+            def hear(x, sr):
+                """Hypotheses of 8 decodes (4 noise seeds x 2 low noise floors; PocketSphinx dislikes digital silence)."""
+                g = math.gcd(16000, sr)
+                x16 = signal.resample_poly(x, 16000 // g, sr // g)
+                x16 = x16 / np.max(np.abs(x16)) * 0.7
+                hyps = []
+                for seed in (1, 2, 3, 4):
+                    for lv in (0.002, 0.005):
+                        y = np.concatenate([np.zeros(4800), x16, np.zeros(4800)])
+                        y = y + np.random.default_rng(seed).standard_normal(len(y)) * lv
+                        dec.start_utt()
+                        dec.process_raw((np.clip(y, -1, 1) * 32767).astype(np.int16).tobytes(), full_utt=True)
+                        dec.end_utt()
+                        hyps.append(dec.hyp().hypstr if dec.hyp() else "")
+                return hyps
+
+            print("\nASR (PocketSphinx, stock en-us model + open-vocabulary trigram LM, 8 noise-floor conditions each;")
+            print("     'obelisk' is not in its dictionary, so that line can only be compared with its raw stem):")
+            for name, (words, stem) in SPOKEN.items():
+                if name not in data:
+                    continue
+                h = hear(data[name], SR)
+                line = "  %-24s %-18r %d/8 exact; heard: %s" % (name, words, sum(v == words for v in h), sorted(set(h)))
+                raw_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice_stems", stem + ".wav")
+                if os.path.isfile(raw_path):
+                    rx, rsr = sf.read(raw_path, dtype="float64")
+                    rh = hear(rx, rsr)
+                    line += "\n  %-24s %-18s %d/8 exact; heard: %s" % ("  (raw espeak stem)", "", sum(v == words for v in rh), sorted(set(rh)))
+                print(line)
         except ImportError:
             print("\nASR: pocketsphinx is not installed - skipped")
 

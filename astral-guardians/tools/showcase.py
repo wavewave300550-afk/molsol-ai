@@ -52,7 +52,56 @@ def main() -> None:
         pose = combine(amb.sample(1.3 + t, {"life_time": 1.3 + t}), anims["summon"].sample(t))
         frames.append(render(model, pose=pose, yaw=28, pitch=10, size=280, hidden=hide, zoom=4.4, center=(0, 23)))
     contact_sheet(frames, 5, [f"summon {t:.2f}s" for t in (0.1, 0.2, 0.3, 0.45, 0.8)]).save(os.path.join(OUT, "sentinel_summon.png"))
+    sovereign()
     print("wrote", sorted(os.listdir(OUT)))
+
+
+def sovereign() -> None:
+    """The same three sheets for No.002, plus its two helper models."""
+    import sovereign_anims as sva
+    import sovereign_model as svm
+
+    model = svm.build()
+    model.paint()
+    anims = sva.build_all()
+    amb = anims["ambient"]
+    ghosts = set(svm.GHOST_BONES)
+
+    def shown(name: str):
+        # the same rules the render controller applies: ghost arms in the barrage, the dial in the cast
+        keep = set()
+        if name == "barrage":
+            keep |= ghosts
+        if name == "timestop_cast":
+            keep.add("ts_ring")
+        return lambda n: n in svm.FX_BONES and n not in keep
+
+    hide = lambda n: n in svm.FX_BONES  # noqa: E731
+    views = [(0, 8, "front"), (35, 12, "three-quarter"), (180, 8, "back"), (215, 12, "back three-quarter")]
+    ims = [render(model, yaw=y, pitch=p, size=400, hidden=hide) for y, p, _ in views]
+    contact_sheet(ims, 4, [v[2] for v in views]).save(os.path.join(OUT, "sovereign_turnaround.png"))
+
+    shots = [("idle_pose", 0.0, 28, "idle (fists on hips, hovering)"),
+             ("barrage", 0.0, 55, "1 - Sunstorm"),
+             ("kick", 0.30, 62, "2 - Zenith Kick"),
+             ("volley", 0.25, 40, "3 - Gnomon Volley"),
+             ("decree", 0.90, 30, "4 - Obelisk Fall"),
+             ("timestop_cast", 0.8, 26, "U - HIGH NOON")]
+    frames = []
+    for name, t, yaw, _ in shots:
+        pose = combine(amb.sample(1.3 + t, {"life_time": 1.3 + t}), anims[name].sample(t))
+        frames.append(render(model, pose=pose, yaw=yaw, pitch=12, size=360, hidden=shown(name), zoom=5.4, center=(0, 23)))
+    contact_sheet(frames, 3, [s[3] for s in shots]).save(os.path.join(OUT, "sovereign_abilities.png"))
+
+    shard = svm.build_shard()
+    shard.paint()
+    obelisk = svm.build_obelisk()
+    obelisk.paint()
+    props = [render(shard, yaw=35, pitch=55, size=320, zoom=22, center=(0, 2)),
+             render(shard, yaw=90, pitch=10, size=320, zoom=22, center=(0, 2)),
+             render(obelisk, yaw=30, pitch=12, size=320, zoom=3.2, center=(0, 40)),
+             render(obelisk, yaw=0, pitch=5, size=320, zoom=3.2, center=(0, 40))]
+    contact_sheet(props, 4, ["sun shard (above)", "sun shard (side)", "obelisk", "obelisk (front)"]).save(os.path.join(OUT, "sovereign_props.png"))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,88 @@
+{
+  "format_version": "1.26.0",
+  "minecraft:entity": {
+    "description": {
+      "identifier": "astral:noon_sovereign",
+      "is_spawnable": false,
+      "is_summonable": true,
+      "properties": {
+        "astral:pose": {
+          "type": "int",
+          "range": [
+            0,
+            31
+          ],
+          "default": 1,
+          "client_sync": true
+        },
+        "astral:moving": {
+          "type": "bool",
+          "default": false,
+          "client_sync": true
+        },
+        "astral:aim": {
+          "type": "int",
+          "range": [
+            -60,
+            60
+          ],
+          "default": 0,
+          "client_sync": true
+        },
+        "astral:ts_active": {
+          "type": "bool",
+          "default": false,
+          "client_sync": true
+        }
+      }
+    },
+    "components": {
+      "minecraft:type_family": {
+        "family": [
+          "astral_guardian",
+          "inanimate"
+        ]
+      },
+      "minecraft:collision_box": {
+        "width": 0.05,
+        "height": 0.05
+      },
+      "minecraft:physics": {
+        "has_gravity": false,
+        "has_collision": false
+      },
+      "minecraft:pushable": {
+        "is_pushable": false,
+        "is_pushable_by_piston": false
+      },
+      "minecraft:damage_sensor": {
+        "triggers": [
+          {
+            "cause": "all",
+            "deals_damage": "no"
+          }
+        ]
+      },
+      "minecraft:health": {
+        "value": 20,
+        "max": 20
+      },
+      "minecraft:knockback_resistance": {
+        "value": 1.0
+      },
+      "minecraft:fire_immune": {},
+      "minecraft:breathable": {
+        "total_supply": 15,
+        "suffocate_time": 0,
+        "breathes_air": true,
+        "breathes_water": true,
+        "breathes_lava": true,
+        "breathes_solids": true,
+        "generates_bubbles": false
+      },
+      "minecraft:body_rotation_always_follows_head": {},
+      "minecraft:transient": {}
+    },
+    "events": {}
+  }
+}

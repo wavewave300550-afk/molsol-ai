@@ -48,6 +48,8 @@ export const IGNORED_FAMILIES = ["astral_guardian", "inanimate"];
 
 export const NAMESPACE = "astral";
 export const GUARDIAN_FAMILY = "astral_guardian";
+/** Family of helper entities spawned by abilities (thrown blades, falling monuments ...). */
+export const PROP_FAMILY = "astral_prop";
 
 /** Synced entity properties every guardian entity defines (see docs/ADDING_A_GUARDIAN.md). */
 export const PROP = {

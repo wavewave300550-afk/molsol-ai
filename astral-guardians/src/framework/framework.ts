@@ -1,6 +1,7 @@
 import {
     ButtonState,
     CommandPermissionLevel,
+    CustomCommandParamType,
     CustomCommandStatus,
     Entity,
     EntitySwingSource,
@@ -11,10 +12,12 @@ import {
     system,
     world,
 } from "@minecraft/server";
-import { CONFIG, DP, GUARDIAN_FAMILY } from "../config.js";
+import { CONFIG, DP, GUARDIAN_FAMILY, PROP_FAMILY } from "../config.js";
 import { noteHurt, pruneHurtLog } from "./combat.js";
 import { freeze } from "./freeze.js";
+import { soundTo } from "./fx.js";
 import { renderHud } from "./hud.js";
+import { clearShotsOf, isTrackedProp, tickProps } from "./props.js";
 import { GuardianSession } from "./session.js";
 import type { GuardianDefinition } from "./types.js";
 
@@ -30,6 +33,9 @@ const DIMENSIONS = ["overworld", "nether", "the_end"];
 export class Framework {
     private readonly defs = new Map<string, GuardianDefinition>();
     private readonly sessions = new Map<string, GuardianSession>();
+    /** Cooldown tables per "player|guardian", so they survive switching guardians. */
+    private readonly cooldownStore = new Map<string, Map<string, number>>();
+    private readonly lastSwitch = new Map<string, number>();
     private started = false;
     private running = false;
 
@@ -78,8 +84,40 @@ export class Framework {
         if (old) old.dismiss();
         player.setDynamicProperty(DP.guardian, guardianId);
         player.setDynamicProperty(DP.ability, 0);
-        this.sessions.set(player.id, new GuardianSession(player, def));
+        this.sessions.set(player.id, new GuardianSession(player, def, this.cooldownsFor(player.id, def.id)));
         return true;
+    }
+
+    private cooldownsFor(playerId: string, guardianId: string): Map<string, number> {
+        const key = `${playerId}|${guardianId}`;
+        let table = this.cooldownStore.get(key);
+        if (!table) {
+            table = new Map<string, number>();
+            this.cooldownStore.set(key, table);
+        }
+        return table;
+    }
+
+    /**
+     * Bind a player to a guardian by catalogue number, or to the next one in the catalogue.
+     * Only possible while no guardian is out. Returns the new definition, if any.
+     */
+    switchGuardian(player: Player, number?: number): GuardianDefinition | undefined {
+        const all = this.list();
+        if (all.length < 2) return undefined;
+        const current = this.sessions.get(player.id);
+        if (current && current.state !== "dormant") {
+            current.notify("§cDismiss your guardian first", system.currentTick);
+            return undefined;
+        }
+        const now = this.definitionFor(player);
+        let next: GuardianDefinition | undefined;
+        if (number === undefined) next = all[(all.findIndex((d) => d.id === now?.id) + 1) % all.length];
+        else next = all.find((d) => d.number === number);
+        if (!next || next.id === now?.id || !this.bind(player, next.id)) return undefined;
+        soundTo(player, next.sounds.switch, 0.9, 0.8);
+        this.sessions.get(player.id)?.notify(`§eBound to No.${String(next.number).padStart(3, "0")}`, system.currentTick, 50);
+        return next;
     }
 
     // ---------------------------------------------------------------- wiring
@@ -104,6 +142,29 @@ export class Framework {
                     }
                     const player = src as Player;
                     system.run(() => this.giveController(player, true));
+                    return { status: CustomCommandStatus.Success };
+                },
+            );
+            ev.customCommandRegistry.registerCommand(
+                {
+                    name: "astral:guardian",
+                    description: "Bind yourself to the next guardian, or to the one with the given number",
+                    permissionLevel: CommandPermissionLevel.Any,
+                    cheatsRequired: false,
+                    optionalParameters: [{ name: "number", type: CustomCommandParamType.Integer }],
+                },
+                (origin, number?: number) => {
+                    const src = origin.sourceEntity;
+                    if (!src || src.typeId !== "minecraft:player") {
+                        return { status: CustomCommandStatus.Failure, message: "Only players have guardians." };
+                    }
+                    const player = src as Player;
+                    system.run(() => {
+                        const def = this.switchGuardian(player, typeof number === "number" ? number : undefined);
+                        player.sendMessage(def
+                            ? `§eYour guardian is now §lNo.${String(def.number).padStart(3, "0")} ${def.name}`
+                            : "§cCould not switch guardian (dismiss the current one first, or check the number).");
+                    });
                     return { status: CustomCommandStatus.Success };
                 },
             );
@@ -142,6 +203,7 @@ export class Framework {
             system.run(() => {
                 s.dismiss();
                 freeze.end(id, system.currentTick, true);
+                clearShotsOf(id);
             });
         });
 
@@ -166,7 +228,7 @@ export class Framework {
             if (ev.newButtonState !== ButtonState.Pressed) return;
             const p = ev.player;
             const s = this.sessions.get(p.id);
-            if (!s || (s.state !== "active" && s.state !== "summoning") || s.frozen) return;
+            if (!s || s.frozen || s.state === "desummoning") return;
             let both = false;
             try {
                 if (ev.button === InputButton.Jump) {
@@ -177,7 +239,17 @@ export class Framework {
             } catch {
                 both = false;
             }
-            if (both) s.desummon(system.currentTick);
+            if (!both) return;
+            const now = system.currentTick;
+            if (s.state === "dormant") {
+                // nothing to dismiss: with the controller in hand the same gesture picks the next guardian
+                if (this.defs.size < 2 || !this.holdsController(p)) return;
+                if (now - (this.lastSwitch.get(p.id) ?? -1000) < 15) return;
+                this.lastSwitch.set(p.id, now);
+                this.switchGuardian(p);
+                return;
+            }
+            if (s.desummon(now)) this.lastSwitch.set(p.id, now + 10); // do not also switch on the same press
         });
 
         // --- ordinary attacks: the guardian strikes along
@@ -266,7 +338,7 @@ export class Framework {
         if (!s) {
             const def = this.definitionFor(p);
             if (!def) return undefined;
-            s = new GuardianSession(p, def);
+            s = new GuardianSession(p, def, this.cooldownsFor(p.id, def.id));
             this.sessions.set(p.id, s);
         }
         return s;
@@ -292,7 +364,8 @@ export class Framework {
             const def = this.definitionFor(player);
             player.sendMessage(
                 `§d* §fYou received the §dAstral Sigil§f.${def ? ` Your guardian: §dNo.${String(def.number).padStart(3, "0")} ${def.name}§f.` : ""}\n` +
-                "§7Use: summon / cast  §8|  §7Sneak+Use: next ability  §8|  §7Sneak+Jump: dismiss",
+                "§7Use: summon / cast  §8|  §7Sneak+Use: next ability  §8|  §7Sneak+Jump: dismiss" +
+                (this.defs.size > 1 ? "\n§7Sneak+Jump with no guardian out (sigil in hand): choose another guardian" : ""),
             );
         } catch (e) {
             console.warn(`[astral] could not give the controller item: ${e}`);
@@ -349,6 +422,11 @@ export class Framework {
             freeze.end(id, now, true);
         }
         try {
+            tickProps(now);
+        } catch (e) {
+            console.warn(`[astral] props tick failed: ${e}`);
+        }
+        try {
             freeze.tick(now);
         } catch (e) {
             console.warn(`[astral] freeze tick failed: ${e}`);
@@ -380,6 +458,21 @@ export class Framework {
             }
             for (const e of list) {
                 if (owned.has(e.id)) continue;
+                try {
+                    e.remove();
+                } catch {
+                    /* already gone */
+                }
+            }
+            // helper entities (blades, monuments) that no ability is tracking any more
+            let helpers: Entity[];
+            try {
+                helpers = world.getDimension(dimId).getEntities({ families: [PROP_FAMILY] });
+            } catch {
+                continue;
+            }
+            for (const e of helpers) {
+                if (isTrackedProp(e.id)) continue;
                 try {
                     e.remove();
                 } catch {

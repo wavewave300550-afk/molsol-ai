@@ -396,8 +396,57 @@ def fog() -> dict:
                                                               "fog_color": "#1a1238", "render_distance_type": "fixed"}}}}
 
 
+GOLD_PALETTE = {"VIOLET": [1.0, 0.78, 0.2], "VIOLET_D": [0.85, 0.45, 0.05], "LILAC": [1.0, 0.93, 0.6],
+                "CYAN": [1.0, 0.9, 0.45]}
+
+
+def recoloured(prefix: str, palette: Dict[str, List[float]]) -> Dict[str, dict]:
+    """The whole effect set again in another colour scheme, as astral:<prefix>_<name>."""
+    saved = {k: globals()[k] for k in palette}
+    globals().update(palette)
+    try:
+        base = effects()
+    finally:
+        globals().update(saved)
+    out: Dict[str, dict] = {}
+    for ident, data in base.items():
+        new_id = f"astral:{prefix}_{ident.split(':')[1]}"
+        data["particle_effect"]["description"]["identifier"] = new_id
+        out[new_id] = data
+    return out
+
+
+def obelisk_dust() -> dict:
+    """Ring of stone dust thrown out when the obelisk lands."""
+    return _effect("astral:obelisk_dust", {
+        "minecraft:emitter_rate_instant": {"num_particles": 44},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_disc": {"offset": [0, 0.2, 0], "radius": 1.0, "plane_normal": [0, 1, 0],
+                                         "surface_only": True, "direction": "outwards"},
+        "minecraft:particle_initial_speed": "Math.random(3, 8)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.6, 1.2)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 1.2, 0], "linear_drag_coefficient": 3},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.3 + v.particle_random_1 * 0.35) * (0.5 + {AGE})", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: [0.85, 0.78, 0.6, 0.0], 0.15: [0.8, 0.72, 0.55, 0.75],
+                                                        1.0: [0.6, 0.55, 0.45, 0.0]}),
+    })
+
+
+def noon_fog() -> dict:
+    """High Noon: the world bleaches into a hard golden glare."""
+    layer = {"fog_start": 3.0, "fog_end": 40.0, "fog_color": "#e9cf85", "render_distance_type": "fixed"}
+    return {"format_version": "1.16.100",
+            "minecraft:fog_settings": {"description": {"identifier": "astral:noon_fog"},
+                                       "distance": {"air": dict(layer), "weather": dict(layer),
+                                                    "water": {"fog_start": 0.0, "fog_end": 18.0,
+                                                              "fog_color": "#c9a94f", "render_distance_type": "fixed"}}}}
+
+
 def build(rp_dir: str) -> List[str]:
     fx = effects()
+    fx.update(recoloured("sov", GOLD_PALETTE))
+    fx["astral:obelisk_dust"] = obelisk_dust()
     os.makedirs(os.path.join(rp_dir, "particles"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "textures", "particle"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "fogs"), exist_ok=True)
@@ -410,6 +459,9 @@ def build(rp_dir: str) -> List[str]:
     dial_texture().save(os.path.join(rp_dir, DIAL_TEX + ".png"))
     with open(os.path.join(rp_dir, "fogs", "astral_timestop.fog.json"), "w", encoding="utf-8") as f:
         json.dump(fog(), f, indent=2)
+        f.write("\n")
+    with open(os.path.join(rp_dir, "fogs", "astral_noon.fog.json"), "w", encoding="utf-8") as f:
+        json.dump(noon_fog(), f, indent=2)
         f.write("\n")
     return sorted(fx.keys())
 

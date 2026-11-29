@@ -1,4 +1,7 @@
 pack.name=Astral Guardians
-pack.description=Guardian spirits that fight beside you. No.001 Midnight Sentinel. (resource pack)
+pack.description=Guardian spirits that fight beside you. No.001 Midnight Sentinel, No.002 Noon Sovereign. (resource pack)
 item.astral:sigil.name=Astral Sigil
 entity.astral:midnight_sentinel.name=Midnight Sentinel
+entity.astral:noon_sovereign.name=Noon Sovereign
+entity.astral:sun_shard.name=Sun Shard
+entity.astral:obelisk.name=Obelisk

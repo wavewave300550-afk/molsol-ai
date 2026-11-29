@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 sounds - the complete, original sound set of Astral Guardians (guardian No.001,
-MIDNIGHT SENTINEL), synthesized from nothing but maths.
+MIDNIGHT SENTINEL, and guardian No.002, NOON SOVEREIGN), synthesized from nothing
+but maths.
 
 Every file is built in Python/numpy: there are no samples, no downloaded audio and
-nothing copied from anywhere. The only non-procedural input is one small speech
-stem (tools/voice_stems/zero_hour.wav) that was generated with espeak-ng and is
-re-processed here into the guardian's voice; if the stem is missing the build
+nothing copied from anywhere. The only non-procedural inputs are four small speech
+stems (tools/voice_stems/*.wav) that were generated with espeak-ng and are
+re-processed here into the guardians' voices; if a stem is missing the build
 re-creates it by calling espeak-ng with the same arguments.
 
     python3 tools/sounds.py <out_dir>        # writes <out_dir>/<basename>.ogg
@@ -83,6 +84,21 @@ SOUND_EVENTS: Dict[str, dict] = {
     "astral.timestop_start":    _event(["timestop_start"], 1.0, 48.0),
     "astral.timestop_ambience": _event(["timestop_ambience"], 1.0, 48.0),
     "astral.timestop_end":      _event(["timestop_end"], 1.0, 48.0),
+    # guardian No.002, NOON SOVEREIGN
+    "astral.sov_barrage_voice":      _event(["sov_barrage_voice"]),
+    "astral.sov_barrage_end_voice":  _event(["sov_barrage_end_voice"]),
+    "astral.sov_kick_swing":         _event(["sov_kick_swing"]),
+    "astral.sov_kick_hit":           _event(["sov_kick_hit"]),
+    "astral.sov_blade_throw":        _event(["sov_blade_throw"]),
+    "astral.sov_blade_hit":          _event(["sov_blade_hit1", "sov_blade_hit2"]),
+    "astral.sov_obelisk_voice":      _event(["sov_obelisk_voice"]),
+    "astral.sov_obelisk_fall":       _event(["sov_obelisk_fall"]),
+    "astral.sov_obelisk_impact":     _event(["sov_obelisk_impact"], 1.0, 48.0),
+    "astral.sov_timestop_voice":     _event(["sov_timestop_voice"], 1.0, 48.0),
+    "astral.sov_timestop_start":     _event(["sov_timestop_start"], 1.0, 48.0),
+    "astral.sov_timestop_ambience":  _event(["sov_timestop_ambience"], 1.0, 48.0),
+    "astral.sov_timestop_end_voice": _event(["sov_timestop_end_voice"], 1.0, 48.0),
+    "astral.sov_timestop_end":       _event(["sov_timestop_end"], 1.0, 48.0),
 }
 
 # Timing contract of the barrage cry: syllable k starts at BARRAGE_T0 + k * BARRAGE_STEP.
@@ -468,7 +484,7 @@ HIGH_POLES = [(4150.0, 330.0), (5050.0, 430.0), (5950.0, 530.0), (6900.0, 650.0)
 
 
 def glottal(f0: np.ndarray, rng: np.random.Generator, oq: float = 0.60, skew: float = 0.70, jitter: float = 0.012,
-            shimmer: float = 0.05, rough: float = 0.0, tilt: float = 3000.0) -> np.ndarray:
+            shimmer: float = 0.05, rough: float = 0.0, tilt: float = 3000.0, phase0: float = 0.0) -> np.ndarray:
     """Glottal flow-derivative pulse train (Rosenberg pulse) following the f0 curve.
 
     jitter: slow random pitch wobble; shimmer: random per-pulse amplitude;
@@ -479,7 +495,7 @@ def glottal(f0: np.ndarray, rng: np.random.Generator, oq: float = 0.60, skew: fl
     wob = lp(rng.standard_normal(n + 512), 40.0, 1)[512:]
     wob /= np.std(wob) + 1e-12
     f = f0 * (1.0 + jitter * wob)
-    cyc = phase_of(f) / (2.0 * np.pi)
+    cyc = phase_of(f) / (2.0 * np.pi) + phase0          # phase0: where in the glottal cycle the train starts
     k = np.floor(cyc).astype(np.int64)
     fr = cyc - k
     amp = 1.0 + shimmer * rng.standard_normal(int(k[-1]) + 2)
@@ -1210,6 +1226,444 @@ def snd_timestop_end() -> np.ndarray:
     return finalize(out, 1.50, -17.5, 0.003, 0.070)
 
 
+# ============================================================================= guardian No.002
+# NOON SOVEREIGN - a haughty sun-king of bronze and gold. Everything below is new
+# code with its own random streams; none of it touches the Sentinel's sounds.
+#
+# The Sovereign is a different entity from the Sentinel and is voiced differently:
+#   * higher pitch (cries around 150-240 Hz, speech around 125 Hz instead of 105 -> 70),
+#   * a smaller, brighter vocal tract (formants scaled up by SOV_SCALE instead of down),
+#   * no 55 Hz growl; a tight single double, combs tuned to A4 / E5 / A5 (two octaves
+#     above the Sentinel's), a leaner low end, more presence and air, a bright room.
+# Every sound keeps real energy above 250 Hz so that it survives a phone speaker.
+
+SOV_STEMS = {
+    "obelisk":      (["-v", "en-us", "-s", "135", "-p", "62"], "Obelisk!"),
+    "high_noon":    (["-v", "en-us", "-s", "135", "-p", "62"], "High noon!"),
+    "shadow_moves": (["-v", "en-us", "-s", "135", "-p", "62"], "The shadow moves."),
+}
+SOV_SCALE = 1.08
+SOV_VOWELS = {
+    "e": [(500.0, 75.0), (1880.0, 100.0), (2600.0, 150.0), (3450.0, 220.0)],     # /e/, start of "nay"
+    "i": [(360.0, 65.0), (2150.0, 110.0), (2800.0, 160.0), (3500.0, 220.0)],     # /I/, end of "nay"
+    "a": [(800.0, 95.0), (1300.0, 105.0), (2550.0, 150.0), (3450.0, 220.0)],     # /a/ as in "hah"
+    "n": [(270.0, 90.0), (1250.0, 220.0), (2350.0, 260.0), (3300.0, 300.0)],     # nasal murmur
+}
+SOV_BELL = (                                                     # bronze bell on A3 with a MAJOR tierce
+    (220.0, 0.50, 0.50), (440.0, 0.90, 0.45), (554.4, 0.60, 0.40), (660.0, 0.50, 0.36), (880.0, 0.80, 0.32),
+    (1109.0, 0.45, 0.27), (1320.0, 0.50, 0.23), (1765.0, 0.40, 0.19), (2225.0, 0.30, 0.15), (2660.0, 0.28, 0.12),
+    (3540.0, 0.20, 0.09), (4450.0, 0.14, 0.07), (5600.0, 0.10, 0.05),
+)
+SOV_CHORD = (440.00, 554.37, 659.26, 880.00, 987.77)             # A major add9, an octave above the Sentinel's
+
+
+def _load_named_stem(name: str) -> Tuple[np.ndarray, int]:
+    """Raw espeak-ng rendering of one of the Sovereign's lines (stem file, else espeak-ng)."""
+    path = os.path.join(HERE, "voice_stems", name + ".wav")
+    if os.path.isfile(path):
+        x, sr = sf.read(path, dtype="float64", always_2d=False)
+    else:
+        args, text = SOV_STEMS[name]
+        exe = shutil.which("espeak-ng") or "/usr/bin/espeak-ng"
+        if not os.path.isfile(exe):
+            raise RuntimeError("voice stem %s is missing and espeak-ng is not installed" % path)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = os.path.join(tmp, name + ".wav")
+            subprocess.run([exe, *args, "-w", wav, text], check=True, capture_output=True)
+            x, sr = sf.read(wav, dtype="float64", always_2d=False)
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    return x, int(sr)
+
+
+def sovereign_fx(x: np.ndarray, tag: str, *, double: float = 0.26, metal: float = 0.17, drive: float = 1.6,
+                 pres_db: float = 4.0, air_db: float = 3.0, room_db: float = -17.0, rt60: float = 0.34,
+                 tail: float = 0.25) -> np.ndarray:
+    """The Sovereign's voice treatment (speech and cries): one tight double 9 ms behind
+    the voice, short combs on A4 / E5 / A5 (a small bright bronze ring), mild tanh drive,
+    a cut below 200 Hz, presence and air boosts, and a short bright room."""
+    rng = _rng("sovfx:" + tag)
+    x = pk(hp(x, 90.0, 2))
+    n = len(x)
+    t = tgrid(n)
+    y = x.copy()
+    if double:
+        y += double * _vdelay(x, 0.0090 + 0.0012 * np.sin(2.0 * np.pi * 1.3 * t + rng.uniform(0.0, 2.0 * np.pi)))
+    if metal:
+        c = _comb_wet(y, 440.0, 0.52) + 0.8 * _comb_wet(y, 659.26, 0.48) + 0.6 * _comb_wet(y, 880.0, 0.44)
+        y = y + metal * hp(c, 400.0, 1)
+    y = sat(pk(y), drive)
+    y = shelf(y, 200.0, -2.5)
+    y = peq(y, 3400.0, pres_db, 0.9)
+    y = shelf(y, 6000.0, air_db, high=True)
+    y = lp(y, 12000.0, 2)
+    out = reverb(y, room_ir("sov_voice", rt60, 0.008, 300.0, 9000.0, 0.8), room_db)
+    return out[: n + n_(tail)]
+
+
+def _sov_speech(stem: str, tag: str, max_dur: float, level_db: float = -15.0, tail: float = 0.25, fout: float = 0.080) -> np.ndarray:
+    """A spoken line of the Sovereign: trimmed stem -> 44.1 kHz (pitch untouched) -> sovereign_fx."""
+    x, sr = _load_named_stem(stem)
+    x = x / np.max(np.abs(x))
+    loud = np.flatnonzero(np.abs(x) > 0.02)
+    x = x[max(0, int(loud[0]) - int(0.006 * sr)): min(len(x), int(loud[-1]) + int(0.03 * sr))]
+    g = math.gcd(SR, sr)
+    y = signal.resample_poly(x, SR // g, sr // g)
+    y = np.concatenate([np.zeros(n_(0.004)), y])
+    y = sovereign_fx(y, tag, tail=tail)
+    return finalize(y, min(max_dur, len(y) / SR), level_db, 0.003, fout)
+
+
+def sun_tick(rng: np.random.Generator, rate: float = 1.0) -> np.ndarray:
+    """The Sovereign's tick: a small bright bronze click (resonances 3-10.6 kHz at rate 1).
+    rate < 1 plays it slowed down, like clock_tick."""
+    freqs = np.array([2950.0, 4380.0, 6120.0, 8300.0, 10600.0]) * rate
+    taus = np.array([0.0050, 0.0040, 0.0030, 0.0022, 0.0016]) / rate
+    y = modal(n_(0.050 / rate), freqs, [0.5, 0.9, 1.0, 0.7, 0.45], taus, rng, attack=0.00012 / rate)
+    nb = noise_burst(rng, 0.003 / rate, min(4000.0 * rate, 9000.0), min(14000.0 * rate, 16000.0), 0.0005 / rate, 0.0001)
+    y[: len(nb)] += 0.7 * pk(nb)
+    return pk(y)
+
+
+def sov_bell(dur: float, rng: np.random.Generator, decay: float = 1.0, bright: float = 1.0) -> np.ndarray:
+    """Strike of the Sovereign's bronze bell (see SOV_BELL): doubled, beating partials plus a strike transient."""
+    f = [p[0] for p in SOV_BELL]
+    a = [p[1] * (bright if p[0] > 1500.0 else 1.0) for p in SOV_BELL]
+    tau = [p[2] * decay for p in SOV_BELL]
+    y = modal(n_(dur), f, a, tau, rng, attack=0.0005, twin=0.004, twin_amp=0.6)
+    nb = noise_burst(rng, 0.030, 1500.0, 9000.0, 0.0050, 0.0002, order=3)
+    y[: len(nb)] += 0.9 * np.max(np.abs(y)) * pk(nb)
+    return y
+
+
+def syl_nay(rng: np.random.Generator, f0: float, dur_v: float = 0.046, scale: float = SOV_SCALE, tilt: float = 4000.0,
+            rough: float = 0.06) -> np.ndarray:
+    """"NAY": 14 ms nasal murmur starting at sample 0, then an /e/ -> /I/ glide; one voiced
+    stretch of about 60 ms whose pitch falls by ~2.5 semitones (the scorn)."""
+    nas = 0.014
+    dur = nas + dur_v
+    n = n_(dur)
+    t = tgrid(n)
+    # phase0: the first glottal closure (the actual excitation) falls ~1 ms after sample 0, just
+    # behind the 0.6 ms attack ramp, instead of most of a pitch period later
+    src = glottal(f0 * (1.07 - 0.15 * t / dur), rng, oq=0.55, skew=0.75, jitter=0.010, shimmer=0.05, rough=rough, tilt=tilt,
+                  phase0=0.36)
+    src += 0.03 * np.std(src) * hp(rng.standard_normal(n + 256), 900.0, 1)[256:]
+    track = []
+    for (fn, _), (fe, bw), (fi, _) in zip(SOV_VOWELS["n"], SOV_VOWELS["e"], SOV_VOWELS["i"]):
+        c = _glide(n, 0.5 * (fn + fe), fe, nas - 0.002, nas + 0.008)
+        track.append((c + (fi - fe) * smoothstep((t - nas - 0.010) / max(1e-9, dur_v - 0.014)), bw))
+    vowel = pk(vtract(src, track, scale))
+    nasal = pk(lp(vtract(src, SOV_VOWELS["n"], scale), 1100.0, 2))
+    m = smoothstep((t - nas + 0.003) / 0.006)
+    y = vowel * m + 0.70 * nasal * (1.0 - m)
+    a, r = n_(0.0006), n_(0.008)
+    y[:a] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(a) / a)
+    y[-r:] *= 0.5 + 0.5 * np.cos(np.pi * (np.arange(r) + 1) / r)
+    return y
+
+
+def snd_sov_barrage_voice() -> np.ndarray:
+    """30 shouted "NAY" syllables on the exact 100 ms grid (same contract as barrage_voice),
+    climbing ~4 semitones and ~6 dB, each a little different, with a faint bright bronze
+    tick on every beat."""
+    rng = _rng("sov_barrage_voice")
+    n = n_(3.05)
+    dry = np.zeros(n)
+    ticks = np.zeros(n)
+    for k in range(BARRAGE_COUNT):
+        v = k / (BARRAGE_COUNT - 1)
+        t0 = BARRAGE_T0 + k * BARRAGE_STEP                     # exact: no timing jitter
+        semis = 4.0 * v + rng.normal(0.0, 0.30)
+        gain = db(-6.0 + 6.0 * v ** 0.8 + rng.normal(0.0, 0.6))
+        syl = syl_nay(rng, 152.0 * 2.0 ** (semis / 12.0), dur_v=0.046 + rng.uniform(-0.004, 0.004),
+                      scale=SOV_SCALE * (1.0 + rng.normal(0.0, 0.015)), tilt=3400.0 + 2200.0 * v,
+                      rough=float(np.clip(0.06 + rng.normal(0.0, 0.03), 0.0, 0.2)))
+        put(dry, syl, t0, gain)
+        put(ticks, sun_tick(rng, rate=0.92 + 0.16 * v), t0, 0.10 * db(-3.0 + 3.0 * v))
+    y = sovereign_fx(dry, "sov_barrage_voice", double=0.20, metal=0.14, drive=1.9, room_db=-20.0, rt60=0.25, tail=0.0)
+    y = pk(y[:n]) + ticks
+    return finalize(y, 3.05, -16.0, 0.003, 0.040)
+
+
+def snd_sov_barrage_end_voice() -> np.ndarray:
+    """One scornful "HAH!": breath onset, open /a/ whose pitch RISES 168 -> 236 Hz and is cut
+    off abruptly, then a short bright room tail."""
+    rng = _rng("sov_barrage_end_voice")
+    h, dur_v = 0.036, 0.215
+    syl = np.zeros(n_(0.010 + h + dur_v + 0.030))
+    A = SOV_VOWELS["a"]
+    n = n_(dur_v)
+    t = tgrid(n) / dur_v
+    track = _formant_track(n, [(690.0, 0), (1300.0, 0), (2550.0, 0), (3450.0, 0)], A,
+                           [(860.0, 0), (1360.0, 0), (2600.0, 0), (3450.0, 0)], 0.025, 0.060, dur_v)
+    f0 = 168.0 + 68.0 * smoothstep(t / 0.85)
+    v = pk(_voiced(rng, dur_v, f0, None, track, SOV_SCALE, att=0.008, rel=0.006, tilt=4600.0, rough=0.12, jitter=0.012,
+                   shimmer=0.06, breath=0.07, oq=0.55, skew=0.75))
+    put(syl, v * (0.70 + 0.30 * t), 0.010 + h - 0.006)
+    put(syl, pk(_aspiration(rng, h + 0.020, A, SOV_SCALE, att=0.55, hp_cut=700.0)), 0.010, 0.30)
+    y = sovereign_fx(syl, "sov_barrage_end_voice", drive=2.1, room_db=-13.0, rt60=0.45, tail=0.36)
+    return finalize(y, 0.60, -15.0, 0.003, 0.060)
+
+
+def snd_sov_kick_swing() -> np.ndarray:
+    """Leg whoosh: a thin rising pre-swish (500 -> 2400 Hz), then a wide, heavy noise band
+    sweeping 320 -> 1300 -> 340 Hz that peaks at 0.19 s."""
+    rng = _rng("sov_kick_swing")
+    dur, pa = 0.30, 0.63
+    n = n_(dur)
+    u = tgrid(n) / dur
+
+    def fc(tt):
+        w = np.clip(tt / dur, 0.0, 1.0)
+        return np.where(w < pa, 320.0 * (1300.0 / 320.0) ** smoothstep(w / pa), 1300.0 * (340.0 / 1300.0) ** smoothstep((w - pa) / (1.0 - pa)))
+
+    body = shaped_noise(rng, n, lambda tt, f: logband(f, fc(tt), 0.60), nfft=512)
+    air = shaped_noise(rng, n, lambda tt, f: logband(f, 3.0 * fc(tt), 0.55), nfft=256)
+    env = np.where(u < pa, smoothstep(u / pa) ** 2.2, (1.0 - smoothstep((u - pa) / (1.0 - pa))) ** 1.5)
+    pre = shaped_noise(rng, n, lambda tt, f: logband(f, 500.0 * 4.8 ** np.clip(tt / (pa * dur), 0.0, 1.0), 0.30), nfft=256)
+    penv = smoothstep(u / 0.10) * (0.35 + 0.65 * np.clip(u / pa, 0.0, 1.0)) * (1.0 - smoothstep((u - pa) / 0.10))
+    y = pk(body * env) * 0.85 + pk(air * env ** 1.4) * 0.20 + pk(pre * penv) * 0.30
+    return finalize(y, dur, -20.0, 0.004, 0.035)
+
+
+def snd_sov_kick_hit() -> np.ndarray:
+    """Kick impact: hard 1.5-7 kHz crack, saturated thud (150 -> 60 Hz) with a mid body
+    (420 -> 190 Hz) and a 250-1100 Hz knock, and a short bronze "bong" (the Sovereign's bell,
+    damped) in a small room."""
+    rng = _rng("sov_kick_hit")
+    out = np.zeros(n_(0.60))
+    put(out, sat(thump(0.30, 150.0, 60.0, 0.030, 0.060), 2.4), PRE, 0.36)
+    put(out, thump(0.18, 420.0, 190.0, 0.018, 0.036, 0.0008), PRE, 0.60)
+    put(out, pk(noise_burst(rng, 0.110, 250.0, 1100.0, 0.026, 0.0006)), PRE, 1.10)
+    put(out, pk(noise_burst(rng, 0.022, 1500.0, 7000.0, 0.0050, 0.0002, order=3)), PRE, 1.10)
+    wet = np.zeros(n_(0.58))
+    put(wet, pk(sov_bell(0.56, rng, decay=0.45, bright=0.8)), 0.0, 0.75)
+    wet = reverb(wet, room_ir("sov_court", 0.40, 0.008, 250.0, 8000.0, 0.6), -14.0)
+    put(out, wet, PRE)
+    return finalize(sat(pk(out), 1.7), 0.60, -14.0, 0.003, 0.070)
+
+
+def snd_sov_blade_throw() -> np.ndarray:
+    """Seven bright metallic "shing" flicks 55 ms apart, each a little higher than the last
+    (inharmonic 3.2-11 kHz partials + a tiny upward scrape), over a light airy whoosh."""
+    rng = _rng("sov_blade_throw")
+    out = np.zeros(n_(0.55))
+    base = np.sort(np.exp(rng.uniform(np.log(3200.0), np.log(8800.0), 7)))
+    for k in range(7):
+        tk = 0.010 + 0.055 * k
+        s = 2.0 ** (0.5 * k / 12.0) * rng.uniform(0.99, 1.01)                     # +3 semitones over the fan
+        fr = base * s
+        shing = modal(n_(0.16), fr, (fr / fr[0]) ** -0.5 * rng.uniform(0.6, 1.0, 7), 0.045 * (fr / fr[0]) ** -0.6, rng,
+                      attack=0.0015, twin=0.004)
+        put(out, pk(shing), tk, 0.36 * db(rng.normal(0.0, 0.8)))
+        m = n_(0.030)
+        tm = tgrid(m)
+        scrape = shaped_noise(rng, m, lambda tt, f, s=s: logband(f, 3400.0 * s * 2.6 ** np.clip(tt / 0.02, 0.0, 1.0), 0.40), nfft=128)
+        put(out, pk(end_fade(scrape * smoothstep(tm / 0.002) * np.exp(-tm / 0.008), 0.008)), tk, 0.42)
+    n = len(out)
+    t = tgrid(n)
+    air = shaped_noise(rng, n, lambda tt, f: logband(f, 2600.0 + 2200.0 * np.clip(tt / 0.40, 0.0, 1.0), 0.55), nfft=256)
+    aenv = smoothstep(t / 0.03) * (1.0 - smoothstep((t - 0.33) / 0.20)) * (0.75 + 0.25 * np.cos(2.0 * np.pi * (t - 0.010) / 0.055))
+    out += pk(air * aenv) * 0.22
+    return finalize(out, 0.55, -19.0, 0.003, 0.060)
+
+
+def _sov_blade_hit(tag: str, f_th: float, crack: Tuple[float, float], ping: Tuple[float, float]) -> np.ndarray:
+    rng = _rng(tag)
+    out = np.zeros(n_(0.20))
+    put(out, thump(0.070, f_th, 0.5 * f_th, 0.010, 0.014, 0.0006), PRE, 0.80)       # the thunk (mid-band)
+    put(out, pk(noise_burst(rng, 0.040, 300.0, 1500.0, 0.0075, 0.0004)), PRE, 0.80)
+    put(out, pk(noise_burst(rng, 0.010, crack[0], crack[1], 0.0024, 0.0002, order=3)), PRE, 1.00)   # the stab
+    p = modal(n_(0.17), [ping[0], ping[1], ping[1] * 1.37], [1.0, 0.5, 0.25], [0.034, 0.024, 0.015], rng, attack=0.0004, twin=0.003)
+    put(out, pk(p), PRE, 0.22)
+    return finalize(sat(pk(out), 1.3), 0.20, -17.5, 0.003, 0.035)
+
+
+def snd_sov_blade_hit1() -> np.ndarray:
+    """Blade stab: 330 -> 165 Hz thunk, 300-1500 Hz knock, 2.5-9 kHz stab, A7 / E8 ping."""
+    return _sov_blade_hit("sov_blade_hit1", 330.0, (2500.0, 9000.0), (3520.0, 5274.0))
+
+
+def snd_sov_blade_hit2() -> np.ndarray:
+    """Variant: 290 -> 145 Hz thunk, darker stab, B7 / F#8 ping."""
+    return _sov_blade_hit("sov_blade_hit2", 290.0, (2100.0, 8000.0), (3951.0, 5920.0))
+
+
+def snd_sov_obelisk_voice() -> np.ndarray:
+    """"Obelisk!" - espeak-ng stem (en-us, f0 ~125 Hz) through the Sovereign's voice treatment."""
+    return _sov_speech("obelisk", "sov_obelisk_voice", 1.00, tail=0.22, fout=0.070)
+
+
+def snd_sov_obelisk_fall() -> np.ndarray:
+    """Something enormous dropping out of the sky: a beating whistle falling 2.6 kHz ->
+    480 Hz ever faster, a noise band above it, and a growing low-mid roar; everything
+    swells until 0.572 s, is faded out over 22 ms and followed by 6 ms of silence: the file
+    is exactly 0.60 s and nothing is left ringing when the impact file starts."""
+    rng = _rng("sov_obelisk_fall")
+    n = n_(0.60)
+    t = tgrid(n)
+    u = np.clip(t / 0.572, 0.0, 1.0)
+    f = 2600.0 * (480.0 / 2600.0) ** (u ** 1.6)
+    ph = phase_of(f)
+    whistle = np.sin(ph) + 0.8 * np.sin(1.013 * ph + 1.0) + 0.35 * np.sin(2.0 * ph + 0.5) + 0.15 * np.sin(3.0 * ph + 2.0)
+    out = pk(whistle * (0.10 + 0.90 * u ** 1.8)) * 0.50
+    wind = shaped_noise(rng, n, lambda tt, ff: logband(ff, 1.9 * 2600.0 * (480.0 / 2600.0) ** (np.clip(tt / 0.572, 0.0, 1.0) ** 1.6), 0.55), nfft=256)
+    out += pk(wind * (0.08 + 0.92 * u ** 2.0)) * 0.55
+    roar = shaped_noise(rng, n, lambda tt, ff: logband(ff, 420.0, 0.75))
+    out += pk(roar * u ** 2.8) * 0.50
+    out[n_(0.594):] = 0.0                                       # 6 ms of true silence let the codec settle
+    out[: n_(0.594)] = end_fade(out[: n_(0.594)], 0.022)
+    return finalize(out, 0.60, -16.5, 0.004, 0.012)
+
+
+def snd_sov_obelisk_impact() -> np.ndarray:
+    """Colossal stone slab hitting the ground: saturated sub slam (62 -> 30 Hz), strong
+    260 -> 85 Hz and 560 -> 250 Hz bodies and a 220-1200 Hz noise slam, five irregular stone cracks, a tail of
+    ~70 gravel grains thinning out over a second, and a low-mid rumble."""
+    rng = _rng("sov_obelisk_impact")
+    n = n_(1.40)
+    out = np.zeros(n)
+    T = 0.005
+    put(out, sat(thump(1.00, 62.0, 30.0, 0.090, 0.260, 0.002), 3.0), T, 0.26)
+    put(out, sat(thump(0.55, 260.0, 85.0, 0.035, 0.110, 0.001), 1.8), T, 0.50)
+    put(out, sat(thump(0.40, 560.0, 250.0, 0.030, 0.085, 0.0008), 1.5), T, 0.55)      # body that a phone can play
+    wet = np.zeros(n)
+    put(wet, pk(noise_burst(rng, 0.50, 220.0, 1200.0, 0.095, 0.001)), T, 1.30)
+    for dt, a, tau in ((0.0, 1.00, 0.0070), (0.019, 0.60, 0.0055), (0.048, 0.50, 0.0060), (0.097, 0.36, 0.0050), (0.165, 0.26, 0.0050)):
+        lo = rng.uniform(800.0, 1400.0)
+        put(wet, pk(noise_burst(rng, 0.040, lo, lo * rng.uniform(4.5, 6.5), tau, 0.0002, order=3)), T + dt, 0.95 * a)
+        put(wet, pk(noise_burst(rng, 0.090, 300.0, 1500.0, 0.022, 0.0005)), T + dt, 0.60 * a)
+    # debris: grains thin out and get quieter; each is a few ms of band-passed noise
+    for _ in range(70):
+        tg = T + 0.05 + rng.exponential(0.33)
+        if tg > 1.30:
+            continue
+        fc = float(np.exp(rng.uniform(np.log(650.0), np.log(5200.0))))
+        g = noise_burst(rng, rng.uniform(0.010, 0.028), fc / 1.5, fc * 1.5, rng.uniform(0.0018, 0.0055), 0.0003)
+        put(wet, pk(g), tg, 0.42 * rng.uniform(0.35, 1.0) * math.exp(-(tg - T) / 0.55))
+    m = n_(1.30)
+    tm = tgrid(m)
+    gravel = shaped_noise(rng, m, lambda tt, f: logband(f, 1700.0, 0.9))
+    flut = 0.55 + 0.45 * np.abs(lp(rng.standard_normal(m + 512), 28.0, 2)[512:]) / 0.05
+    put(wet, pk(end_fade(gravel * np.clip(flut, 0.0, 2.0) * smoothstep(tm / 0.03) * np.exp(-tm / 0.30), 0.05)), T, 0.30)
+    rumble = shaped_noise(rng, m, lambda tt, f: logband(f, 170.0, 0.9) + 0.8 * logband(f, 480.0, 0.6), nfft=2048)
+    put(out, pk(end_fade(rumble * smoothstep(tm / 0.02) * np.exp(-tm / 0.42), 0.10)), T, 0.45)
+    wet = reverb(wet, room_ir("sov_quarry", 0.60, 0.010, 180.0, 7000.0, 0.5, 8), -10.0)
+    out += wet[:n]
+    return finalize(sat(pk(out), 2.2), 1.40, -12.4, 0.003, 0.200)
+
+
+def snd_sov_timestop_voice() -> np.ndarray:
+    """"High noon!" - espeak-ng stem through the Sovereign's voice treatment."""
+    return _sov_speech("high_noon", "sov_timestop_voice", 1.30, tail=0.30, fout=0.080)
+
+
+def snd_sov_timestop_start() -> np.ndarray:
+    """Time stops, sun-king style: the bronze bell struck hard at t=0 over a boom, a bright
+    A-major(add9) chord with a 9 Hz shimmer that tape-stops to 0 Hz over 1.2 s, a searing
+    7-13 kHz "glare" hiss that fades within a second, and bright ticks on the same slowing
+    schedule as timestop_start."""
+    rng = _rng("sov_timestop_start")
+    n = n_(2.60)
+    t = tgrid(n)
+    T = 0.005
+    out = np.zeros(n)
+    put(out, sat(thump(0.90, 90.0, 38.0, 0.100, 0.150, 0.003), 2.6), T, 0.42)
+    put(out, thump(0.35, 230.0, 95.0, 0.040, 0.070, 0.002), T, 0.40)
+    wet = np.zeros(n)
+    put(wet, pk(sov_bell(1.60, rng, decay=0.80)), T, 0.85)
+    put(wet, pk(noise_burst(rng, 0.25, 120.0, 700.0, 0.045, 0.002)), T, 0.50)
+    speed = np.clip(1.0 - (t - T) / 1.20, 0.0, 1.0) ** 1.5
+    chord = _tape_chord(n, SOV_CHORD, speed, rng, harm=8, rolloff=1.0, detune=0.003)
+    shim = 1.0 - 0.28 * (0.5 + 0.5 * np.sin(2.0 * np.pi * 9.0 * phase_of(speed) / (2.0 * np.pi)))   # shimmer slows down too
+    chord = lp(chord, 6500.0, 2) * shim * speed ** 0.40 * smoothstep((t - T) / 0.012)
+    out += pk(chord) * 0.36
+    m = n_(1.30)
+    tm = tgrid(m)
+    glare = shaped_noise(rng, m, lambda tt, f: logband(f, 9500.0, 0.35), nfft=256)
+    gfl = 0.7 + 0.3 * np.clip(np.abs(lp(rng.standard_normal(m + 512), 20.0, 2)[512:]) / 0.04, 0.0, 2.0)
+    put(out, pk(end_fade(glare * gfl * smoothstep(tm / 0.010) * np.exp(-tm / 0.36), 0.10)), T, 0.20)
+    for i, tk in enumerate(timestop_start_ticks()):
+        rate = 1.0 if i == 0 else (TIMESTOP_TICK_GAPS[0] / TIMESTOP_TICK_GAPS[i - 1]) ** 0.75
+        tick = sun_tick(rng, rate=rate)
+        put(wet, tick, tk, 0.26 * db(-1.1 * i))
+        put(out, tick, tk, 0.20 * db(-1.1 * i))
+    wet = reverb(wet, room_ir("sov_sky", 1.30, 0.018, 250.0, 9000.0, 0.6, 8), -12.0)
+    out += wet[:n]
+    return finalize(out, 2.60, -15.0, 0.003, 0.300)
+
+
+def snd_sov_timestop_ambience() -> np.ndarray:
+    """Stopped time under a frozen noon sun: beating open fifths on A3 / E4 / A4 (+ soft E5,
+    A5), a faint heat-haze shimmer (flickering 6-11 kHz noise and three high partials) and
+    a soft mallet-like bloom every 1.5 s. Exactly 9.00 s; every beat / swell period divides
+    the length so that back-to-back plays line up."""
+    rng = _rng("sov_timestop_ambience")
+    n = n_(9.00)
+    t = tgrid(n)
+    drone = np.zeros(n)
+    for f, beat, a in ((220.0, 3, 1.00), (330.0, 4, 0.85), (440.0, 2, 0.70), (660.0, 5, 0.30), (880.0, 3, 0.16), (110.0, 2, 0.35)):
+        p0 = rng.uniform(0.0, 2.0 * np.pi, 3)
+        swell = 0.70 + 0.30 * np.cos(2.0 * np.pi * (1 + beat % 3) * t / 9.0 + p0[2])
+        drone += a * swell * (np.sin(2.0 * np.pi * f * t + p0[0]) + 0.85 * np.sin(2.0 * np.pi * (f + beat / 9.0) * t + p0[1]))
+    haze = shaped_noise(rng, n, lambda tt, f: logband(f, 8000.0, 0.40), nfft=256)
+    flick = lp(rng.standard_normal(n + 2048), 11.0, 2)[2048:]
+    haze *= 0.55 + 0.45 * np.clip(np.abs(flick) / (np.std(flick) + 1e-12), 0.0, 2.5) / 2.5
+    glint = np.zeros(n)
+    for f, cyc, a in ((3520.0, 4, 1.0), (5274.04, 3, 0.7), (7040.0, 5, 0.45)):
+        am = (0.5 - 0.5 * np.cos(2.0 * np.pi * cyc * t / 9.0 + rng.uniform(0.0, 2.0 * np.pi))) ** 2
+        glint += a * am * np.sin(2.0 * np.pi * f * t + 1.2 * np.sin(2.0 * np.pi * rng.uniform(4.0, 6.0) * t))
+    pulse = np.zeros(n)
+    m = n_(1.2)
+    tm = tgrid(m)
+    bloom = end_fade((np.sin(2.0 * np.pi * 330.0 * tm) + 0.6 * np.sin(2.0 * np.pi * 660.0 * tm + 1.0) + 0.5 * np.sin(2.0 * np.pi * 165.0 * tm))
+                     * smoothstep(tm / 0.12) * np.exp(-tm / 0.28), 0.10)
+    for k in range(6):
+        put(pulse, bloom, 0.75 + 1.5 * k - 0.06)
+    y = pk(drone) + 0.050 * pk(haze) + 0.045 * pk(glint) + 0.30 * pk(pulse)
+    y *= smoothstep(t / 0.20) * (1.0 - smoothstep((t - 8.60) / 0.40))
+    return finalize(y, 9.00, -23.0, 0.200, 0.400)
+
+
+def snd_sov_timestop_end_voice() -> np.ndarray:
+    """"The shadow moves." - espeak-ng stem through the Sovereign's voice treatment."""
+    return _sov_speech("shadow_moves", "sov_timestop_end_voice", 1.60, tail=0.32, fout=0.100)
+
+
+def snd_sov_timestop_end() -> np.ndarray:
+    """Time resumes: bright ticks on the quickening schedule of timestop_end, the A-major
+    (add9) chord tape-starting from 0 Hz, then at 1.10 s the bronze bell, a bright whoosh
+    and a short mid thump."""
+    rng = _rng("sov_timestop_end")
+    n = n_(1.50)
+    t = tgrid(n)
+    TR = TIMESTOP_END_RELEASE
+    out = np.zeros(n)
+    times = timestop_end_ticks()
+    for i, tk in enumerate(times[:-1]):
+        v = i / (len(times) - 2)
+        put(out, sun_tick(rng, rate=0.30 + 0.70 * v ** 1.2), tk, 0.40 * db(-9.0 + 9.0 * v))
+    speed = np.clip(t / TR, 0.0, 1.0) ** 2.2
+    chord = _tape_chord(n, SOV_CHORD, speed, rng, harm=8, rolloff=1.0, detune=0.003)
+    cenv = speed ** 0.9 * np.where(t < TR, 1.0, np.exp(-(t - TR) / 0.030))
+    out += pk(lp(chord, 6500.0, 2) * cenv) * 0.34
+    m = n_(0.42)
+    tm = tgrid(m)
+
+    def fc(tt):
+        w = np.clip(tt / 0.40, 0.0, 1.0)
+        return np.where(w < 0.2, 1800.0 * (9000.0 / 1800.0) ** smoothstep(w / 0.2), 9000.0 * (3200.0 / 9000.0) ** smoothstep((w - 0.2) / 0.8))
+
+    w = shaped_noise(rng, m, lambda tt, f: logband(f, fc(tt), 0.55), nfft=256)
+    u = tm / 0.40
+    env = np.where(u < 0.2, smoothstep(u / 0.2) ** 1.2, (1.0 - smoothstep((u - 0.2) / 0.8)) ** 2.0)
+    put(out, pk(w * env), TR - 0.035, 0.36)
+    put(out, pk(sov_bell(0.40, rng, decay=0.42, bright=1.2)), TR, 0.66)
+    put(out, thump(0.14, 240.0, 110.0, 0.022, 0.035), TR, 0.28)
+    return finalize(out, 1.50, -17.5, 0.003, 0.070)
+
+
 # name -> builder, in a fixed order (the order of SOUND_EVENTS)
 BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "summon": snd_summon, "desummon": snd_desummon, "switch": snd_switch, "deny": snd_deny, "tick": snd_tick,
@@ -1219,6 +1673,14 @@ BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "lance_hit": snd_lance_hit, "counter_ready": snd_counter_ready, "counter_trigger": snd_counter_trigger,
     "timestop_voice": snd_timestop_voice, "timestop_start": snd_timestop_start,
     "timestop_ambience": snd_timestop_ambience, "timestop_end": snd_timestop_end,
+    # guardian No.002, NOON SOVEREIGN
+    "sov_barrage_voice": snd_sov_barrage_voice, "sov_barrage_end_voice": snd_sov_barrage_end_voice,
+    "sov_kick_swing": snd_sov_kick_swing, "sov_kick_hit": snd_sov_kick_hit, "sov_blade_throw": snd_sov_blade_throw,
+    "sov_blade_hit1": snd_sov_blade_hit1, "sov_blade_hit2": snd_sov_blade_hit2,
+    "sov_obelisk_voice": snd_sov_obelisk_voice, "sov_obelisk_fall": snd_sov_obelisk_fall,
+    "sov_obelisk_impact": snd_sov_obelisk_impact, "sov_timestop_voice": snd_sov_timestop_voice,
+    "sov_timestop_start": snd_sov_timestop_start, "sov_timestop_ambience": snd_sov_timestop_ambience,
+    "sov_timestop_end_voice": snd_sov_timestop_end_voice, "sov_timestop_end": snd_sov_timestop_end,
 }
 
 
