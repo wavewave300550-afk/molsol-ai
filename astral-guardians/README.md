@@ -169,7 +169,7 @@ astral-guardians/
 ```bash
 cd astral-guardians
 npm install          # typings @minecraft/server 2.6.0 + TypeScript
-pip install numpy scipy soundfile pillow
+pip install -r tools/requirements.txt
 npm test             # typecheck → build → validate → smoke test
 ```
 

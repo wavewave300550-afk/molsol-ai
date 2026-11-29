@@ -109,13 +109,24 @@ export class Framework {
             );
         });
 
-        world.afterEvents.worldLoad.subscribe(() => {
+        // Start once the world can be used. worldLoad is the normal signal; the deferred call covers
+        // script reloads, and retries until world access is allowed.
+        const boot = (): void => {
             if (this.running) return;
+            let players: Player[];
+            try {
+                players = world.getAllPlayers();
+            } catch {
+                system.runTimeout(boot, 10);
+                return;
+            }
             this.running = true;
-            for (const p of world.getAllPlayers()) freeze.restorePlayer(p);
+            for (const p of players) freeze.restorePlayer(p);
             this.sweep();
             system.runInterval(() => this.tick(), 1);
-        });
+        };
+        world.afterEvents.worldLoad.subscribe(boot);
+        system.run(boot);
 
         world.afterEvents.playerSpawn.subscribe((ev) => {
             const p = ev.player;
@@ -273,6 +284,7 @@ export class Framework {
         try {
             if (!force && player.getDynamicProperty(DP.gotSigil)) return;
             const item = new ItemStack(CONFIG.controllerItem, 1);
+            item.keepOnDeath = true; // a sigil handed out by the add-on survives its owner's death
             const inv = player.getComponent("minecraft:inventory");
             const left = inv ? inv.container.addItem(item) : item;
             if (left) player.dimension.spawnItem(left, player.location);

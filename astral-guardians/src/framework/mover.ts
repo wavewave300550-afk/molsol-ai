@@ -19,6 +19,8 @@ export interface MoverState {
     lastPos: Vector3 | undefined;
     lastCmd: Vector3 | undefined;
     lastOwnerPos: Vector3 | undefined;
+    /** Yaw last forced onto the entity with a teleport. */
+    lastYaw: number | undefined;
     badTicks: number;
 }
 
@@ -29,6 +31,7 @@ export function newMoverState(): MoverState {
         lastPos: undefined,
         lastCmd: undefined,
         lastOwnerPos: undefined,
+        lastYaw: undefined,
         badTicks: 0,
     };
 }
@@ -44,6 +47,8 @@ export interface Placement {
 
 const SNAP_DISTANCE = 6;
 const MAX_SPEED = 2.4;
+/** Degrees the facing may drift before it is forced with an in-place teleport. */
+const YAW_STEP = 2;
 
 export function resolveAnchor(owner: Player, anchor: Anchor, follow: FollowOffset): Placement {
     const base = owner.location;
@@ -118,6 +123,7 @@ export function moveGuardian(g: Entity, owner: Player, st: MoverState, want: Pla
         st.lastCmd = undefined;
         try {
             g.teleport(want.pos, { rotation: { x: 0, y: want.yaw }, keepVelocity: false, checkForBlocks: false });
+            st.lastYaw = want.yaw;
         } catch {
             /* destination not loaded this tick */
         }
@@ -127,12 +133,27 @@ export function moveGuardian(g: Entity, owner: Player, st: MoverState, want: Pla
     const speed = length(v);
     if (speed > MAX_SPEED) v = scale(v, MAX_SPEED / speed);
     try {
+        // Facing: a teleport is the one call that is certain to turn a mob's body, so the yaw is
+        // forced that way (in place, keeping the glide) whenever it has changed noticeably;
+        // setRotation covers the small steps in between.
+        if (st.lastYaw === undefined || Math.abs(angleDiff(want.yaw, st.lastYaw)) > YAW_STEP) {
+            g.teleport(cur, { rotation: { x: 0, y: want.yaw }, keepVelocity: true, checkForBlocks: false });
+            st.lastYaw = want.yaw;
+        }
+        g.setRotation({ x: 0, y: want.yaw });
         g.clearVelocity();
         g.applyImpulse(v);
-        g.setRotation({ x: 0, y: want.yaw });
         st.lastCmd = v;
     } catch {
         st.smooth = false;
         st.snap = true;
     }
+}
+
+/** Smallest signed difference a - b between two angles in degrees. */
+function angleDiff(a: number, b: number): number {
+    let d = (a - b) % 360;
+    if (d > 180) d -= 360;
+    if (d < -180) d += 360;
+    return d;
 }

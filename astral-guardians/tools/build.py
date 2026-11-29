@@ -159,28 +159,6 @@ def package() -> str:
     return addon
 
 
-def mock_data(model, anims, particle_ids, sound_defs) -> None:
-    """Facts about the packs that the script smoke test checks every API call against."""
-    entity = load_json(os.path.join(BP, "entities", "midnight_sentinel.json"))["minecraft:entity"]
-    item = load_json(os.path.join(BP, "items", "sigil.json"))["minecraft:item"]
-    write_json(os.path.join(ROOT, ".buildinfo", "mock_data.json"), {
-        "entities": {
-            entity["description"]["identifier"]: {
-                "families": entity["components"]["minecraft:type_family"]["family"],
-                "properties": entity["description"]["properties"],
-                "health": entity["components"]["minecraft:health"]["max"],
-                "events": sorted(entity.get("events", {}).keys()),
-            },
-        },
-        "items": [item["description"]["identifier"]],
-        "particles": particle_ids,
-        "sounds": sorted(sound_defs.keys()),
-        "fogs": ["astral:timestop_fog"],
-        "poses": {name: pid for pid, (name, _, _) in sa.POSES.items()},
-        "timing": sa.TIMING,
-    })
-
-
 def main() -> None:
     clean()
     model = build_model()
@@ -189,7 +167,6 @@ def main() -> None:
     build_icons(model)
     sound_defs = {} if "--no-sounds" in sys.argv else build_sounds()
     build_scripts()
-    mock_data(model, anims, particle_ids, sound_defs)
     addon = package()
     n_files = sum(len(f) for _, _, f in os.walk(BUILD))
     print(f"model: {model.stats()}  animations: {len(anims)}  particles: {len(particle_ids)}  sounds: {len(sound_defs)}")
