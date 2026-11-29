@@ -23,6 +23,7 @@ sys.path.insert(0, HERE)
 
 import sentinel_anims as sa  # noqa: E402
 import sovereign_anims as sva  # noqa: E402
+import mender_anims as mva  # noqa: E402
 
 BP = os.path.join(ROOT, "build", "behavior_packs", "AstralGuardians_BP")
 RP = os.path.join(ROOT, "build", "resource_packs", "AstralGuardians_RP")
@@ -309,6 +310,42 @@ shard = check_entity("sun_shard", False)
 obelisk = check_entity("obelisk", False)
 t = sva.TIMING["decree"]
 ok(abs((t["impact"] - t["drop"]) - sva.OBELISK_FALL) < 1e-6, "the obelisk must land exactly when the decree strikes")
+mender = check_guardian("dawn_mender", mva, "dawn_mender")
+fragment = check_entity("fragment", False)
+
+# --------------------------------------------------------------------------- 6. custom blocks
+BLOCK_COMPONENTS = {"minecraft:destructible_by_mining", "minecraft:destructible_by_explosion", "minecraft:loot", "minecraft:geometry",
+                    "minecraft:material_instances", "minecraft:light_emission", "minecraft:map_color", "minecraft:tick"}
+terrain = load(os.path.join(RP, "textures", "terrain_texture.json"))["texture_data"]
+rp_blocks = load(os.path.join(RP, "blocks.json"))
+block_ids = set()
+script_text = src_text()
+for f in glob.glob(os.path.join(BP, "blocks", "*.json")):
+    blk = load(f)["minecraft:block"]
+    bid = blk["description"]["identifier"]
+    block_ids.add(bid)
+    ok(bid.startswith("astral:"), f"block {bid} must be namespaced")
+    comps = blk["components"]
+    for c in comps:
+        if c.startswith("minecraft:"):
+            ok(c in BLOCK_COMPONENTS, f"block {bid}: component {c} is not one this validator knows")
+        else:
+            # a custom component: the script must register it, or the block fails to load
+            ok(re.search(r'CAGE_COMPONENT\s*=\s*"%s"' % re.escape(c), script_text) is not None or f'registerCustomComponent("{c}"' in script_text,
+               f"block {bid}: custom component {c} is not registered by the scripts")
+            ok("minecraft:tick" in comps, f"block {bid}: {c} relies on onTick but the block has no minecraft:tick")
+    loot = comps.get("minecraft:loot")
+    if ok(loot is not None, f"block {bid} has no loot table and would drop itself"):
+        lp = os.path.join(BP, loot)
+        ok(os.path.isfile(lp) and load(lp).get("pools") == [], f"block {bid}: loot table must exist and be empty (it must never yield items)")
+    ok(blk["description"].get("menu_category", {}).get("category") == "none", f"block {bid} must not be in the creative menu")
+    for inst in comps["minecraft:material_instances"].values():
+        tex = inst["texture"]
+        if ok(tex in terrain, f"block {bid}: texture key {tex} missing from terrain_texture.json"):
+            tp = os.path.join(RP, terrain[tex]["textures"] + ".png")
+            ok(os.path.isfile(tp) and png_size(tp) == (16, 16), f"block {bid}: texture {terrain[tex]['textures']}.png missing or not 16x16")
+    ok(bid in rp_blocks, f"block {bid} missing from the resource pack's blocks.json")
+ok("astral:mended_stone" in block_ids, "the cage block is missing")
 
 # --------------------------------------------------------------------------- 7. sounds
 sd_path = os.path.join(RP, "sounds", "sound_definitions.json")
@@ -331,15 +368,16 @@ if ok(os.path.isfile(sd_path), "sounds/sound_definitions.json missing (build wit
 
 # --------------------------------------------------------------------------- 8. script <-> packs
 ts = src_text()
-entity_ids = {sentinel["ident"], sovereign["ident"], shard["ident"], obelisk["ident"]}
+entity_ids = {sentinel["ident"], sovereign["ident"], shard["ident"], obelisk["ident"], mender["ident"], fragment["ident"]}
 for sid in sorted(set(re.findall(r'"(astral\.[a-z_0-9]+)"', ts))):
     ok(sid in sound_ids, f"script plays unknown sound {sid}")
-known = (particle_ids | fog_ids | entity_ids | set(sentinel["props"]) | {
+known = (particle_ids | fog_ids | entity_ids | block_ids | set(sentinel["props"]) | {
+    "astral:decay",
     item["description"]["identifier"], "astral:owner", "astral:got_sigil", "astral:guardian", "astral:ability",
     "astral:locked", "astral:sigil", "astral:reset", "astral:bind", "astral:list", "astral:debug"})
 for pid in sorted(set(re.findall(r'"(astral:[a-z_0-9]+)"', ts))):
     ok(pid in known, f"script references unknown identifier {pid}")
-for name in ("midnight_sentinel", "noon_sovereign"):
+for name in ("midnight_sentinel", "noon_sovereign", "dawn_mender"):
     gts = read_ts(os.path.join("guardians", name, "index.ts"))
     m = re.search(r'entityType:\s*"([^"]+)"', gts)
     ok(bool(m) and m.group(1) in entity_ids, f"{name}: entityType is not a pack entity")
@@ -350,7 +388,7 @@ for line in open(os.path.join(RP, "texts", "en_US.lang"), encoding="utf-8"):
     if "=" in line:
         k, v = line.rstrip("\n").split("=", 1)
         lang[k] = v
-for key in ["pack.name", "pack.description", item["components"]["minecraft:display_name"]["value"]] + [f"entity.{i}.name" for i in sorted(entity_ids)]:
+for key in ["pack.name", "pack.description", item["components"]["minecraft:display_name"]["value"]] + [f"entity.{i}.name" for i in sorted(entity_ids)] + [f"tile.{b}.name" for b in sorted(block_ids)]:
     ok(key in lang, f"lang key {key} missing")
 itex = load(os.path.join(RP, "textures", "item_texture.json"))["texture_data"]
 icon_key = item["components"]["minecraft:icon"]["textures"]["default"]

@@ -121,7 +121,9 @@ framework.register(EmberWolf);   // No.003
 | หยุดเวลา | `freeze.start(player, options, now)`, `freeze.end(...)`, `freeze.remaining(...)` — `options.effects` กำหนดเสียง อนุภาค หมอก สีแฟลช และเสียงประกาศตอนจบ (`endVoice`) ของแต่ละ guardian ได้เอง |
 | หาเป้าหมายเป็นวง | `targetsInRadius(player, center, radius)` |
 | ของตกแต่งมีอายุ | `spawnProp(dimension, type, location, lifetimeTicks, yaw)` — entity ที่หายเองเมื่อหมดเวลา (เช่นเสาที่ตกลงมา) การเคลื่อนไหวทำด้วยแอนิเมชันฝั่ง client |
-| กระสุน/ของขว้าง | `launchShot(player, type, location, velocityPerTick, { lifetime, radius, onHit, onBlock })` — บินความเร็วคงที่ ตรวจชนเป้าและบล็อกทุก tick ค้างกลางอากาศเมื่อเวลาถูกหยุด และหยุดรออยู่หน้าเป้าที่ถูกหยุดเวลา |
+| กระสุน/ของขว้าง | `launchShot(player, type, location, velocityPerTick, { lifetime, radius, onHit, onBlock, pierce, ignoreBlocks, onExpire })` — บินความเร็วคงที่ ตรวจชนเป้าและบล็อกทุก tick ค้างกลางอากาศเมื่อเวลาถูกหยุด และหยุดรออยู่หน้าเป้าที่ถูกหยุดเวลา (`pierce` = ทะลุเป้าแล้วบินต่อ, `ignoreBlocks` = ทะลุบล็อก, `onExpire` = ถึงปลายทาง) |
+| บล็อกที่ถูกทำลาย | `ledger.start()` (เรียกครั้งเดียวตอนโหลดโมดูล), `ledger.nearby(dim, at, radius, max)`, `ledger.preview(rec, payer)`, `ledger.restore(rec, payer)`, หรือ `ledger.claim(rec, payer)` → `ledger.place(rec)` เมื่อเศษยังบินอยู่ — ทุกทางหักของที่บล็อกดรอปคืนเสมอ จึงสร้างไอเทมเพิ่มไม่ได้ |
+| สิ่งก่อสร้างชั่วคราว | `ledger.newCage(onDissolve)` → `ledger.buildCage(dim, cells, lifetimeTicks, cage)` — วางบล็อก `astral:mended_stone` (ไม่ดรอป หายเอง) เฉพาะในช่องอากาศ/ของเหลว แล้วคืนของเดิมเมื่อหมดเวลา |
 | ข้อความสั้นบน Action Bar | `s.notify(text, now)` และ `hudStatus(session, now)` ในนิยาม |
 | เก็บสถานะเฉพาะตัว | `s.data` (Map) |
 | hook | `onSummon`, `onDismiss`, `onTick`, `basicAttack.onAttack` |

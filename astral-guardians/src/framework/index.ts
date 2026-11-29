@@ -13,6 +13,8 @@ export { aimTarget, dealDamage, isValidTarget, knockback, targetsInCone, targets
 export type { HitOptions } from "./combat.js";
 export { launchShot, spawnProp } from "./props.js";
 export type { ShotOptions } from "./props.js";
+export { ledger, CAGE_BLOCK } from "./ledger.js";
+export type { BlockRecord } from "./ledger.js";
 import * as fx from "./fx.js";
 import * as vec from "./math.js";
 export { fx, vec };

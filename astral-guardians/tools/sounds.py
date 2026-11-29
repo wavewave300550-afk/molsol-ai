@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 sounds - the complete, original sound set of Astral Guardians (guardian No.001,
-MIDNIGHT SENTINEL, and guardian No.002, NOON SOVEREIGN), synthesized from nothing
-but maths.
+MIDNIGHT SENTINEL, No.002, NOON SOVEREIGN, and No.003, DAWN MENDER), synthesized
+from nothing but maths.
 
 Every file is built in Python/numpy: there are no samples, no downloaded audio and
-nothing copied from anywhere. The only non-procedural inputs are four small speech
+nothing copied from anywhere. The only non-procedural inputs are five small speech
 stems (tools/voice_stems/*.wav) that were generated with espeak-ng and are
 re-processed here into the guardians' voices; if a stem is missing the build
 re-creates it by calling espeak-ng with the same arguments.
@@ -99,6 +99,18 @@ SOUND_EVENTS: Dict[str, dict] = {
     "astral.sov_timestop_ambience":  _event(["sov_timestop_ambience"], 1.0, 48.0),
     "astral.sov_timestop_end_voice": _event(["sov_timestop_end_voice"], 1.0, 48.0),
     "astral.sov_timestop_end":       _event(["sov_timestop_end"], 1.0, 48.0),
+    # guardian No.003, DAWN MENDER
+    "astral.mnd_barrage_voice":      _event(["mnd_barrage_voice"]),
+    "astral.mnd_barrage_end_voice":  _event(["mnd_barrage_end_voice"]),
+    "astral.mnd_mend":               _event(["mnd_mend"]),
+    "astral.mnd_shatter":            _event(["mnd_shatter"]),
+    "astral.mnd_restore":            _event(["mnd_restore1", "mnd_restore2"]),
+    "astral.mnd_rebuild_cast":       _event(["mnd_rebuild_cast"]),
+    "astral.mnd_recall_throw":       _event(["mnd_recall_throw"]),
+    "astral.mnd_recall_hit":         _event(["mnd_recall_hit1", "mnd_recall_hit2"]),
+    "astral.mnd_cage_voice":         _event(["mnd_cage_voice"], 1.0, 48.0),
+    "astral.mnd_cage_build":         _event(["mnd_cage_build"], 1.0, 48.0),
+    "astral.mnd_cage_break":         _event(["mnd_cage_break"], 1.0, 48.0),
 }
 
 # Timing contract of the barrage cry: syllable k starts at BARRAGE_T0 + k * BARRAGE_STEP.
@@ -1263,7 +1275,7 @@ def _load_named_stem(name: str) -> Tuple[np.ndarray, int]:
     if os.path.isfile(path):
         x, sr = sf.read(path, dtype="float64", always_2d=False)
     else:
-        args, text = SOV_STEMS[name]
+        args, text = SOV_STEMS.get(name) or MND_STEMS[name]
         exe = shutil.which("espeak-ng") or "/usr/bin/espeak-ng"
         if not os.path.isfile(exe):
             raise RuntimeError("voice stem %s is missing and espeak-ng is not installed" % path)
@@ -1664,6 +1676,375 @@ def snd_sov_timestop_end() -> np.ndarray:
     return finalize(out, 1.50, -17.5, 0.003, 0.070)
 
 
+# ============================================================================= guardian No.003
+# DAWN MENDER - an original character: a gentle but strong artisan-spirit of cracked
+# porcelain mended with gold seams, carrying an hourglass. It restores broken things.
+# New code with its own random streams; nothing above is touched.
+#
+# Third voice of the pack, deliberately unlike the other two:
+#   * young and clear: cries at 205-300 Hz, speech around 200 Hz (espeak-ng en-us+f2),
+#   * the smallest vocal tract (formants scaled up by MND_SCALE), a breathy, soft-edged
+#     glottal source (long open phase, added aspiration), hardly any saturation,
+#   * a faint glassy sheen (combs on D6 / A6) instead of armour or bronze, a warm room.
+# Materials: porcelain "tinks" (short, damped, inharmonic), glass chimes (pure, ringing),
+# stone clacks and grit. The chimes are in D major, the subdominant of the A the other
+# two guardians share. Nothing here depends on energy below 250 Hz.
+
+MND_STEMS = {"keystone": (["-v", "en-us+f2", "-s", "135", "-p", "55"], "Keystone!")}
+MND_SCALE = 1.15
+MND_VOWELS = {                                                   # before scaling by MND_SCALE
+    "a": [(780.0, 95.0), (1300.0, 105.0), (2550.0, 150.0), (3400.0, 220.0)],
+    "e": [(500.0, 75.0), (1880.0, 100.0), (2600.0, 150.0), (3450.0, 220.0)],
+    "i": [(330.0, 65.0), (2250.0, 110.0), (2900.0, 160.0), (3500.0, 220.0)],
+}
+MND_CHORD = (587.33, 880.00, 1174.66, 1479.98, 1760.00)          # D5 A5 D6 F#6 A6
+MND_RESTORE_CLACK = 0.270                                        # the clack of mnd_restore1/2 (s)
+MND_CAGE_LOCK = 0.400                                            # the lock of mnd_cage_build (s)
+MND_CAGE_SLAM_GAPS = (0.092, 0.078, 0.064, 0.052, 0.042, 0.034, 0.028)   # gaps before the lock, shrinking
+
+
+def mnd_cage_slams() -> np.ndarray:
+    """Times (s) of the stone slams in mnd_cage_build; the last one is the lock at 0.400."""
+    return MND_CAGE_LOCK - np.concatenate([np.cumsum(MND_CAGE_SLAM_GAPS[::-1])[::-1], [0.0]])
+
+
+def mender_fx(x: np.ndarray, tag: str, *, breath: float = 0.05, double: float = 0.14, glass: float = 0.07,
+              drive: float = 1.15, room_db: float = -16.0, rt60: float = 0.40, tail: float = 0.25) -> np.ndarray:
+    """The Mender's voice treatment: a little breath noise riding on the voice, one soft
+    double, a faint glassy ring (combs on D6 / A6), almost no drive, a touch of warmth at
+    300 Hz, presence and air, and a warm short room."""
+    rng = _rng("mndfx:" + tag)
+    x = pk(hp(x, 110.0, 2))
+    n = len(x)
+    t = tgrid(n)
+    y = x.copy()
+    if breath:
+        env = lp(np.abs(x), 30.0, 2)
+        y += breath * pk(env) * pk(hp(rng.standard_normal(n + 256), 2500.0, 2)[256:]) * 3.0
+    if double:
+        y += double * _vdelay(x, 0.0140 + 0.0018 * np.sin(2.0 * np.pi * 0.9 * t + rng.uniform(0.0, 2.0 * np.pi)))
+    if glass:
+        y = y + glass * hp(_comb_wet(y, 1174.66, 0.42) + 0.7 * _comb_wet(y, 1760.0, 0.38), 800.0, 1)
+    y = sat(pk(y), drive)
+    y = shelf(y, 300.0, 1.5)
+    y = peq(y, 2600.0, 2.5, 0.8)
+    y = shelf(y, 8000.0, 2.0, high=True)
+    y = lp(y, 13000.0, 2)
+    out = reverb(y, room_ir("mnd_voice", rt60, 0.010, 250.0, 7500.0, 0.55), room_db)
+    return out[: n + n_(tail)]
+
+
+def porcelain_tink(rng: np.random.Generator, f0: float = 2400.0, tau: float = 0.028, level_click: float = 0.5) -> np.ndarray:
+    """A chip of porcelain being tapped: five damped inharmonic partials and a tiny click."""
+    fr = f0 * np.array([1.0, 1.71, 2.53, 3.62, 4.90]) * rng.uniform(0.985, 1.015, 5)
+    y = modal(n_(min(0.25, tau * 7.0)), fr, [1.0, 0.7, 0.5, 0.35, 0.2], tau * np.array([1.0, 0.75, 0.55, 0.40, 0.30]), rng,
+              attack=0.00015)
+    nb = noise_burst(rng, 0.003, 3000.0, 14000.0, 0.0005, 0.0001)
+    y[: len(nb)] += level_click * np.max(np.abs(y)) * pk(nb)
+    return pk(y)
+
+
+def glass_chime(dur: float, f0: float, rng: np.random.Generator, tau: float = 0.30, attack: float = 0.001) -> np.ndarray:
+    """A small glass bell: an almost pure tone with weak, fast-dying upper partials, doubled 0.15 % apart."""
+    return modal(n_(dur), [f0, 2.01 * f0, 2.76 * f0, 4.10 * f0], [1.0, 0.16, 0.20, 0.06], [tau, 0.6 * tau, 0.35 * tau, 0.2 * tau], rng,
+                 attack=attack, twin=0.0015, twin_amp=0.5)
+
+
+def stone_clack(rng: np.random.Generator, rate: float = 1.0, grit: float = 0.8) -> np.ndarray:
+    """Two blocks of stone knocking together: dull resonances at 430-3600 Hz that die within
+    ~40 ms, and a short gritty noise burst."""
+    fr = np.array([430.0, 790.0, 1380.0, 2250.0, 3600.0]) * rate * rng.uniform(0.96, 1.04, 5)
+    y = modal(n_(0.075 / rate), fr, [0.8, 1.0, 0.8, 0.5, 0.3], np.array([0.014, 0.010, 0.007, 0.0045, 0.003]) / rate, rng, attack=0.0002)
+    nb = noise_burst(rng, 0.014, 700.0 * rate, min(6500.0 * rate, 12000.0), 0.0024, 0.0002)
+    y[: len(nb)] += grit * np.max(np.abs(y)) * pk(nb)
+    return pk(y)
+
+
+def _grains(rng: np.random.Generator, n: int, times, f_lo: float, f_hi: float, decay: float, t0: float = 0.0) -> np.ndarray:
+    """Scatter short band-passed noise grains (grit, crumbs) at the given times; later grains are quieter."""
+    out = np.zeros(n)
+    for tg in times:
+        fc = float(np.exp(rng.uniform(np.log(f_lo), np.log(f_hi))))
+        g = noise_burst(rng, rng.uniform(0.008, 0.022), fc / 1.5, min(fc * 1.5, 16000.0), rng.uniform(0.0015, 0.0045), 0.0003)
+        put(out, pk(g), tg, rng.uniform(0.35, 1.0) * math.exp(-max(0.0, tg - t0) / decay))
+    return out
+
+
+def syl_ta(rng: np.random.Generator, f0: float, dur_v: float = 0.050, scale: float = MND_SCALE, tilt: float = 3200.0,
+           breath: float = 0.12) -> np.ndarray:
+    """"TA": a light T burst at sample 0, then ~50 ms of open, breathy /a/ starting 9 ms
+    later and ending on a little puff of air (no closing consonant)."""
+    vot = 0.009
+    out = np.zeros(n_(vot + dur_v + 0.030))
+    A = MND_VOWELS["a"]
+    n = n_(dur_v)
+    track = _formant_track(n, [(520.0, 0), (1650.0, 0), (2650.0, 0), (3400.0, 0)], A,
+                           [(700.0, 0), (1350.0, 0), (2550.0, 0), (3400.0, 0)], 0.014, 0.014, dur_v)
+    v = pk(_voiced(rng, dur_v, f0 * 1.04, f0 * 0.97, track, scale, att=0.003, rel=0.012, breath=breath, oq=0.66, skew=0.66,
+                   jitter=0.008, shimmer=0.04, tilt=tilt, phase0=0.43))
+    put(out, v, vot)
+    put(out, pk(noise_burst(rng, 0.008, 3800.0, 11000.0, 0.0020, 0.0003)), 0.0, 0.75)
+    put(out, pk(_aspiration(rng, 0.012, A, scale, att=0.15)), 0.002, 0.22)
+    put(out, pk(_aspiration(rng, 0.028, A, scale, att=0.15, hp_cut=900.0)), vot + dur_v - 0.010, 0.10)
+    return out
+
+
+def snd_mnd_barrage_voice() -> np.ndarray:
+    """30 bright, breathy "TA" syllables on the exact 100 ms grid (same contract as the other
+    two barrage cries), climbing ~4 semitones and ~6 dB, with a porcelain tink on every beat
+    whose pitch walks up a D-major pentatonic scale."""
+    rng = _rng("mnd_barrage_voice")
+    n = n_(3.05)
+    dry = np.zeros(n)
+    tinks = np.zeros(n)
+    penta = (2349.3, 2637.0, 2960.0, 3520.0, 3951.1, 4698.6)     # D7 E7 F#7 A7 B7 D8
+    for k in range(BARRAGE_COUNT):
+        v = k / (BARRAGE_COUNT - 1)
+        t0 = BARRAGE_T0 + k * BARRAGE_STEP                     # exact: no timing jitter
+        semis = 4.0 * v + rng.normal(0.0, 0.30)
+        gain = db(-6.0 + 6.0 * v ** 0.8 + rng.normal(0.0, 0.6))
+        syl = syl_ta(rng, 208.0 * 2.0 ** (semis / 12.0), dur_v=0.050 + rng.uniform(-0.004, 0.004),
+                     scale=MND_SCALE * (1.0 + rng.normal(0.0, 0.015)), tilt=2800.0 + 1800.0 * v,
+                     breath=float(np.clip(0.12 + rng.normal(0.0, 0.03), 0.04, 0.2)))
+        put(dry, syl, t0, gain)
+        put(tinks, porcelain_tink(rng, penta[(k // 5) % 6], 0.022), t0, 0.13 * db(-3.0 + 3.0 * v))
+    y = mender_fx(dry, "mnd_barrage_voice", breath=0.03, double=0.10, glass=0.06, drive=1.3, room_db=-20.0, rt60=0.25, tail=0.0)
+    y = pk(y[:n]) + tinks
+    return finalize(y, 3.05, -16.0, 0.003, 0.040)
+
+
+def snd_mnd_barrage_end_voice() -> np.ndarray:
+    """The finishing shout "TEI!": T burst, a long /e/ -> /i/ glide whose pitch rises to
+    ~300 Hz and settles, a breathy release, a warm room tail."""
+    rng = _rng("mnd_barrage_end_voice")
+    vot, dur_v = 0.012, 0.270
+    syl = np.zeros(n_(0.010 + vot + dur_v + 0.050))
+    E, I = MND_VOWELS["e"], MND_VOWELS["i"]
+    n = n_(dur_v)
+    t = tgrid(n) / dur_v
+    track = [(_glide(n, fe, fi, 0.110, 0.230), bw) for (fe, bw), (fi, _) in zip(E, I)]
+    f0 = 236.0 + 62.0 * np.exp(-((t - 0.30) / 0.24) ** 2) - 14.0 * t
+    v = pk(_voiced(rng, dur_v, f0, None, track, MND_SCALE, att=0.004, rel=0.030, breath=0.10, oq=0.64, skew=0.68, jitter=0.010,
+                   shimmer=0.05, tilt=4200.0, rough=0.04, phase0=0.40))
+    put(syl, v * (1.0 - 0.30 * t ** 2), 0.010 + vot)
+    put(syl, pk(noise_burst(rng, 0.010, 3600.0, 11000.0, 0.0026, 0.0003)), 0.010, 0.80)
+    put(syl, pk(_aspiration(rng, 0.016, E, MND_SCALE, att=0.15)), 0.012, 0.24)
+    put(syl, pk(_aspiration(rng, 0.060, I, MND_SCALE, att=0.25, hp_cut=1200.0)), 0.010 + vot + dur_v - 0.030, 0.09)
+    y = mender_fx(syl, "mnd_barrage_end_voice", drive=1.5, room_db=-13.0, rt60=0.50, tail=0.32)
+    return finalize(y, 0.60, -15.0, 0.003, 0.060)
+
+
+def snd_mnd_mend() -> np.ndarray:
+    """Healing touch, landing at t=0: a soft upward arpeggio of five glass chimes (D major),
+    a warm three-note pad that swells and glides up a whole tone, a rising thread of
+    sparkle and a breath of air."""
+    rng = _rng("mnd_mend")
+    n = n_(1.20)
+    t = tgrid(n)
+    out = np.zeros(n)
+    for i, f in enumerate(MND_CHORD):
+        put(out, glass_chime(1.05, f, rng, tau=0.34 * (587.33 / f) ** 0.3, attack=0.004), PRE + 0.062 * i, 0.50 * 0.88 ** i)
+    lift = 2.0 ** ((2.0 / 12.0) * smoothstep(t / 0.9))
+    warp = phase_of(lift) / (2.0 * np.pi)
+    pad = np.zeros(n)
+    for f, a in ((293.66, 1.0), (440.0, 0.8), (739.99, 0.5), (587.33, 0.5)):
+        for det in (-0.9, 1.1):
+            pad += a * np.sin(2.0 * np.pi * (f + det) * warp + rng.uniform(0.0, 2.0 * np.pi))
+    pad *= smoothstep(t / 0.22) * np.exp(-np.maximum(t - 0.45, 0.0) / 0.34) * (1.0 - 0.15 * np.sin(2.0 * np.pi * 5.0 * t))
+    out += pk(pad) * 0.36
+    rise = 2.0 ** ((7.0 / 12.0) * np.clip(t / 0.9, 0.0, 1.0))
+    wr = phase_of(rise) / (2.0 * np.pi)
+    spark = np.zeros(n)
+    for f in (3520.0, 4698.6, 5919.9, 7040.0):
+        am = 0.5 + 0.5 * np.sin(2.0 * np.pi * rng.uniform(7.0, 13.0) * t + rng.uniform(0.0, 6.28))
+        spark += (3520.0 / f) ** 0.5 * am * np.sin(2.0 * np.pi * f * wr + rng.uniform(0.0, 6.28))
+    out += pk(spark * smoothstep(t / 0.10) * np.exp(-np.maximum(t - 0.30, 0.0) / 0.30)) * 0.10
+    air = shaped_noise(rng, n, lambda tt, f: logband(f, 1800.0 * 2.6 ** np.clip(tt / 0.9, 0.0, 1.0), 0.6))
+    out += pk(air * smoothstep(t / 0.15) * np.exp(-np.maximum(t - 0.35, 0.0) / 0.25)) * 0.07
+    y = reverb(out, room_ir("mnd_hall", 0.70, 0.012, 300.0, 9000.0, 0.6), -15.0)
+    return finalize(y, 1.20, -18.0, 0.003, 0.150)
+
+
+def _shatter_layers(rng: np.random.Generator, dur: float, shards: int, spread: float, crack: float = 1.0) -> np.ndarray:
+    """Ceramic breaking: a crack, then shards (porcelain tinks) and crumbs raining down."""
+    n = n_(dur)
+    out = np.zeros(n)
+    put(out, pk(noise_burst(rng, 0.020, 1500.0, 11000.0, 0.0040, 0.0002, order=3)), 0.0, 1.00 * crack)
+    put(out, pk(noise_burst(rng, 0.080, 400.0, 2200.0, 0.016, 0.0004)), 0.0, 0.85 * crack)
+    for _ in range(shards):
+        tg = rng.exponential(spread)
+        if tg > dur - 0.05:
+            continue
+        put(out, porcelain_tink(rng, float(np.exp(rng.uniform(np.log(1700.0), np.log(6500.0)))), rng.uniform(0.008, 0.035), 0.4),
+            tg, 0.55 * rng.uniform(0.3, 1.0) * math.exp(-tg / (2.2 * spread)))
+    out += 0.45 * _grains(rng, n, rng.exponential(spread * 1.2, int(shards * 1.5)), 700.0, 5500.0, 1.8 * spread)
+    m = n - 1
+    tm = tgrid(m)
+    grit = shaped_noise(rng, m, lambda tt, f: logband(f, 2600.0, 0.9))
+    flut = np.clip(np.abs(lp(rng.standard_normal(m + 512), 35.0, 2)[512:]) / 0.06, 0.0, 2.0)
+    put(out, pk(end_fade(grit * (0.4 + 0.6 * flut) * smoothstep(tm / 0.01) * np.exp(-tm / (1.5 * spread)), 0.03)), 0.0, 0.32)
+    return out
+
+
+def snd_mnd_shatter() -> np.ndarray:
+    """Ceramic / stone shattering: a crack and a 400-2200 Hz crunch, about 45 shards tinkling
+    down over half a second, crumbs and a flickering bed of grit, small room."""
+    rng = _rng("mnd_shatter")
+    body = _shatter_layers(rng, 0.66, 46, 0.11)
+    out = np.zeros(n_(0.70))
+    put(out, reverb(body, room_ir("mnd_work", 0.30, 0.006, 300.0, 9000.0, 0.6), -17.0), PRE)
+    return finalize(sat(pk(out), 1.3), 0.70, -15.5, 0.003, 0.060)
+
+
+def _mnd_restore(tag: str, rate: float) -> np.ndarray:
+    rng = _rng(tag)
+    out = np.zeros(n_(0.35))
+    tc = MND_RESTORE_CLACK
+    swell = _shatter_layers(rng, tc - 0.012, 12, 0.07, crack=0.0)[::-1].copy()          # a small shatter, backwards
+    t = tgrid(len(swell))
+    swell = lp(swell, 7000.0, 2) * smoothstep(t / 0.03) * (0.15 + 0.85 * (t / t[-1]) ** 1.5)
+    put(out, pk(end_fade(swell, 0.004)), 0.008, 0.42)
+    put(out, lp(stone_clack(rng, rate=rate, grit=0.6), 8000.0, 2), tc, 1.00)
+    put(out, porcelain_tink(rng, 2960.0 * rate, 0.014, 0.3), tc, 0.16)
+    return finalize(out, 0.35, -20.5, 0.004, 0.030)
+
+
+def snd_mnd_restore1() -> np.ndarray:
+    """A block popping back into existence: a reversed mini-shatter that swells for a quarter
+    of a second into a firm stone clack (with a small porcelain tink) at 0.270 s."""
+    return _mnd_restore("mnd_restore1", 1.00)
+
+
+def snd_mnd_restore2() -> np.ndarray:
+    """Variant: different debris, the clack about a tone lower."""
+    return _mnd_restore("mnd_restore2", 0.89)
+
+
+def snd_mnd_rebuild_cast() -> np.ndarray:
+    """Start of Reconstruction: a swirl of grit whose band climbs 500 -> 3600 Hz and whose
+    rotation speeds up (4 -> 11 Hz), ever denser grit grains and glass pings that climb in
+    pitch, and a faint glass tone gliding up an octave."""
+    rng = _rng("mnd_rebuild_cast")
+    n = n_(1.30)
+    t = tgrid(n)
+    u = np.clip(t / 1.22, 0.0, 1.0)
+    out = np.zeros(n)
+    swirl = shaped_noise(rng, n, lambda tt, f: logband(f, 500.0 * 7.2 ** (np.clip(tt / 1.22, 0.0, 1.0) ** 1.2), 0.55))
+    rot = 0.5 + 0.5 * np.sin(phase_of(4.0 + 7.0 * u ** 1.5))
+    out += pk(swirl * (0.35 + 0.65 * rot) * (0.12 + 0.88 * u ** 1.4)) * 0.55
+    times = 1.22 * rng.uniform(0.0, 1.0, 60) ** 0.55                              # denser towards the end
+    out += 0.38 * pk(_grains(rng, n, times, 900.0, 6000.0, 1e9) * (0.2 + 0.8 * u ** 1.2))
+    for tp in np.sort(1.20 * rng.uniform(0.0, 1.0, 22) ** 0.6):
+        v = tp / 1.20
+        f = 1760.0 * 2.0 ** (v * 1.25) * 2.0 ** (rng.integers(0, 3) * 2.0 / 12.0)
+        put(out, glass_chime(0.20, f, rng, tau=0.045), tp, 0.16 * (0.4 + 0.6 * v))
+    tone = np.sin(phase_of(587.33 * 2.0 ** u)) + 0.5 * np.sin(2.0 * phase_of(587.33 * 2.0 ** u) + 1.0)
+    out += pk(tone * u ** 1.6 * (1.0 - 0.3 * rot)) * 0.14
+    return finalize(out, 1.30, -18.0, 0.004, 0.080)
+
+
+def snd_mnd_recall_throw() -> np.ndarray:
+    """Fragments yanked through the air: a noise band that swells backwards (slow rise, abrupt
+    stop at 0.42 s) while its centre climbs 450 -> 3200 Hz, an airy layer and a few
+    grit grains that get louder towards the stop."""
+    rng = _rng("mnd_recall_throw")
+    n = n_(0.50)
+    t = tgrid(n)
+    te = 0.420
+    u = np.clip(t / te, 0.0, 1.0)
+    fc = lambda tt: 450.0 * (3200.0 / 450.0) ** (np.clip(tt / te, 0.0, 1.0) ** 1.4)
+    body = shaped_noise(rng, n, lambda tt, f: logband(f, fc(tt), 0.50), nfft=256)
+    air = shaped_noise(rng, n, lambda tt, f: logband(f, 2.4 * fc(tt), 0.55), nfft=256)
+    env = (0.05 + 0.95 * u ** 2.6) * smoothstep(t / 0.02) * (1.0 - smoothstep((t - te) / 0.030))
+    out = pk(body * env) * 0.85 + pk(air * env ** 1.3) * 0.22
+    g = _grains(rng, n_(te), te * rng.uniform(0.0, 1.0, 14) ** 0.6, 1200.0, 6000.0, 1e9)
+    out[: len(g)] += 0.22 * pk(g * u[: len(g)] ** 2.5)
+    return finalize(out, 0.50, -20.0, 0.004, 0.040)
+
+
+def _mnd_recall_hit(tag: str, rate: float, f_th: float) -> np.ndarray:
+    rng = _rng(tag)
+    out = np.zeros(n_(0.25))
+    put(out, thump(0.10, f_th, 0.45 * f_th, 0.014, 0.022, 0.0008), PRE, 0.75)        # body thud, mid-band
+    put(out, sat(thump(0.14, 0.42 * f_th, 0.20 * f_th, 0.020, 0.036), 2.0), PRE, 0.30)
+    put(out, pk(noise_burst(rng, 0.060, 250.0, 1100.0, 0.014, 0.0005)), PRE, 0.85)
+    put(out, stone_clack(rng, rate=rate), PRE, 0.95)
+    put(out, pk(noise_burst(rng, 0.012, 1500.0, 8000.0, 0.0030, 0.0002, order=3)), PRE, 0.70)
+    g = _grains(rng, n_(0.20), 0.02 + rng.exponential(0.035, 9), 900.0, 5000.0, 0.06)
+    put(out, pk(g), PRE, 0.20)
+    return finalize(sat(pk(out), 1.4), 0.25, -16.0, 0.003, 0.040)
+
+
+def snd_mnd_recall_hit1() -> np.ndarray:
+    """A stone chunk striking a body: 330 -> 150 Hz thud with a knock, a stone clack, a 3 ms
+    crack and a sprinkle of crumbs."""
+    return _mnd_recall_hit("mnd_recall_hit1", 0.90, 330.0)
+
+
+def snd_mnd_recall_hit2() -> np.ndarray:
+    """Variant: smaller, higher stone (clack and thud ~2.5 semitones up)."""
+    return _mnd_recall_hit("mnd_recall_hit2", 1.05, 380.0)
+
+
+def snd_mnd_cage_voice() -> np.ndarray:
+    """"Keystone!" - espeak-ng stem (en-us+f2, f0 ~200 Hz) through the Mender's voice treatment."""
+    x, sr = _load_named_stem("keystone")
+    x = x / np.max(np.abs(x))
+    loud = np.flatnonzero(np.abs(x) > 0.02)
+    x = x[max(0, int(loud[0]) - int(0.006 * sr)): min(len(x), int(loud[-1]) + int(0.03 * sr))]
+    g = math.gcd(SR, sr)
+    y = np.concatenate([np.zeros(n_(0.004)), signal.resample_poly(x, SR // g, sr // g)])
+    y = mender_fx(y, "mnd_cage_voice", tail=0.28)
+    return finalize(y, min(1.20, len(y) / SR), -15.0, 0.003, 0.080)
+
+
+def snd_mnd_cage_build() -> np.ndarray:
+    """The cage closes: seven stone slams with shrinking gaps (92 -> 28 ms), each harder and
+    higher, then the lock at exactly 0.400 s (boom with a 480 -> 200 Hz body, noise slam,
+    crack and a big clack), and a D-major glass chime chord ringing over a short tail."""
+    rng = _rng("mnd_cage_build")
+    n = n_(1.20)
+    out = np.zeros(n)
+    wet = np.zeros(n)
+    times = mnd_cage_slams()
+    for i, tk in enumerate(times[:-1]):
+        v = i / (len(times) - 2)
+        slam = stone_clack(rng, rate=0.62 + 0.30 * v)
+        put(wet, slam, tk, 0.55 * db(-8.0 + 6.0 * v))
+        put(wet, thump(0.08, 300.0 + 120.0 * v, 150.0, 0.012, 0.018, 0.0008), tk, 0.35 * db(-8.0 + 6.0 * v))
+    TL = MND_CAGE_LOCK
+    put(out, sat(thump(0.45, 200.0, 70.0, 0.035, 0.085, 0.0008), 2.4), TL, 0.50)
+    put(out, thump(0.22, 480.0, 200.0, 0.020, 0.045, 0.0006), TL, 0.65)
+    put(wet, pk(noise_burst(rng, 0.20, 250.0, 1300.0, 0.040, 0.0005)), TL, 1.00)
+    put(wet, pk(noise_burst(rng, 0.024, 1500.0, 9000.0, 0.0050, 0.0002, order=3)), TL, 0.95)
+    put(wet, stone_clack(rng, rate=0.55), TL, 1.00)
+    for i, f in enumerate(MND_CHORD[:4]):
+        put(wet, glass_chime(0.78, f, rng, tau=0.26 * (587.33 / f) ** 0.3), TL + 0.004 + 0.006 * i, 0.30 * 0.9 ** i)
+    wet = reverb(wet, room_ir("mnd_vault", 0.60, 0.010, 250.0, 8500.0, 0.55, 8), -13.0)
+    out += wet[:n]
+    return finalize(sat(pk(out), 1.5), 1.20, -14.5, 0.003, 0.150)
+
+
+def snd_mnd_cage_break() -> np.ndarray:
+    """The cage crumbling to dust: a soft crack, stone crumbs and grit whose band sinks
+    3 kHz -> 900 Hz, a slow hiss of dust, and a quiet glass chord (D major, top note first)
+    released over it."""
+    rng = _rng("mnd_cage_break")
+    n = n_(0.80)
+    t = tgrid(n)
+    out = np.zeros(n)
+    put(out, pk(noise_burst(rng, 0.050, 500.0, 4000.0, 0.010, 0.002)), PRE, 0.55)
+    crumble = shaped_noise(rng, n, lambda tt, f: logband(f, 3000.0 * 0.30 ** np.clip(tt / 0.6, 0.0, 1.0), 0.8))
+    flut = np.clip(np.abs(lp(rng.standard_normal(n + 512), 30.0, 2)[512:]) / 0.055, 0.0, 2.0)
+    out += pk(crumble * (0.35 + 0.65 * flut) * smoothstep(t / 0.015) * np.exp(-t / 0.22)) * 0.55
+    out += 0.50 * pk(_grains(rng, n, 0.01 + rng.exponential(0.16, 55), 500.0, 4000.0, 0.30))
+    dust = shaped_noise(rng, n, lambda tt, f: logband(f, 6500.0, 0.5), nfft=256)
+    out += pk(dust * smoothstep(t / 0.08) * np.exp(-np.maximum(t - 0.15, 0.0) / 0.25)) * 0.10
+    for i, f in enumerate(MND_CHORD[3::-1]):
+        put(out, glass_chime(0.66, f, rng, tau=0.20, attack=0.010), 0.050 + 0.035 * i, 0.13)
+    return finalize(out, 0.80, -18.0, 0.004, 0.120)
+
+
 # name -> builder, in a fixed order (the order of SOUND_EVENTS)
 BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "summon": snd_summon, "desummon": snd_desummon, "switch": snd_switch, "deny": snd_deny, "tick": snd_tick,
@@ -1681,6 +2062,13 @@ BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "sov_obelisk_impact": snd_sov_obelisk_impact, "sov_timestop_voice": snd_sov_timestop_voice,
     "sov_timestop_start": snd_sov_timestop_start, "sov_timestop_ambience": snd_sov_timestop_ambience,
     "sov_timestop_end_voice": snd_sov_timestop_end_voice, "sov_timestop_end": snd_sov_timestop_end,
+    # guardian No.003, DAWN MENDER
+    "mnd_barrage_voice": snd_mnd_barrage_voice, "mnd_barrage_end_voice": snd_mnd_barrage_end_voice,
+    "mnd_mend": snd_mnd_mend, "mnd_shatter": snd_mnd_shatter, "mnd_restore1": snd_mnd_restore1,
+    "mnd_restore2": snd_mnd_restore2, "mnd_rebuild_cast": snd_mnd_rebuild_cast,
+    "mnd_recall_throw": snd_mnd_recall_throw, "mnd_recall_hit1": snd_mnd_recall_hit1,
+    "mnd_recall_hit2": snd_mnd_recall_hit2, "mnd_cage_voice": snd_mnd_cage_voice,
+    "mnd_cage_build": snd_mnd_cage_build, "mnd_cage_break": snd_mnd_cage_break,
 }
 
 

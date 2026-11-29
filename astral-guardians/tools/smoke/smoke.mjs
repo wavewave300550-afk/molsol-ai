@@ -40,10 +40,15 @@ for (const f of walk(path.join(BP, "entities"))) {
   };
 }
 const items = walk(path.join(BP, "items")).map((f) => readJson(f)["minecraft:item"].description.identifier);
+const blocks = {};
+for (const f of walk(path.join(BP, "blocks"))) {
+  const b = readJson(f)["minecraft:block"];
+  blocks[b.description.identifier] = { components: Object.keys(b.components) };
+}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astral-smoke-"));
 const dataPath = path.join(tmp, "data.json");
-fs.writeFileSync(dataPath, JSON.stringify({ effects, particles, sounds: Object.keys(soundDefs), fogs, entities, items }));
+fs.writeFileSync(dataPath, JSON.stringify({ effects, particles, sounds: Object.keys(soundDefs), fogs, entities, items, blocks }));
 process.env.ASTRAL_MOCK_DATA = dataPath;
 
 // ------------------------------------------------------------------ stage the scripts next to the mock
@@ -71,6 +76,10 @@ const T = sentinel.TUNING;
 const sovereign = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "noon_sovereign", "index.js")).href);
 const { Pose: SPose, TIME: ST } = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "noon_sovereign", "poses.js")).href);
 const S = sovereign.TUNING;
+const mender = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "dawn_mender", "index.js")).href);
+const { Pose: MPose, TIME: MT } = await import(pathToFileURL(path.join(tmp, "scripts", "guardians", "dawn_mender", "poses.js")).href);
+const { ledger, CAGE_BLOCK } = await import(pathToFileURL(path.join(tmp, "scripts", "framework", "ledger.js")).href);
+const M = mender.TUNING;
 
 // ------------------------------------------------------------------ tiny assertion kit
 let passed = 0;
@@ -103,6 +112,10 @@ const ow = (() => {
 const SOVEREIGN = "astral:noon_sovereign";
 const guardians = (dim = ow) => dim.__all().filter((e) => e.typeId === GUARDIAN);
 const sovereigns = (dim = ow) => dim.__all().filter((e) => e.typeId === SOVEREIGN);
+const MENDER = "astral:dawn_mender";
+const menders = (dim = ow) => dim.__all().filter((e) => e.typeId === MENDER);
+const fragments = () => ow.__all().filter((e) => e.typeId === "astral:fragment");
+const groundItems = (typeId) => ow.__all().filter((e) => e.typeId === "minecraft:item" && e.__item && e.__item.typeId === typeId);
 const shards = () => ow.__all().filter((e) => e.typeId === "astral:sun_shard");
 const obelisks = () => ow.__all().filter((e) => e.typeId === "astral:obelisk");
 const session = (p) => framework.sessionOf(p.id);
@@ -147,7 +160,7 @@ function halt(p) {
   p.__velocity = { x: 0, y: 0, z: 0 };
 }
 function cleanupMobs() {
-  for (const e of ow.__all()) if (!(e instanceof Player) && e.typeId !== GUARDIAN && e.typeId !== SOVEREIGN) {
+  for (const e of ow.__all()) if (!(e instanceof Player) && !e.__families.has("astral_guardian")) {
     e.__valid = false;
     world.__entities.delete(e.id);
   }
@@ -159,7 +172,9 @@ eq(__issues.length, 0, "no API use during early execution");
 const commands = __test.boot();
 check(commands.some((c) => c.def.name === "astral:sigil"), "custom command astral:sigil registered");
 check(commands.some((c) => c.def.name === "astral:guardian"), "custom command astral:guardian registered");
-eq(framework.list().length, 2, "two guardians registered");
+eq(framework.list().length, 3, "three guardians registered");
+eq(framework.list()[2].id, MENDER, "No.003 is the Dawn Mender");
+for (const [name, id] of Object.entries(mender.DawnMender.sounds)) check(id in soundDefs, `No.003 sound for ${name} exists`);
 eq(framework.list()[0].id, GUARDIAN, "No.001 is the Midnight Sentinel");
 eq(framework.list()[1].id, SOVEREIGN, "No.002 is the Noon Sovereign");
 for (const [name, id] of Object.entries(sentinel.MidnightSentinel.sounds)) check(id in soundDefs, `sound for ${name} exists`);
@@ -749,7 +764,10 @@ check((alice.onScreenDisplay.actionbar ?? "").includes("No.002"), "the action ba
 for (const ab of sovereign.NoonSovereign.abilities) eq(session(alice).cooldownLeft(ab.id, now()), 0, `No.002 ${ab.id} starts ready`);
 tick(16);
 gesture(alice);
-eq(session(alice).def.id, GUARDIAN, "the catalogue wraps around");
+eq(session(alice).def.id, MENDER, "the gesture moves on through the catalogue");
+__test.runCommand(commands, "astral:guardian", alice, 1);
+tick(2);
+eq(session(alice).def.id, GUARDIAN, "/astral:guardian 1 returns to No.001");
 check(session(alice).cooldownLeft("lance", now()) > 0, "cooldowns survive switching away and back");
 tick(20);
 __test.runCommand(commands, "astral:guardian", alice, 2);
@@ -762,10 +780,13 @@ eq(session(alice).def.id, SOVEREIGN, "an unknown number changes nothing");
 check(lastMessage(alice).includes("Could not switch"), "and is reported");
 __test.runCommand(commands, "astral:guardian", alice);
 tick(2);
-eq(session(alice).def.id, GUARDIAN, "/astral:guardian without a number picks the next one");
+eq(session(alice).def.id, MENDER, "/astral:guardian without a number picks the next one");
 __test.runCommand(commands, "astral:guardian", alice);
 tick(2);
-eq(session(alice).def.id, SOVEREIGN, "and the next");
+eq(session(alice).def.id, GUARDIAN, "and wraps around after the last");
+__test.runCommand(commands, "astral:guardian", alice, 2);
+tick(2);
+eq(session(alice).def.id, SOVEREIGN, "back to No.002 for the scenes below");
 tick(60);
 check((alice.onScreenDisplay.actionbar ?? "").includes("NOON SOVEREIGN"), "dormant HUD names the new guardian");
 
@@ -1085,6 +1106,412 @@ eq(shards().length, 0, "a leaving player's blades vanish");
 eq(sovereigns().length, 0, "and so does their guardian");
 eq(guardians().length, 1, "the other player's guardian is unaffected");
 eq(session(carol).state, "active", "and still active");
+
+// ================================================================== No.003 - bind and summon
+begin("No.003 summon");
+const setBlocks = (x0, x1, y0, y1, z0, z1, id) => {
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) ow.__setBlock(x, y, z, id);
+};
+const blockAt = (x, y, z) => ow.__blockId(x, y, z);
+const cageCount = () => [...ow.__blocks.values()].filter((p) => p.type.id === CAGE_BLOCK).length;
+const lay = (typeId, amount, x, y, z) => {
+  const e = new Entity("minecraft:item", ow, { x, y, z });
+  e.__item = new ItemStack(typeId, amount);
+  return e;
+};
+const hud = (p) => p.onScreenDisplay.actionbar ?? "";
+cleanupMobs();
+gesture(carol);
+tick(TIME.desummonLength + 30);
+__test.runCommand(commands, "astral:guardian", carol, 3);
+tick(2);
+eq(session(carol).def.id, MENDER, "/astral:guardian 3 binds No.003");
+carol.location = { x: 0, y: 64, z: 0 };
+carol.__rotation = { x: 0, y: 0 };
+carol.selectedSlotIndex = 0;
+tick(2);
+t0 = now();
+__test.use(carol);
+eq(menders().length, 1, "use summons the Dawn Mender");
+eq(guardians().length + sovereigns().length, 0, "and nothing else");
+eq(menders()[0].getProperty("astral:pose"), MPose.Summon, "summon pose");
+tick(MT.summonLength + 18);
+eq(session(carol).state, "active", "No.003 becomes active");
+eq(pose(carol), MPose.Idle, "and idles");
+check(dist(menders()[0].location, { x: -0.75, y: 64.4, z: -1.0 }) < 0.1, "it hovers behind the owner's right shoulder");
+check(particlesSince(t0, "astral:mnd_owner_aura") >= 1, "the owner wears the rose-gold aura");
+eq(particlesSince(t0, "astral:owner_aura") + particlesSince(t0, "astral:sov_owner_aura"), 0, "and no other guardian's");
+press(carol, InputButton.Sneak);
+const names3 = [];
+for (let i = 0; i < 5; i++) {
+  __test.use(carol);
+  tick(5);
+  names3.push(session(carol).ability.name);
+}
+release(carol, InputButton.Sneak);
+eq(names3.join(","), "Mending Touch,As It Was,Homecoming,KEYSTONE,Dawn Chorus", "sneak+use cycles the Mender's five abilities");
+tick(6);
+
+// ================================================================== No.003 - 1 Dawn Chorus
+begin("No.003 chorus");
+z1 = mob("minecraft:zombie", 0.5, 64, 3.2, 200);
+t0 = now();
+__test.use(carol);
+eq(pose(carol), MPose.Barrage, "barrage pose");
+eq(soundsSince(t0, "astral.mnd_barrage_voice"), 1, "the Mender's own barrage cry");
+eq(soundsSince(t0, "astral.barrage_voice") + soundsSince(t0, "astral.sov_barrage_voice"), 0, "nobody else's");
+tick(M.chorus.hits * MT.barrageBeat + 1);
+eq(hp(z1), 200 - M.chorus.hits * M.chorus.damage, "every blow of the chorus counts");
+eq(pose(carol), MPose.BarrageEnd, "finisher pose");
+eq(soundsSince(t0, "astral.mnd_barrage_end_voice"), 1, "finisher shout");
+tick(MT.barrageEndImpact + 1);
+eq(hp(z1), 200 - M.chorus.hits * M.chorus.damage - M.chorus.finisher, "finisher damage");
+check(particlesSince(t0, "astral:mnd_hit_spark") >= 20, "rose-gold sparks");
+tick(MT.barrageEndLength);
+eq(pose(carol), MPose.Idle, "idle after the chorus");
+check(session(carol).cooldownLeft("chorus", now()) > 150, "Dawn Chorus has its own cooldown");
+cleanupMobs();
+tick(10);
+
+// ================================================================== No.003 - 2 Mending Touch
+begin("No.003 mend");
+selectAbility(carol, 1);
+carol.__health.currentValue = 8;
+__test.use(carol);
+tick(5);
+check(!session(carol).action, "with nobody else around there is nothing to mend");
+eq(hp(carol), 8, "the owner is not healed");
+eq(session(carol).cooldownLeft("mend", now()), 0, "a refused cast costs no cooldown");
+check(hud(carol).includes("cannot mend you"), "and the action bar says why");
+tick(40);
+const pet = mob("minecraft:wolf", 2, 64, -1);
+pet.__health.currentValue = 3;
+const stranger = mob("minecraft:zombie", -2, 64, -1, 20); // an enemy close by is not picked on its own
+stranger.__health.currentValue = 2;
+t0 = now();
+__test.use(carol);
+eq(pose(carol), MPose.Mend, "mending pose");
+tick(MT.mendImpact - 1);
+eq(hp(pet), 3, "nothing happens before the touch");
+tick(2);
+eq(hp(pet), 8, "a hurt pet nearby is healed (up to its maximum)");
+check(!!pet.getEffect("regeneration"), "and keeps regenerating");
+eq(hp(stranger), 2, "enemies are not healed unless the owner aims at them");
+eq(hp(carol), 8, "the owner is never healed");
+eq(soundsSince(t0, "astral.mnd_mend"), 1, "mending sound");
+check(particlesSince(t0, "astral:mnd_mend") >= 1, "mending motes");
+tick(MT.mendLength);
+eq(pose(carol), MPose.Idle, "idle after mending");
+check(session(carol).cooldownLeft("mend", now()) > 100, "Mending Touch has its own cooldown");
+cleanupMobs();
+resetCooldowns(carol);
+tick(12);
+// whoever the owner looks at is mended - even the undead, who are harmed by healing potions
+z1 = mob("minecraft:zombie", 0, 64, 5, 20);
+z1.__health.currentValue = 5;
+carol.__lookAt({ x: 0, y: 64.9, z: 5 });
+__test.use(carol);
+tick(MT.mendImpact + 1);
+eq(hp(z1), 5 + M.mend.heal, "the creature the owner aims at is healed by the full amount");
+check(z1.__hurtLog.length === 0, "and not hurt in any way");
+tick(MT.mendLength);
+cleanupMobs();
+resetCooldowns(carol);
+tick(12);
+// another player
+const dave = __test.join("Dave", ow, { x: 0, y: 64, z: 4 });
+tick(2);
+dave.__health.currentValue = 6;
+carol.__lookAt({ x: 0, y: 64.9, z: 4 });
+__test.use(carol);
+tick(MT.mendImpact + 1);
+eq(hp(dave), 6 + M.mend.heal, "another player is healed");
+eq(hp(carol), 8, "still not the owner");
+tick(MT.mendLength);
+carol.__health.currentValue = 20;
+dave.location = { x: -8, y: 64, z: -8 };
+carol.__rotation = { x: 0, y: 0 };
+resetCooldowns(carol);
+tick(12);
+
+// ================================================================== No.003 - 3 As It Was
+begin("No.003 rebuild");
+selectAbility(carol, 2);
+__test.use(carol);
+tick(5);
+check(!session(carol).action, "with nothing broken the ability does not start");
+check(hud(carol).includes("Nothing broken"), "and says so");
+eq(session(carol).cooldownLeft("rebuild", now()), 0, "no cooldown is spent");
+tick(40);
+const COBBLE = "minecraft:cobblestone";
+setBlocks(-1, 0, 64, 65, 4, 4, "minecraft:stone");
+ow.__setBlock(1, 64, 4, "minecraft:glass");
+ow.__setBlock(3, 64, 4, "minecraft:chest");
+const ledgerBefore = ledger.size;
+const dropA = __test.breakBlock(carol, { x: -1, y: 64, z: 4 }, [{ typeId: COBBLE }], true); // drop seen before the block event
+const dropB = __test.breakBlock(carol, { x: 0, y: 64, z: 4 }, [{ typeId: COBBLE }], false); // ... and after it
+__test.breakBlock(carol, { x: 1, y: 64, z: 4 }, []); // glass leaves nothing
+__test.breakBlock(carol, { x: 3, y: 64, z: 4 }, [{ typeId: "minecraft:chest" }]);
+eq(ledger.size - ledgerBefore, 3, "three broken blocks are remembered; the chest is not");
+tick(5);
+// the owner pockets one of the two cobblestones
+dropA[0].__valid = false;
+world.__entities.delete(dropA[0].id);
+carol.__inv.setItem(3, new ItemStack(COBBLE, 1));
+t0 = now();
+__test.use(carol);
+eq(pose(carol), MPose.Rebuild, "rebuilding pose");
+eq(soundsSince(t0, "astral.mnd_rebuild_cast"), 1, "gathering sound");
+tick(MT.rebuildStart + 1);
+check(ow.particles.some((p) => p.tick >= t0 && p.id === "astral:mnd_fragment" && p.vars?.["variable.speed"] > 0 && p.vars?.["variable.life"] > 0
+  && Math.abs(Math.hypot(p.vars["variable.direction"].x, p.vars["variable.direction"].y, p.vars["variable.direction"].z) - 1) < 1e-6),
+  "debris flies towards the gaps (with a direction and a speed)");
+eq(blockAt(0, 64, 4), "minecraft:air", "a block is not back before its pieces arrive");
+tick(MT.rebuildLength);
+eq(blockAt(-1, 64, 4), "minecraft:stone", "the first stone is back");
+eq(blockAt(0, 64, 4), "minecraft:stone", "the second stone is back");
+eq(blockAt(1, 64, 4), "minecraft:glass", "the glass is back");
+eq(blockAt(3, 64, 4), "minecraft:air", "the chest is not rebuilt");
+check(!dropB[0].isValid, "the cobblestone on the ground went back into its block");
+eq(carol.__inv.getItem(3), undefined, "the cobblestone in the owner's pocket went back into its block");
+eq(groundItems(COBBLE).length, 0, "no cobblestone is left over: nothing was duplicated");
+check(particlesSince(t0, "astral:mnd_seam") >= 3, "each block seals with a flash");
+check(soundsSince(t0, "astral.mnd_restore") >= 1, "restore sound");
+check(hud(carol).includes("3 blocks restored"), "the action bar reports the result");
+eq(pose(carol), MPose.Idle, "idle after rebuilding");
+check(session(carol).cooldownLeft("rebuild", now()) > 200, "As It Was has its own cooldown");
+eq(ledger.size, ledgerBefore, "restored blocks leave the ledger");
+// a restored block that is broken again is not remembered a second time
+__test.breakBlock(carol, { x: -1, y: 64, z: 4 }, [{ typeId: COBBLE }]);
+eq(ledger.size, ledgerBefore, "a block can be restored only once per break");
+for (const e of groundItems(COBBLE)) {
+  e.__valid = false;
+  world.__entities.delete(e.id);
+}
+// the pieces are gone: the block stays broken
+const lost = __test.breakBlock(carol, { x: -1, y: 65, z: 4 }, [{ typeId: COBBLE }]);
+lost[0].__valid = false;
+world.__entities.delete(lost[0].id);
+resetCooldowns(carol);
+tick(45);
+__test.use(carol);
+tick(MT.rebuildLength + 2);
+eq(blockAt(-1, 65, 4), "minecraft:air", "without its pieces a block cannot be restored");
+check(hud(carol).includes("pieces are missing"), "and the owner is told");
+// ... until the pieces are supplied: one is taken out of a larger stack
+const pile = lay(COBBLE, 5, 3.5, 64.2, 2.5);
+resetCooldowns(carol);
+tick(45);
+__test.use(carol);
+tick(MT.rebuildLength + 2);
+eq(blockAt(-1, 65, 4), "minecraft:stone", "with the pieces on the ground it is restored");
+check(!pile.isValid, "the stack it took from is replaced");
+eq(groundItems(COBBLE).reduce((n, e) => n + e.__item.amount, 0), 4, "by a stack with exactly one less");
+for (const e of groundItems(COBBLE)) {
+  e.__valid = false;
+  world.__entities.delete(e.id);
+}
+// blocks destroyed by an explosion are remembered too
+setBlocks(5, 7, 64, 64, 4, 4, "minecraft:dirt");
+const blown = __test.explodeBlocks(ow, [{ x: 5, y: 64, z: 4 }, { x: 6, y: 64, z: 4 }, { x: 7, y: 64, z: 4 }], () => ({ typeId: "minecraft:dirt" }));
+eq(blown.length, 3, "the explosion left three drops");
+tick(4);
+resetCooldowns(carol);
+tick(45);
+__test.use(carol);
+tick(MT.rebuildLength + 2);
+check([5, 6, 7].every((x) => blockAt(x, 64, 4) === "minecraft:dirt"), "exploded blocks are restored");
+eq(groundItems("minecraft:dirt").length, 0, "and their drops are used up");
+// a cell that has been built over is left alone
+setBlocks(5, 5, 65, 65, 4, 4, "minecraft:stone");
+const over = __test.breakBlock(carol, { x: 5, y: 65, z: 4 }, [{ typeId: COBBLE }]);
+ow.__setBlock(5, 65, 4, "minecraft:oak_planks");
+resetCooldowns(carol);
+tick(45);
+__test.use(carol);
+tick(MT.rebuildLength + 2);
+eq(blockAt(5, 65, 4), "minecraft:oak_planks", "a block placed in the gap is not overwritten");
+check(over[0].isValid, "and the pieces stay on the ground");
+over[0].__valid = false;
+world.__entities.delete(over[0].id);
+resetCooldowns(carol);
+tick(45);
+
+// ================================================================== No.003 - 4 Homecoming
+begin("No.003 recall");
+selectAbility(carol, 3);
+ow.__setBlock(0, 65, 14, "minecraft:stone");
+const piece = __test.breakBlock(carol, { x: 0, y: 65, z: 14 }, [{ typeId: COBBLE }]);
+piece[0].location = { x: 0.5, y: 65.2, z: 1.5 }; // the piece ended up at the owner's feet
+const foe = mob("minecraft:zombie", 0.5, 64, 7, 40);
+spared = mob("minecraft:villager_v2", 0.5, 64, 10);
+carol.__lookAt({ x: 0.5, y: 65.5, z: 14.5 });
+t0 = now();
+__test.use(carol);
+eq(pose(carol), MPose.Recall, "recall pose");
+tick(MT.recallRelease + 1);
+eq(fragments().length, 1, "the piece takes flight");
+check(!piece[0].isValid, "the item on the ground has become the fragment");
+eq(soundsSince(t0, "astral.mnd_recall_throw"), 1, "recall sound");
+eq(blockAt(0, 65, 14), "minecraft:air", "the block is not whole until the fragment arrives");
+tick(14);
+eq(hp(foe), 40 - M.recall.damage, "an enemy standing in the way is struck");
+eq(hp(spared), 20, "a villager in the way is not");
+check(soundsSince(t0, "astral.mnd_recall_hit") >= 1, "impact sound");
+tick(4);
+eq(blockAt(0, 65, 14), "minecraft:stone", "the fragment comes home and the block is whole");
+eq(fragments().length, 0, "the fragment is gone");
+eq(groundItems(COBBLE).length, 0, "nothing is left over");
+tick(MT.recallLength);
+eq(pose(carol), MPose.Idle, "idle after the recall");
+check(session(carol).cooldownLeft("recall", now()) > 100, "Homecoming has its own cooldown");
+cleanupMobs();
+// the gap is filled while the fragment is in the air: the pieces drop instead of vanishing
+ow.__setBlock(0, 65, 14, "minecraft:air");
+ow.__setBlock(2, 65, 14, "minecraft:stone");
+const piece2 = __test.breakBlock(carol, { x: 2, y: 65, z: 14 }, [{ typeId: COBBLE }]);
+piece2[0].location = { x: 0.5, y: 65.2, z: 1.5 };
+resetCooldowns(carol);
+tick(12);
+__test.use(carol);
+tick(MT.recallRelease + 2);
+eq(fragments().length, 1, "a second fragment flies");
+ow.__setBlock(2, 65, 14, "minecraft:oak_planks");
+tick(20);
+eq(blockAt(2, 65, 14), "minecraft:oak_planks", "the new block is not overwritten");
+eq(groundItems(COBBLE).reduce((n, e) => n + e.__item.amount, 0), 1, "the piece drops there: neither lost nor doubled");
+for (const e of groundItems(COBBLE)) {
+  e.__valid = false;
+  world.__entities.delete(e.id);
+}
+ow.__blocks.clear();
+carol.__rotation = { x: 0, y: 0 };
+resetCooldowns(carol);
+tick(20);
+
+// ================================================================== No.003 - U KEYSTONE
+begin("No.003 keystone");
+selectAbility(carol, 4);
+__test.use(carol);
+tick(5);
+check(!session(carol).action, "without an enemy in sight the ultimate does not start");
+check(hud(carol).includes("No enemy in sight"), "and says so");
+tick(40);
+setBlocks(-4, 6, 63, 63, 4, 13, "minecraft:stone"); // the ground
+ow.__setBlock(-1, 64, 8, "minecraft:water");
+const k1 = mob("minecraft:zombie", 0.3, 64, 8.7, 40);
+dave.location = { x: 1.5, y: 64, z: 8.5 }; // a bystander right next to the target
+world.gameRules.pvp = false;
+carol.__lookAt({ x: 0.3, y: 64.9, z: 8.7 });
+t0 = now();
+__test.use(carol);
+eq(pose(carol), MPose.Keystone, "ultimate pose");
+eq(soundsSince(t0, "astral.mnd_cage_voice"), 1, "the announcement is spoken");
+eq(cageCount(), 0, "no stone moves during the cast");
+tick(MT.keystoneImpact + 3);
+check(dist(k1.location, { x: 0.5, y: 64, z: 8.5 }) < 0.01, "the target is set squarely in its cell");
+eq(soundsSince(t0, "astral.mnd_cage_build"), 1, "the stones start to close");
+check(cageCount() > 0 && cageCount() < 20, `the cage rises layer by layer (${cageCount()} so far)`);
+eq(hp(k1), 40, "the blow comes when it locks");
+tick(M.keystone.closeTicks - 2);
+eq(hp(k1), 40 - M.keystone.damage, "the cage locks and crushes");
+check(!!k1.getEffect("slowness"), "the prisoner is slowed");
+// 3x3x4 shell minus the two cells of the prisoner = 34; the floor layer (9) is solid ground, two cells hold the bystander
+eq(cageCount(), 34 - 9 - 2, "the shell is complete, built only where there was air or water");
+eq(blockAt(0, 64, 8), "minecraft:air", "the prisoner's cell stays open");
+eq(blockAt(0, 65, 8), "minecraft:air", "so does the cell above it");
+eq(blockAt(0, 66, 8), CAGE_BLOCK, "the lid is on");
+eq(blockAt(-1, 64, 8), CAGE_BLOCK, "water is displaced by the cage");
+eq(blockAt(0, 63, 8), "minecraft:stone", "existing blocks are not replaced");
+eq(blockAt(1, 64, 8), "minecraft:air", "no stone closes inside a bystander");
+eq(blockAt(1, 65, 8), "minecraft:air", "(neither at their head)");
+check(particlesSince(t0, "astral:mnd_fragment") >= 8, "debris streams into the cage");
+// cage blocks give nothing and are not remembered
+const ledgerSize = ledger.size;
+__test.breakBlock(carol, { x: 0, y: 66, z: 8 }, []);
+eq(ledger.size, ledgerSize, "a broken cage block cannot be restored");
+const contraband = ow.spawnItem(new ItemStack(CAGE_BLOCK, 1), { x: 0.5, y: 67, z: 8.5 });
+check(!contraband.isValid, "a cage block can never exist as an item");
+// the game ticks a cage block the script still tracks: it stays
+__test.blockTick(ow, { x: 0, y: 64, z: 7 });
+eq(blockAt(0, 64, 7), CAGE_BLOCK, "a tracked cage block ignores its own timer");
+tick(MT.keystoneLength);
+eq(pose(carol), MPose.Idle, "idle after the ultimate");
+check(session(carol).cooldownLeft("keystone", now()) > 1000, "the ultimate has a long cooldown");
+tick(t0 + MT.keystoneImpact + M.keystone.lifetime - now() - 2);
+check(cageCount() > 15, "the cage stands for its whole lifetime");
+tick(6);
+eq(cageCount(), 0, "then every cage block is gone");
+eq(blockAt(-1, 64, 8), "minecraft:water", "what was there before comes back");
+eq(blockAt(0, 63, 8), "minecraft:stone", "the ground is untouched");
+eq(soundsSince(t0, "astral.mnd_cage_break"), 1, "the cage crumbles audibly");
+check(particlesSince(t0, "astral:mnd_dust") >= 5, "in a cloud of dust");
+// a cage block the script has lost track of (world restart) removes itself
+ow.__setBlock(9, 64, 9, CAGE_BLOCK);
+__test.blockTick(ow, { x: 9, y: 64, z: 9 });
+eq(blockAt(9, 64, 9), "minecraft:air", "an orphaned cage block removes itself");
+// several enemies at once
+cleanupMobs();
+resetCooldowns(carol);
+tick(12);
+dave.location = { x: -8, y: 64, z: -8 };
+const k2 = mob("minecraft:zombie", 0.5, 64, 8.5, 40);
+const k3 = mob("minecraft:zombie", 3.5, 64, 9.5, 40);
+const k4 = mob("minecraft:zombie", 12, 64, 8.5, 40); // out of reach of the spread
+spared = mob("minecraft:villager_v2", -2.5, 64, 8.5);
+carol.__lookAt({ x: 0.5, y: 64.9, z: 8.5 });
+__test.use(carol);
+tick(MT.keystoneImpact + M.keystone.closeTicks + 1);
+eq(hp(k2), 40 - M.keystone.damage, "the aimed enemy is caged");
+eq(hp(k3), 40 - M.keystone.damage, "and so is the one beside it");
+eq(hp(k4), 40, "but not one far away");
+eq(hp(spared), 20, "villagers are never caged");
+eq(blockAt(3, 66, 9), CAGE_BLOCK, "the second cage has its own lid");
+eq(blockAt(-3, 64, 8), "minecraft:air", "nothing is built around the villager");
+tick(M.keystone.lifetime + 4);
+eq(cageCount(), 0, "all cages are gone again");
+world.gameRules.pvp = true;
+cleanupMobs();
+ow.__blocks.clear();
+carol.__rotation = { x: 0, y: 0 };
+
+// ================================================================== three guardians side by side
+begin("three guardians");
+const erin = __test.join("Erin", ow, { x: 6, y: 64, z: -6 });
+const frank = __test.join("Frank", ow, { x: -6, y: 64, z: -6 });
+tick(2);
+__test.runCommand(commands, "astral:guardian", erin, 2);
+tick(2);
+summon(erin);
+summon(frank);
+tick(10);
+eq(guardians().length, 1, "one Midnight Sentinel");
+eq(sovereigns().length, 1, "one Noon Sovereign");
+eq(menders().length, 1, "one Dawn Mender");
+check(hud(frank).includes("MIDNIGHT SENTINEL") && hud(erin).includes("NOON SOVEREIGN") && hud(carol).includes("DAWN MENDER"), "each player sees their own guardian");
+// the Sentinel still works exactly as before next to the others
+selectAbility(frank, 1);
+frank.__rotation = { x: 0, y: 0 };
+z1 = mob("minecraft:zombie", -6, 64, 0);
+frank.__lookAt({ x: -6, y: 64.9, z: 0 });
+__test.use(frank);
+tick(TIME.lanceImpact + 1);
+eq(hp(z1), 20 - T.lance.damage, "No.001's lance is unchanged");
+tick(TIME.lanceLength);
+cleanupMobs();
+__test.leave(erin);
+__test.leave(frank);
+__test.leave(dave);
+tick(2);
+eq(guardians().length + sovereigns().length, 0, "leaving players take their guardians with them");
+eq(menders().length, 1, "Carol's Mender stays");
+gesture(carol);
+tick(MT.desummonLength + 30);
+__test.runCommand(commands, "astral:guardian", carol, 1);
+tick(2);
+summon(carol);
+eq(session(carol).def.id, GUARDIAN, "back on No.001 for the closing checks");
+eq(session(carol).state, "active", "and active");
 
 // ================================================================== report
 console.warn = realWarn;

@@ -32,8 +32,14 @@ export interface ShotOptions {
     radius: number;
     /** A target was struck; the shot is removed afterwards. */
     onHit(target: Entity, at: Vector3): void;
-    /** The shot ran into a block (or expired with `end` at its last position); it is removed afterwards. */
+    /** The shot ran into a block; it is removed afterwards. */
     onBlock?(at: Vector3): void;
+    /** Keep flying after a hit; every target is struck once. Such a shot does not wait for frozen targets. */
+    pierce?: boolean;
+    /** Pass through blocks. */
+    ignoreBlocks?: boolean;
+    /** The shot reached the end of its lifetime (called with its last position, before it is removed). */
+    onExpire?(at: Vector3): void;
 }
 
 interface Shot extends Prop {
@@ -47,6 +53,8 @@ interface Shot extends Prop {
     stalled: number;
     /** A target standing in stopped time: the shot hangs in front of it until time moves again. */
     waitingFor?: Entity;
+    /** Targets a piercing shot has already struck. */
+    struck?: Set<string>;
 }
 
 const props = new Map<string, Prop>();
@@ -104,7 +112,17 @@ export function launchShot(owner: Player, type: string, loc: Vector3, velocity: 
 
 /** Sweep one stretch of flight. Returns true if the shot ended there, or parked in front of a frozen target. */
 function sweep(s: Shot, from: Vector3, to: Vector3): boolean {
-    const hit = targetsOnLine(s.owner, from, to, s.opts.radius, 1, false)[0] // a volley singles nobody out: villagers are spared;
+    if (s.opts.pierce) {
+        const seen = (s.struck ??= new Set<string>());
+        for (const t of targetsOnLine(s.owner, from, to, s.opts.radius, 6, false)) {
+            if (seen.has(t.id)) continue;
+            seen.add(t.id);
+            s.opts.onHit(t, bodyCenter(t));
+        }
+        return s.opts.ignoreBlocks ? false : blocked(s, from, to);
+    }
+    // a volley singles nobody out: villagers are spared
+    const hit = targetsOnLine(s.owner, from, to, s.opts.radius, 1, false)[0];
     if (hit) {
         if (freeze.isFrozen(hit)) {
             s.waitingFor = hit;
@@ -113,6 +131,11 @@ function sweep(s: Shot, from: Vector3, to: Vector3): boolean {
         s.opts.onHit(hit, bodyCenter(hit));
         return true;
     }
+    return s.opts.ignoreBlocks ? false : blocked(s, from, to);
+}
+
+/** Did the shot run into a block on this stretch? */
+function blocked(s: Shot, from: Vector3, to: Vector3): boolean {
     const span = distance(from, to);
     if (span <= 0.05) return false;
     try {
@@ -180,6 +203,11 @@ function stepShot(s: Shot, now: number): boolean {
         return true;
     }
     if (now >= s.expires) {
+        try {
+            s.opts.onExpire?.({ x: cur.x, y: cur.y, z: cur.z });
+        } catch (err) {
+            console.warn(`[astral] shot onExpire failed: ${err}`);
+        }
         discard(e);
         return false;
     }

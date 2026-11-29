@@ -126,6 +126,7 @@ const SOUNDS = new Set(DATA.sounds);
 const FOGS = new Set(DATA.fogs);
 const ENTITY_DEFS = DATA.entities; // id -> {families, health, properties, projectile}
 const ITEMS = new Set(DATA.items);
+const BLOCKS = DATA.blocks ?? {}; // custom block id -> { components: [...] }
 
 function finite(v, what) {
   if (!v || !Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) {
@@ -146,6 +147,7 @@ export class MolangVariableMap {
     this.values[name] = v;
   }
   setVector3(name, v) {
+    if (!/^variable\.[a-z_][a-z0-9_]*$/.test(name)) issue(`bad molang variable name ${name}`);
     finite(v, name);
     this.values[name] = v;
   }
@@ -161,11 +163,82 @@ export class MolangVariableMap {
 export class ItemStack {
   constructor(typeId, amount = 1) {
     if (!String(typeId).includes(":")) typeId = "minecraft:" + typeId;
-    if (!ITEMS.has(typeId) && !typeId.startsWith("minecraft:")) issue(`unknown item ${typeId}`);
+    if (!ITEMS.has(typeId) && !(typeId in BLOCKS) && !typeId.startsWith("minecraft:")) issue(`unknown item ${typeId}`);
+    if (!Number.isInteger(amount) || amount < 1 || amount > 255) issue(`bad item amount ${amount}`);
     this.typeId = typeId;
-    this.amount = amount;
+    this.__amount = amount;
+  }
+  get amount() {
+    return this.__amount;
+  }
+  set amount(v) {
+    if (!Number.isInteger(v) || v < 1 || v > 255) throw new Error(`ItemStack.amount out of range: ${v}`);
+    this.__amount = v;
+  }
+  clone() {
+    return new ItemStack(this.typeId, this.__amount);
   }
 }
+
+// ------------------------------------------------------------------ blocks
+const LIQUIDS = new Set(["minecraft:water", "minecraft:flowing_water", "minecraft:lava", "minecraft:flowing_lava"]);
+function checkBlockId(id) {
+  if (typeof id !== "string" || !id.includes(":")) issue(`bad block id ${id}`);
+  else if (!id.startsWith("minecraft:") && !(id in BLOCKS)) issue(`unknown block ${id}`);
+}
+export class BlockPermutation {
+  constructor(id, states = {}) {
+    checkBlockId(id);
+    this.type = { id };
+    this.__states = states;
+  }
+  static resolve(id, states) {
+    return new BlockPermutation(String(id).includes(":") ? id : "minecraft:" + id, states);
+  }
+  getAllStates() {
+    return { ...this.__states };
+  }
+  matches(id) {
+    return this.type.id === id;
+  }
+}
+const AIR = new BlockPermutation("minecraft:air");
+class Block {
+  constructor(dimension, x, y, z) {
+    this.dimension = dimension;
+    this.location = { x, y, z };
+    this.x = x;
+    this.y = y;
+    this.z = z;
+  }
+  get isValid() {
+    return !(world.__unloaded && world.__unloaded(this.location));
+  }
+  get permutation() {
+    return this.dimension.__blocks.get(`${this.x}|${this.y}|${this.z}`) ?? AIR;
+  }
+  get typeId() {
+    return this.permutation.type.id;
+  }
+  get isAir() {
+    return this.typeId === "minecraft:air";
+  }
+  get isLiquid() {
+    return LIQUIDS.has(this.typeId);
+  }
+  setPermutation(perm) {
+    mutating("Block.setPermutation");
+    if (!(perm instanceof BlockPermutation)) issue("setPermutation needs a BlockPermutation");
+    if (!this.isValid) throw new Error("LocationInUnloadedChunkError");
+    this.dimension.__setBlock(this.x, this.y, this.z, perm);
+  }
+  setType(id) {
+    mutating("Block.setType");
+    if (!this.isValid) throw new Error("LocationInUnloadedChunkError");
+    this.dimension.__setBlock(this.x, this.y, this.z, new BlockPermutation(typeof id === "string" ? id : id.id));
+  }
+}
+const blockComponents = new Map();
 
 class Container {
   constructor(size) {
@@ -277,6 +350,7 @@ export class Entity {
       return { getTypeFamilies: () => [...fams], hasTypeFamily: (f) => fams.has(f) };
     }
     if (key === "minecraft:projectile") return this.__projectile;
+    if (key === "minecraft:item") return this.__item ? { typeId: key, itemStack: this.__item.clone() } : undefined;
     if (key === "minecraft:inventory") return this.__inv ? { container: this.__inv, inventorySize: this.__inv.size } : undefined;
     if (key === "minecraft:equippable") {
       if (!(this instanceof Player)) return undefined;
@@ -599,6 +673,24 @@ class Dimension {
     this.particles = [];
     this.soundLog = [];
     this.__walls = []; // {axis:'z', at: number} planes that stop rays
+    this.__blocks = new Map(); // "x|y|z" -> BlockPermutation (everything else is air)
+    this.__blockLog = [];
+  }
+  __setBlock(x, y, z, perm) {
+    const key = `${x}|${y}|${z}`;
+    const p = typeof perm === "string" ? new BlockPermutation(perm) : perm;
+    if (p.type.id === "minecraft:air") this.__blocks.delete(key);
+    else this.__blocks.set(key, p);
+    this.__blockLog.push({ tick: currentTick, key, id: p.type.id });
+  }
+  __blockId(x, y, z) {
+    return (this.__blocks.get(`${x}|${y}|${z}`) ?? AIR).type.id;
+  }
+  getBlock(loc) {
+    reading("getBlock");
+    finite(loc, "getBlock");
+    if (world.__unloaded && world.__unloaded(loc)) return undefined;
+    return new Block(this, Math.floor(loc.x), Math.floor(loc.y), Math.floor(loc.z));
   }
   __all() {
     return [...world.__entities.values()].filter((e) => e.__valid && e.dimension === this);
@@ -632,13 +724,17 @@ class Dimension {
       e.__rotation = { x: 0, y: opts.initialRotation };
     }
     world.__spawned.push(id);
+    world.afterEvents.entitySpawn.fire({ entity: e, cause: "Spawned" });
     return e;
   }
   spawnItem(item, loc) {
     mutating("spawnItem");
     finite(loc, "spawnItem");
+    if (!(item instanceof ItemStack)) issue("spawnItem needs an ItemStack");
+    if (world.__unloaded && world.__unloaded(loc)) throw new Error("LocationInUnloadedChunkError");
     const e = new Entity("minecraft:item", this, loc);
     e.__item = item;
+    world.afterEvents.entitySpawn.fire({ entity: e, cause: "Spawned" });
     return e;
   }
   spawnParticle(id, loc, vars) {
@@ -677,7 +773,7 @@ class Dimension {
 }
 
 const afterNames = ["worldLoad", "itemUse", "entityHitEntity", "entityDie", "entityHurt", "playerSpawn", "playerButtonInput",
-  "playerSwingStart", "projectileHitEntity"];
+  "playerSwingStart", "projectileHitEntity", "playerBreakBlock", "blockExplode", "entitySpawn"];
 const beforeNames = ["entityHurt", "playerLeave", "explosion"];
 
 export const world = {
@@ -730,11 +826,68 @@ export const __test = {
         registerEnum() {},
       },
       itemComponentRegistry: { registerCustomComponent() {} },
-      blockComponentRegistry: { registerCustomComponent() {} },
+      blockComponentRegistry: {
+        registerCustomComponent(name, comp) {
+          if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(name)) issue(`block custom component name must be namespaced: ${name}`);
+          if (blockComponents.has(name)) issue(`block custom component ${name} registered twice`);
+          blockComponents.set(name, comp);
+        },
+      },
     });
     early = false;
+    // like the game: a block that names a custom component nobody registered fails to load
+    for (const [id, def] of Object.entries(BLOCKS)) {
+      for (const c of def.components) if (!c.startsWith("minecraft:") && !blockComponents.has(c)) issue(`block ${id}: custom component ${c} is not registered`);
+    }
+    for (const name of blockComponents.keys()) {
+      if (!Object.values(BLOCKS).some((d) => d.components.includes(name))) issue(`custom component ${name} is used by no block`);
+    }
     world.afterEvents.worldLoad.fire({});
     return commands;
+  },
+  /** A player mines a block: it turns to air, its drops appear, the after-event fires. */
+  breakBlock(player, loc, drops = [], itemsFirst = true) {
+    const dim = player.dimension;
+    const block = dim.getBlock(loc);
+    const before = block.permutation;
+    dim.__setBlock(block.x, block.y, block.z, AIR);
+    const spawn = () => drops.map((d) => {
+      const e = new Entity("minecraft:item", dim, { x: block.x + 0.5 + (d.dx ?? 0), y: block.y + 0.4, z: block.z + 0.5 + (d.dz ?? 0) });
+      e.__item = new ItemStack(d.typeId, d.amount ?? 1);
+      world.afterEvents.entitySpawn.fire({ entity: e, cause: "Spawned" });
+      return e;
+    });
+    let items = [];
+    if (itemsFirst) items = spawn();
+    world.afterEvents.playerBreakBlock.fire({ block, dimension: dim, player, brokenBlockPermutation: before });
+    if (!itemsFirst) items = spawn();
+    return items;
+  },
+  /** An explosion destroys blocks; each may leave a drop. */
+  explodeBlocks(dim, locs, dropFor = () => undefined, source = undefined) {
+    const items = [];
+    for (const loc of locs) {
+      const block = dim.getBlock(loc);
+      const before = block.permutation;
+      dim.__setBlock(block.x, block.y, block.z, AIR);
+      world.afterEvents.blockExplode.fire({ block, dimension: dim, source, explodedBlockPermutation: before });
+      const d = dropFor(before.type.id);
+      if (d) {
+        const e = new Entity("minecraft:item", dim, { x: block.x + 0.5, y: block.y + 0.5, z: block.z + 0.5 });
+        e.__item = new ItemStack(d.typeId, d.amount ?? 1);
+        world.afterEvents.entitySpawn.fire({ entity: e, cause: "Spawned" });
+        items.push(e);
+      }
+    }
+    return items;
+  },
+  /** The game ticks a block that has minecraft:tick: its custom components' onTick run. */
+  blockTick(dim, loc) {
+    const block = dim.getBlock(loc);
+    const def = BLOCKS[block.typeId];
+    if (!def) return false;
+    for (const c of def.components) blockComponents.get(c)?.onTick?.({ block, dimension: dim }, { params: {} });
+    return true;
   },
   /** Run a registered custom command as a player (callbacks run in read-only mode). */
   runCommand(commands, name, player, ...args) {
@@ -809,4 +962,4 @@ export const __test = {
   isReadOnly: () => readOnly,
 };
 
-export { Dimension, Container };
+export { Dimension, Container, Block };
