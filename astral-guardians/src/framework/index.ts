@@ -1,0 +1,25 @@
+/**
+ * Public surface of the Astral Guardian framework - everything a guardian module needs.
+ * See docs/ADDING_A_GUARDIAN.md for a walkthrough.
+ */
+export { framework, Framework } from "./framework.js";
+export { GuardianSession } from "./session.js";
+export type { GuardWindow, SessionState } from "./session.js";
+export { Action } from "./action.js";
+export type { EndReason } from "./action.js";
+export { freeze, pvpEnabled } from "./freeze.js";
+export type { FreezeEffects, FreezeOptions, FreezeZone } from "./freeze.js";
+export { aimTarget, dealDamage, isValidTarget, knockback, targetsInCone, targetsOnLine, tryEffect } from "./combat.js";
+export type { HitOptions } from "./combat.js";
+import * as fx from "./fx.js";
+import * as vec from "./math.js";
+export { fx, vec };
+export type {
+    AbilityContext,
+    AbilityDefinition,
+    Anchor,
+    BasicAttackDefinition,
+    FollowOffset,
+    GuardianDefinition,
+    GuardianSounds,
+} from "./types.js";

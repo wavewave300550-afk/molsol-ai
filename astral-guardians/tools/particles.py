@@ -1,0 +1,419 @@
+"""
+Particle effects, their sprite sheets and the time-stop fog for Astral Guardians.
+
+Everything is generated: `build(rp_dir)` writes
+    particles/astral_*.particle.json
+    textures/particle/astral_sprites.png      (4x4 sheet of 32 px sprites, white + alpha, tinted per effect)
+    textures/particle/astral_dial.png         (256 px clock dial used by the time-stop shock rings)
+    fogs/astral_timestop.fog.json
+and returns the list of particle identifiers (used by validation and by the script's FX table).
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+from typing import Dict, List
+
+from PIL import Image
+
+CELL = 32
+SHEET = 128
+SPRITES = {"glow": (0, 0), "spark": (1, 0), "ring": (2, 0), "flash": (3, 0),
+           "streak": (0, 1), "wisp": (1, 1), "clock": (2, 1), "shard": (3, 1), "mote": (0, 2)}
+SPRITE_TEX = "textures/particle/astral_sprites"
+DIAL_TEX = "textures/particle/astral_dial"
+AGE = "(v.particle_age / v.particle_lifetime)"
+
+
+# --------------------------------------------------------------------------- sprite sheet
+
+def _put(img, cx, cy, fn):
+    px = img.load()
+    for y in range(CELL):
+        for x in range(CELL):
+            a = fn((x + 0.5 - CELL / 2) / (CELL / 2), (y + 0.5 - CELL / 2) / (CELL / 2))
+            a = max(0.0, min(1.0, a))
+            px[cx * CELL + x, cy * CELL + y] = (255, 255, 255, int(round(a * 255)))
+
+
+def sprite_sheet() -> Image.Image:
+    img = Image.new("RGBA", (SHEET, SHEET), (255, 255, 255, 0))
+
+    def glow(x, y):
+        r = math.hypot(x, y)
+        return (1 - r) ** 2 if r < 1 else 0
+
+    def spark(x, y):
+        r = math.hypot(x, y)
+        core = max(0.0, 1 - r * 3.2)
+        arm = max(0.0, 1 - abs(x) * 9) * max(0.0, 1 - abs(y) * 1.15) + max(0.0, 1 - abs(y) * 9) * max(0.0, 1 - abs(x) * 1.15)
+        return core + arm * 0.85
+
+    def ring(x, y):
+        r = math.hypot(x, y)
+        return max(0.0, 1 - abs(r - 0.82) * 9)
+
+    def flash(x, y):
+        r = math.hypot(x, y)
+        ang = math.atan2(y, x)
+        rays = (0.5 + 0.5 * math.cos(ang * 8)) ** 6
+        return max(0.0, 1 - r * 2.4) + rays * max(0.0, 1 - r * 1.05) * 0.9
+
+    def streak(x, y):
+        return max(0.0, 1 - abs(y) * 5.5) * max(0.0, 1 - abs(x) * 1.02) ** 1.4
+
+    def wisp(x, y):
+        # teardrop: wide at the bottom, tapering upwards
+        t = (y + 1) / 2
+        half = 0.12 + 0.55 * t ** 1.3
+        return max(0.0, 1 - abs(x) / half) * max(0.0, min(1.0, t * 1.4)) * max(0.0, 1 - max(0.0, y - 0.6) * 2.5)
+
+    def clock(x, y):
+        r = math.hypot(x, y)
+        a = 1.0 if 0.70 <= r <= 0.9 else 0.0
+        if abs(x) < 0.09 and -0.6 < y < 0.06:
+            a = 1.0                       # minute hand at twelve
+        if abs(y) < 0.09 and -0.06 < x < 0.42:
+            a = 1.0                       # hour hand at three
+        if r < 0.13:
+            a = 1.0
+        return a
+
+    def shard(x, y):
+        return 1.0 if abs(x) * 1.7 + abs(y) < 0.9 else 0.0
+
+    def mote(x, y):
+        r = math.hypot(x, y)
+        return max(0.0, 1 - r * 4) + max(0.0, 1 - r) ** 3 * 0.45
+
+    for name, fn in (("glow", glow), ("spark", spark), ("ring", ring), ("flash", flash), ("streak", streak),
+                     ("wisp", wisp), ("clock", clock), ("shard", shard), ("mote", mote)):
+        _put(img, *SPRITES[name], fn)
+    return img
+
+
+def dial_texture(size: int = 256) -> Image.Image:
+    """A clock dial ring (white + alpha): outer rim, sixty ticks, twelve bold marks, inner ring."""
+    img = Image.new("RGBA", (size, size), (255, 255, 255, 0))
+    px = img.load()
+    c = size / 2
+    for y in range(size):
+        for x in range(size):
+            dx, dy = (x + 0.5 - c) / c, (y + 0.5 - c) / c
+            r = math.hypot(dx, dy)
+            if r > 1:
+                continue
+            ang = math.degrees(math.atan2(dx, -dy)) % 360
+            a = 0.0
+            a = max(a, 1 - abs(r - 0.955) * 28)                     # rim
+            a = max(a, (1 - abs(r - 0.90) * 60) * 0.7)              # hairline
+            a = max(a, (1 - abs(r - 0.60) * 45) * 0.55)             # inner ring
+            d6 = min(ang % 6, 6 - ang % 6)
+            d30 = min(ang % 30, 30 - ang % 30)
+            if 0.80 < r < 0.90 and d6 * r * c * math.pi / 180 < 1.3:
+                a = max(a, 0.8)
+            if 0.70 < r < 0.90 and d30 * r * c * math.pi / 180 < 3.0:
+                a = max(a, 1.0)
+            if r < 0.9:
+                a = max(a, 0.07 + 0.05 * (1 - r))                   # faint filled face
+            px[x, y] = (255, 255, 255, int(max(0.0, min(1.0, a)) * 255))
+    return img
+
+
+# --------------------------------------------------------------------------- component helpers
+
+def _uv(sprite: str) -> dict:
+    cx, cy = SPRITES[sprite]
+    return {"texture_width": SHEET, "texture_height": SHEET, "uv": [cx * CELL, cy * CELL], "uv_size": [CELL, CELL]}
+
+
+def _billboard(size, sprite: str = "glow", facing: str = "lookat_xyz", uv: dict = None) -> dict:
+    if not isinstance(size, (list, tuple)):
+        size = [size, size]
+    return {"size": list(size), "facing_camera_mode": facing, "uv": uv or _uv(sprite)}
+
+
+def _tint(stops: Dict[float, List[float]], interpolant: str = AGE) -> dict:
+    return {"color": {"interpolant": interpolant, "gradient": {f"{k:.2f}": v for k, v in stops.items()}}}
+
+
+def _effect(ident: str, comps: dict, texture: str = SPRITE_TEX, material: str = "particles_blend") -> dict:
+    return {"format_version": "1.10.0",
+            "particle_effect": {"description": {"identifier": ident,
+                                                "basic_render_parameters": {"material": material, "texture": texture}},
+                                "components": comps}}
+
+
+def _burst(n, radius=0.1, direction="outwards", offset=(0, 0, 0), surface=False) -> dict:
+    return {"minecraft:emitter_rate_instant": {"num_particles": n},
+            "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+            "minecraft:emitter_shape_sphere": {"offset": list(offset), "radius": radius, "surface_only": surface,
+                                               "direction": direction}}
+
+
+def _single(offset=(0, 0, 0)) -> dict:
+    return {"minecraft:emitter_rate_instant": {"num_particles": 1},
+            "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+            "minecraft:emitter_shape_point": {"offset": list(offset)}}
+
+
+VIOLET = [0.62, 0.30, 1.0]
+VIOLET_D = [0.36, 0.12, 0.82]
+LILAC = [0.86, 0.66, 1.0]
+CYAN = [0.44, 0.95, 1.0]
+WHITE = [1.0, 1.0, 1.0]
+
+
+def _c(rgb, a):
+    return [rgb[0], rgb[1], rgb[2], a]
+
+
+# --------------------------------------------------------------------------- the effects
+
+def effects() -> Dict[str, dict]:
+    fx: Dict[str, dict] = {}
+
+    # --- the purple aura that wraps the guardian (bound to the entity by its animation controller)
+    fx["astral:aura"] = _effect("astral:aura", {
+        "minecraft:emitter_rate_steady": {"spawn_rate": 18, "max_particles": 40},
+        "minecraft:emitter_lifetime_looping": {"active_time": 1},
+        "minecraft:emitter_shape_box": {"offset": [0, 0, 0], "half_dimensions": [0.55, 1.15, 0.4],
+                                        "direction": ["Math.random(-0.3, 0.3)", 1, "Math.random(-0.3, 0.3)"]},
+        "minecraft:particle_initial_speed": "Math.random(0.3, 0.9)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.5, 0.95)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.9, 0], "linear_drag_coefficient": 0.6},
+        "minecraft:particle_appearance_billboard": _billboard(
+            [f"(0.11 + v.particle_random_1 * 0.10) * (1 - {AGE} * 0.8)",
+             f"(0.16 + v.particle_random_1 * 0.14) * (1 - {AGE} * 0.6)"], "wisp", "rotate_xyz"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(LILAC, 0.0), 0.15: _c(LILAC, 0.85),
+                                                        0.6: _c(VIOLET, 0.6), 1.0: _c(VIOLET_D, 0.0)}),
+    })
+    fx["astral:aura_motes"] = _effect("astral:aura_motes", {
+        "minecraft:emitter_rate_steady": {"spawn_rate": 5, "max_particles": 12},
+        "minecraft:emitter_lifetime_looping": {"active_time": 1},
+        "minecraft:emitter_shape_disc": {"offset": [0, 0.1, 0], "radius": 0.7, "plane_normal": [0, 1, 0],
+                                         "direction": [0, 1, 0]},
+        "minecraft:particle_initial_speed": "Math.random(0.8, 1.5)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": 120},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.9, 1.4)"},
+        "minecraft:particle_motion_dynamic": {"linear_drag_coefficient": 0.4},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.05 + v.particle_random_1 * 0.05) * (0.6 + 0.4 * Math.sin({AGE} * 720))", "spark"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 0.0), 0.2: _c(CYAN, 0.95),
+                                                        0.7: _c(LILAC, 0.8), 1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:aura_stopped"] = _effect("astral:aura_stopped", {
+        "minecraft:emitter_rate_steady": {"spawn_rate": 26, "max_particles": 60},
+        "minecraft:emitter_lifetime_looping": {"active_time": 1},
+        "minecraft:emitter_shape_box": {"offset": [0, 0, 0], "half_dimensions": [0.7, 1.25, 0.5],
+                                        "direction": ["Math.random(-0.2, 0.2)", 1, "Math.random(-0.2, 0.2)"]},
+        "minecraft:particle_initial_speed": "Math.random(0.15, 0.5)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.7, 1.2)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.3, 0], "linear_drag_coefficient": 0.3},
+        "minecraft:particle_appearance_billboard": _billboard(
+            [f"(0.13 + v.particle_random_1 * 0.12) * (1 - {AGE} * 0.7)",
+             f"(0.2 + v.particle_random_1 * 0.16) * (1 - {AGE} * 0.5)"], "wisp", "rotate_xyz"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 0.0), 0.15: _c(CYAN, 0.9),
+                                                        0.55: _c(LILAC, 0.7), 1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:owner_aura"] = _effect("astral:owner_aura", {
+        "minecraft:emitter_rate_instant": {"num_particles": 2},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_disc": {"offset": [0, 0.05, 0], "radius": 0.45, "plane_normal": [0, 1, 0],
+                                         "direction": [0, 1, 0]},
+        "minecraft:particle_initial_speed": "Math.random(0.5, 0.9)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.7, 1.0)"},
+        "minecraft:particle_motion_dynamic": {"linear_drag_coefficient": 0.5},
+        "minecraft:particle_appearance_billboard": _billboard(f"(0.05 + v.particle_random_1 * 0.04) * (1 - {AGE} * 0.6)", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(LILAC, 0.0), 0.2: _c(VIOLET, 0.75), 1.0: _c(VIOLET_D, 0.0)}),
+    })
+
+    # --- summon / desummon
+    comps = _burst(36, 0.3, "outwards", (0, 1.2, 0))
+    comps.update({
+        "minecraft:particle_initial_speed": "Math.random(3, 7)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": 200},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.35, 0.65)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 1.5, 0], "linear_drag_coefficient": 5},
+        "minecraft:particle_appearance_billboard": _billboard(f"(0.09 + v.particle_random_1 * 0.08) * (1 - {AGE})", "spark"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.3: _c(LILAC, 1.0), 1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:summon_burst"] = _effect("astral:summon_burst", comps)
+
+    def ring_fx(ident, start, grow, life, col0, col1):
+        comps = _single()
+        comps.update({
+            "minecraft:particle_lifetime_expression": {"max_lifetime": life},
+            "minecraft:particle_appearance_billboard": _billboard(f"{start} + (1 - Math.pow(1 - {AGE}, 3)) * {grow}", "ring"),
+            "minecraft:particle_appearance_tinting": _tint({0.0: _c(col0, 0.95), 0.5: _c(col1, 0.7), 1.0: _c(col1, 0.0)}),
+        })
+        return _effect(ident, comps)
+
+    fx["astral:summon_ring"] = ring_fx("astral:summon_ring", 0.3, 3.2, 0.45, LILAC, VIOLET)
+    fx["astral:guard_spark"] = ring_fx("astral:guard_spark", 0.5, 2.0, 0.3, WHITE, CYAN)
+    fx["astral:shock_ring"] = ring_fx("astral:shock_ring", 0.4, 4.6, 0.36, WHITE, VIOLET)
+
+    comps = _burst(28, 1.5, "inwards", (0, 0, 0), surface=True)
+    comps.update({
+        "minecraft:particle_initial_speed": 4.2,
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.3},
+        "minecraft:particle_appearance_billboard": _billboard(f"0.11 * (1 - {AGE} * 0.7)", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(VIOLET, 0.0), 0.3: _c(LILAC, 0.9), 1.0: _c(WHITE, 0.0)}),
+    })
+    fx["astral:desummon_burst"] = _effect("astral:desummon_burst", comps)
+
+    # --- punches
+    comps = _burst(5, 0.05)
+    comps.update({
+        "minecraft:particle_initial_speed": "Math.random(1, 2.5)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.12, 0.22)"},
+        "minecraft:particle_appearance_billboard": _billboard(f"0.16 * (1 - {AGE})", "spark"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.5: _c(CYAN, 0.9), 1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:fist_streak"] = _effect("astral:fist_streak", comps)
+
+    def sparks(ident, n, v0, v1, size, life0, life1, col_mid):
+        comps = _burst(n, 0.08)
+        comps.update({
+            "minecraft:particle_initial_speed": f"Math.random({v0}, {v1})",
+            "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": 300},
+            "minecraft:particle_lifetime_expression": {"max_lifetime": f"Math.random({life0}, {life1})"},
+            "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, -4, 0], "linear_drag_coefficient": 6},
+            "minecraft:particle_appearance_billboard": _billboard(
+                f"({size} + v.particle_random_1 * {size * 0.6:.3f}) * (1 - {AGE} * 0.8)", "spark"),
+            "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.35: _c(col_mid, 1.0), 1.0: _c(VIOLET, 0.0)}),
+        })
+        return _effect(ident, comps)
+
+    fx["astral:hit_spark"] = sparks("astral:hit_spark", 10, 4, 8, 0.09, 0.18, 0.32, CYAN)
+    fx["astral:impact_sparks"] = sparks("astral:impact_sparks", 26, 7, 13, 0.13, 0.3, 0.5, LILAC)
+
+    def flash_fx(ident, s0, s1, life, col0, col1, hold=False):
+        comps = _single()
+        size = f"{s0} + {AGE} * {s1 - s0}"
+        comps.update({
+            "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": 0 if hold else 90},
+            "minecraft:particle_lifetime_expression": {"max_lifetime": life},
+            "minecraft:particle_appearance_billboard": _billboard(size, "flash"),
+            "minecraft:particle_appearance_tinting": _tint({0.0: _c(col0, 1.0), 0.6: _c(col1, 0.85 if hold else 0.6),
+                                                            1.0: _c(col1, 0.0)}),
+        })
+        return _effect(ident, comps)
+
+    fx["astral:hit_flash"] = flash_fx("astral:hit_flash", 0.35, 1.0, 0.12, WHITE, CYAN)
+    fx["astral:lance_flash"] = flash_fx("astral:lance_flash", 0.5, 1.6, 0.15, WHITE, CYAN)
+    fx["astral:counter_flash"] = flash_fx("astral:counter_flash", 1.0, 3.4, 0.22, WHITE, CYAN)
+    fx["astral:frozen_hit"] = flash_fx("astral:frozen_hit", 0.32, 0.4, 0.6, WHITE, LILAC, hold=True)
+
+    fx["astral:heavy_trail"] = _effect("astral:heavy_trail", {
+        "minecraft:emitter_rate_steady": {"spawn_rate": 90, "max_particles": 24},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.16},
+        "minecraft:emitter_shape_point": {},
+        "minecraft:particle_initial_speed": 0.2,
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.26},
+        "minecraft:particle_appearance_billboard": _billboard(f"0.3 * (1 - {AGE})", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.4: _c(CYAN, 0.8), 1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:charge"] = _effect("astral:charge", {
+        "minecraft:emitter_rate_steady": {"spawn_rate": 55, "max_particles": 30},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.4},
+        "minecraft:emitter_shape_sphere": {"radius": 1.3, "surface_only": True, "direction": "inwards"},
+        "minecraft:particle_initial_speed": 3.3,
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.38},
+        "minecraft:particle_appearance_billboard": _billboard(f"0.10 - {AGE} * 0.06", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(VIOLET, 0.0), 0.3: _c(CYAN, 0.9), 1.0: _c(WHITE, 1.0)}),
+    })
+
+    # --- Long Hand: points of light laid along the line by the script
+    comps = _single()
+    comps.update({
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "0.25 + v.emitter_random_1 * 0.2"},
+        "minecraft:particle_appearance_billboard": _billboard(f"0.3 * (1 - {AGE})", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.4: _c(CYAN, 0.9), 1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:lance_point"] = _effect("astral:lance_point", comps)
+
+    # --- ZERO HOUR. variable.radius / variable.life are supplied by the script (defaults below as a net).
+    init = {"minecraft:emitter_initialization": {
+        "creation_expression": "variable.radius = variable.radius ?? 16.0; variable.life = variable.life ?? 5.0;"}}
+    dial_uv = {"texture_width": 256, "texture_height": 256, "uv": [0, 0], "uv_size": [256, 256]}
+
+    comps = dict(init)
+    comps.update(_single((0, 0.1, 0)))
+    comps.update({
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.7},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"v.radius * (1 - Math.pow(1 - {AGE}, 3))", facing="emitter_transform_xz", uv=dial_uv),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.5: _c(LILAC, 0.9), 1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:timestop_wave"] = _effect("astral:timestop_wave", comps, texture=DIAL_TEX)
+
+    comps = dict(init)
+    comps.update(_single((0, 0.1, 0)))
+    comps.update({
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.45},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"v.radius * Math.pow(1 - {AGE}, 2)", facing="emitter_transform_xz", uv=dial_uv),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(VIOLET, 0.0), 0.3: _c(LILAC, 0.9), 1.0: _c(WHITE, 1.0)}),
+    })
+    fx["astral:timestop_resume"] = _effect("astral:timestop_resume", comps, texture=DIAL_TEX)
+
+    comps = dict(init)
+    comps.update({
+        "minecraft:emitter_rate_instant": {"num_particles": 70},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_sphere": {"offset": [0, 1.0, 0], "radius": "v.radius * 0.85", "surface_only": False,
+                                           "direction": "outwards"},
+        "minecraft:particle_initial_speed": 0,
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "v.life"},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.05 + v.particle_random_1 * 0.05) * (0.8 + 0.2 * Math.sin(v.particle_age * 300 + v.particle_random_2 * 360))",
+            "mote"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 0.0), 0.06: _c(CYAN, 0.9), 0.9: _c(LILAC, 0.8),
+                                                        1.0: _c(VIOLET, 0.0)}),
+    })
+    fx["astral:timestop_motes"] = _effect("astral:timestop_motes", comps)
+
+    comps = _single()
+    comps.update({
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 1.05},
+        "minecraft:particle_appearance_billboard": _billboard(0.2, "clock"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 0.0), 0.1: _c(CYAN, 0.95), 0.85: _c(LILAC, 0.85),
+                                                        1.0: _c(LILAC, 0.0)}),
+    })
+    fx["astral:frozen_mark"] = _effect("astral:frozen_mark", comps)
+    return fx
+
+
+def fog() -> dict:
+    """Pushed onto every player inside stopped time: the far world sinks into a violet dusk."""
+    layer = {"fog_start": 5.0, "fog_end": 46.0, "fog_color": "#241640", "render_distance_type": "fixed"}
+    return {"format_version": "1.16.100",
+            "minecraft:fog_settings": {"description": {"identifier": "astral:timestop_fog"},
+                                       "distance": {"air": dict(layer), "weather": dict(layer),
+                                                    "water": {"fog_start": 0.0, "fog_end": 18.0,
+                                                              "fog_color": "#1a1238", "render_distance_type": "fixed"}}}}
+
+
+def build(rp_dir: str) -> List[str]:
+    fx = effects()
+    os.makedirs(os.path.join(rp_dir, "particles"), exist_ok=True)
+    os.makedirs(os.path.join(rp_dir, "textures", "particle"), exist_ok=True)
+    os.makedirs(os.path.join(rp_dir, "fogs"), exist_ok=True)
+    for ident, data in fx.items():
+        name = ident.split(":")[1]
+        with open(os.path.join(rp_dir, "particles", f"astral_{name}.particle.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+    sprite_sheet().save(os.path.join(rp_dir, SPRITE_TEX + ".png"))
+    dial_texture().save(os.path.join(rp_dir, DIAL_TEX + ".png"))
+    with open(os.path.join(rp_dir, "fogs", "astral_timestop.fog.json"), "w", encoding="utf-8") as f:
+        json.dump(fog(), f, indent=2)
+        f.write("\n")
+    return sorted(fx.keys())
+
+
+if __name__ == "__main__":
+    import sys
+    print(build(sys.argv[1]))

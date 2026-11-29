@@ -1,0 +1,200 @@
+"""
+Build script for "Astral Guardians".
+
+    python3 tools/build.py            -> build/{behavior_packs,resource_packs}/... + dist/*.mcaddon
+
+Layout of the result (the folder Minecraft Creator Tools expects):
+    build/behavior_packs/AstralGuardians_BP   hand-written files from packs/BP + compiled scripts
+    build/resource_packs/AstralGuardians_RP   hand-written files from packs/RP + generated model, texture,
+                                               animations, controllers, particles, sounds and icons
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+
+import animkit  # noqa: E402
+import icons  # noqa: E402
+import particles  # noqa: E402
+import sentinel_anims as sa  # noqa: E402
+import sentinel_model as sm  # noqa: E402
+
+BUILD = os.path.join(ROOT, "build")
+BP_NAME, RP_NAME = "AstralGuardians_BP", "AstralGuardians_RP"
+BP = os.path.join(BUILD, "behavior_packs", BP_NAME)
+RP = os.path.join(BUILD, "resource_packs", RP_NAME)
+DIST = os.path.join(ROOT, "dist")
+ADDON_FILE = "AstralGuardians"
+ZIP_DATE = (2026, 1, 1, 0, 0, 0)
+
+
+def write_json(path: str, data) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def load_json(path: str):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def clean() -> None:
+    for d in (os.path.join(BUILD, "behavior_packs"), os.path.join(BUILD, "resource_packs")):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(os.path.join(ROOT, "packs", "BP"), BP)
+    shutil.copytree(os.path.join(ROOT, "packs", "RP"), RP)
+
+
+def build_model():
+    model = sm.build()
+    model.paint()
+    write_json(os.path.join(RP, "models", "entity", "midnight_sentinel.geo.json"),
+               model.geometry_json(bounds_w=9, bounds_h=6, offset_y=1.5))
+    tex = os.path.join(RP, sa.TEXTURE_PATH + ".png")
+    os.makedirs(os.path.dirname(tex), exist_ok=True)
+    model.texture.save(tex)
+    return model
+
+
+def build_animations(model) -> dict:
+    anims = sa.build_all()
+    bones = set(model.bone_names())
+    locators = {loc for b in model.bones for loc in b.locators}
+    for name, a in anims.items():
+        missing = [b for b in a.bones() if b not in bones]
+        if missing:
+            raise SystemExit(f"animation {name} animates unknown bones: {missing}")
+        for _, eff, loc in a.particles:
+            if eff not in sa.PARTICLE_ALIASES:
+                raise SystemExit(f"animation {name}: particle alias {eff} is not declared")
+            if loc and loc not in locators:
+                raise SystemExit(f"animation {name}: unknown locator {loc}")
+    write_json(os.path.join(RP, "animations", "midnight_sentinel.animation.json"),
+               animkit.animations_file(list(anims.values())))
+    write_json(os.path.join(RP, "animation_controllers", "midnight_sentinel.animation_controllers.json"),
+               sa.controllers_file())
+    write_json(os.path.join(RP, "render_controllers", "midnight_sentinel.render_controllers.json"),
+               sa.render_controllers_file(sm.GHOST_BONES))
+    write_json(os.path.join(RP, "entity", "midnight_sentinel.entity.json"), sa.client_entity(anims))
+    return anims
+
+
+def build_icons(model) -> None:
+    os.makedirs(os.path.join(RP, "textures", "items"), exist_ok=True)
+    icons.item_icon().save(os.path.join(RP, "textures", "items", "astral_sigil.png"))
+    icon = icons.pack_icon(model)
+    for pack in (BP, RP):
+        icon.save(os.path.join(pack, "pack_icon.png"))
+    os.makedirs(os.path.join(ROOT, "docs", "images"), exist_ok=True)
+    icon.save(os.path.join(ROOT, "docs", "images", "pack_icon.png"))
+
+
+def build_sounds() -> dict:
+    import sounds  # generated audio lives next to this script (tools/sounds.py)
+    out = os.path.join(RP, "sounds", "astral")
+    os.makedirs(out, exist_ok=True)
+    events = sounds.build(out)
+    defs = {}
+    for event, info in sorted(events.items()):
+        for base in info["files"]:
+            if not os.path.isfile(os.path.join(out, base + ".ogg")):
+                raise SystemExit(f"sound file missing: {base}.ogg")
+        defs[event] = {
+            "category": info.get("category", "player"),
+            "min_distance": 2.0,
+            "max_distance": float(info.get("max_distance", 24)),
+            "sounds": [{"name": f"sounds/astral/{base}", "volume": float(info.get("volume", 1.0)),
+                        "load_on_low_memory": True} for base in info["files"]],
+        }
+    write_json(os.path.join(RP, "sounds", "sound_definitions.json"),
+               {"format_version": "1.14.0", "sound_definitions": defs})
+    return defs
+
+
+def build_scripts() -> None:
+    tsc = os.path.join(ROOT, "node_modules", ".bin", "tsc")
+    if not os.path.exists(tsc):
+        raise SystemExit("TypeScript is not installed - run `npm install` in astral-guardians/ first")
+    shutil.rmtree(os.path.join(BP, "scripts"), ignore_errors=True)
+    subprocess.run([tsc, "-p", os.path.join(ROOT, "tsconfig.json")], check=True, cwd=ROOT)
+    if not os.path.isfile(os.path.join(BP, "scripts", "main.js")):
+        raise SystemExit("script build produced no main.js")
+
+
+def zip_dir(src: str, dst: str, prefix: str = "") -> None:
+    """Deterministic zip (sorted entries, fixed timestamps, forward slashes)."""
+    with zipfile.ZipFile(dst, "a" if os.path.exists(dst) else "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for base, dirs, files in os.walk(src):
+            dirs.sort()
+            for name in sorted(files):
+                full = os.path.join(base, name)
+                rel = os.path.relpath(full, src).replace(os.sep, "/")
+                info = zipfile.ZipInfo((prefix + rel), date_time=ZIP_DATE)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                with open(full, "rb") as f:
+                    z.writestr(info, f.read())
+
+
+def package() -> str:
+    os.makedirs(DIST, exist_ok=True)
+    addon = os.path.join(DIST, ADDON_FILE + ".mcaddon")
+    for p in (addon, os.path.join(DIST, ADDON_FILE + "_BP.mcpack"), os.path.join(DIST, ADDON_FILE + "_RP.mcpack")):
+        if os.path.exists(p):
+            os.remove(p)
+    zip_dir(BP, addon, BP_NAME + "/")
+    zip_dir(RP, addon, RP_NAME + "/")
+    zip_dir(BP, os.path.join(DIST, ADDON_FILE + "_BP.mcpack"))
+    zip_dir(RP, os.path.join(DIST, ADDON_FILE + "_RP.mcpack"))
+    return addon
+
+
+def mock_data(model, anims, particle_ids, sound_defs) -> None:
+    """Facts about the packs that the script smoke test checks every API call against."""
+    entity = load_json(os.path.join(BP, "entities", "midnight_sentinel.json"))["minecraft:entity"]
+    item = load_json(os.path.join(BP, "items", "sigil.json"))["minecraft:item"]
+    write_json(os.path.join(ROOT, ".buildinfo", "mock_data.json"), {
+        "entities": {
+            entity["description"]["identifier"]: {
+                "families": entity["components"]["minecraft:type_family"]["family"],
+                "properties": entity["description"]["properties"],
+                "health": entity["components"]["minecraft:health"]["max"],
+                "events": sorted(entity.get("events", {}).keys()),
+            },
+        },
+        "items": [item["description"]["identifier"]],
+        "particles": particle_ids,
+        "sounds": sorted(sound_defs.keys()),
+        "fogs": ["astral:timestop_fog"],
+        "poses": {name: pid for pid, (name, _, _) in sa.POSES.items()},
+        "timing": sa.TIMING,
+    })
+
+
+def main() -> None:
+    clean()
+    model = build_model()
+    anims = build_animations(model)
+    particle_ids = particles.build(RP)
+    build_icons(model)
+    sound_defs = {} if "--no-sounds" in sys.argv else build_sounds()
+    build_scripts()
+    mock_data(model, anims, particle_ids, sound_defs)
+    addon = package()
+    n_files = sum(len(f) for _, _, f in os.walk(BUILD))
+    print(f"model: {model.stats()}  animations: {len(anims)}  particles: {len(particle_ids)}  sounds: {len(sound_defs)}")
+    print(f"packs: {n_files} files -> {os.path.relpath(addon, ROOT)} ({os.path.getsize(addon) / 1024:.0f} KiB)")
+
+
+if __name__ == "__main__":
+    main()

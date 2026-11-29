@@ -1,0 +1,59 @@
+"""
+Render the documentation images (docs/images/*.png) from the real model and animations.
+
+    python3 tools/showcase.py
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from animkit import combine  # noqa: E402
+from modelkit import contact_sheet, render  # noqa: E402
+import sentinel_anims as sa  # noqa: E402
+import sentinel_model as sm  # noqa: E402
+from preview import visible  # noqa: E402
+
+OUT = os.path.join(os.path.dirname(HERE), "docs", "images")
+
+
+def main() -> None:
+    os.makedirs(OUT, exist_ok=True)
+    model = sm.build()
+    model.paint()
+    anims = sa.build_all()
+    amb = anims["ambient"]
+    hide = lambda n: n in sm.FX_BONES  # noqa: E731
+
+    # 1. turnaround of the bind pose
+    views = [(0, 8, "front"), (35, 12, "three-quarter"), (180, 8, "back"), (215, 12, "back three-quarter")]
+    ims = [render(model, yaw=y, pitch=p, size=400, hidden=hide) for y, p, _ in views]
+    contact_sheet(ims, 4, [v[2] for v in views]).save(os.path.join(OUT, "sentinel_turnaround.png"))
+
+    # 2. one key frame per ability
+    shots = [("idle_pose", 0.0, 28, "idle (arms folded, hovering)"),
+             ("barrage", 0.0, 55, "1 - Thousand Ticks"),
+             ("lance", 0.3, 66, "2 - Long Hand"),
+             ("heavy", 0.5, 62, "3 - Dead Center"),
+             ("counter_stance", 0.3, 34, "4 - Counter-Clock"),
+             ("timestop_cast", 0.8, 26, "U - ZERO HOUR")]
+    frames = []
+    for name, t, yaw, _ in shots:
+        pose = combine(amb.sample(1.3 + t, {"life_time": 1.3 + t}), anims[name].sample(t))
+        frames.append(render(model, pose=pose, yaw=yaw, pitch=12, size=360, hidden=visible(name), zoom=5.4, center=(0, 23)))
+    contact_sheet(frames, 3, [s[3] for s in shots]).save(os.path.join(OUT, "sentinel_abilities.png"))
+
+    # 3. summon sequence
+    frames = []
+    for t in (0.1, 0.2, 0.3, 0.45, 0.8):
+        pose = combine(amb.sample(1.3 + t, {"life_time": 1.3 + t}), anims["summon"].sample(t))
+        frames.append(render(model, pose=pose, yaw=28, pitch=10, size=280, hidden=hide, zoom=4.4, center=(0, 23)))
+    contact_sheet(frames, 5, [f"summon {t:.2f}s" for t in (0.1, 0.2, 0.3, 0.45, 0.8)]).save(os.path.join(OUT, "sentinel_summon.png"))
+    print("wrote", sorted(os.listdir(OUT)))
+
+
+if __name__ == "__main__":
+    main()
