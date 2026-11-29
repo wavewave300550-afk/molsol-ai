@@ -537,9 +537,10 @@ def build_moth() -> Model:
         if f.face in ("up", "down"):
             if f.edge:
                 return with_alpha(BRASS, 235)
-            if f.y == f.h // 2 or (f.x % 4 == 2 and abs(f.y - f.h // 2) <= 2):
+            mid = f.h // 2
+            if f.y == mid or (f.x - abs(f.y - mid)) % 5 == 1:          # the rib, and veins raking back from it
                 return with_alpha(AMBER_CORE, 240)
-            return with_alpha(mix(AMBER, EMBER, f.u * 0.7), 120)
+            return with_alpha(mix(AMBER, EMBER, abs(2 * f.u - 1) * 0.6), 140)
         return with_alpha(BRASS_L, 235)
 
     wr = m.bone("wing_r", (-0.7, 3.4, -0.4), parent="body", material="ghost")

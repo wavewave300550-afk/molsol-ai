@@ -23,6 +23,8 @@ sys.path.insert(0, HERE)
 
 import animkit  # noqa: E402
 import icons  # noqa: E402
+import lamplighter_anims as lpa  # noqa: E402
+import lamplighter_model as lpm  # noqa: E402
 import mender_anims as mda  # noqa: E402
 import mender_model as mdm  # noqa: E402
 import particles  # noqa: E402
@@ -178,6 +180,39 @@ def build_mender():
     return model, anims
 
 
+def build_lamplighter():
+    """Guardian No.004 and its helper entities (cinder moth, haze bubble)."""
+    model = lpm.build()
+    model.paint()
+    write_json(os.path.join(RP, "models", "entity", "dusk_lamplighter.geo.json"),
+               model.geometry_json(bounds_w=9, bounds_h=7, offset_y=1.75))
+    tex = os.path.join(RP, lpa.TEXTURE_PATH + ".png")
+    os.makedirs(os.path.dirname(tex), exist_ok=True)
+    model.texture.save(tex)
+    anims = lpa.build_all()
+    _check_anims("lamplighter", anims, model, lpa.PARTICLE_ALIASES)
+    write_json(os.path.join(RP, "animations", "dusk_lamplighter.animation.json"),
+               animkit.animations_file(list(anims.values())))
+    write_json(os.path.join(RP, "animation_controllers", "dusk_lamplighter.animation_controllers.json"),
+               lpa.controllers_file())
+    write_json(os.path.join(RP, "render_controllers", "dusk_lamplighter.render_controllers.json"),
+               lpa.render_controllers_file(lpm.GHOST_BONES))
+    write_json(os.path.join(RP, "entity", "dusk_lamplighter.entity.json"), lpa.client_entity(anims))
+
+    props = lpa.prop_animations()
+    write_json(os.path.join(RP, "animations", "dusk_lamplighter_props.animation.json"), animkit.animations_file(props))
+    by_name = {a.name: a for a in props}
+    for name, mdl, anim, entity in (("cinder_moth", lpm.build_moth(), lpa.MOTH_ANIM, lpa.moth_client_entity()),
+                                    ("haze_bubble", lpm.build_bubble(), lpa.BUBBLE_ANIM, lpa.bubble_client_entity())):
+        mdl.paint()
+        _check_anims(name, {anim: by_name[anim]}, mdl, {})
+        write_json(os.path.join(RP, "models", "entity", f"{name}.geo.json"),
+                   mdl.geometry_json(bounds_w=2, bounds_h=2, offset_y=0.3))
+        mdl.texture.save(os.path.join(RP, "textures", "entity", "astral", f"{name}.png"))
+        write_json(os.path.join(RP, "entity", f"{name}.entity.json"), entity)
+    return model, anims
+
+
 def build_icons(model) -> None:
     os.makedirs(os.path.join(RP, "textures", "items"), exist_ok=True)
     icons.item_icon().save(os.path.join(RP, "textures", "items", "astral_sigil.png"))
@@ -254,6 +289,7 @@ def main() -> None:
     anims = build_animations(model)
     sov_model, sov_anims = build_sovereign()
     mnd_model, mnd_anims = build_mender()
+    lmp_model, lmp_anims = build_lamplighter()
     particle_ids = particles.build(RP)
     build_icons(model)
     sound_defs = {} if "--no-sounds" in sys.argv else build_sounds()
@@ -262,6 +298,7 @@ def main() -> None:
     n_files = sum(len(f) for _, _, f in os.walk(BUILD))
     print(f"No.001: {model.stats()} animations: {len(anims)}   No.002: {sov_model.stats()} animations: {len(sov_anims)}")
     print(f"No.003: {mnd_model.stats()} animations: {len(mnd_anims)}")
+    print(f"No.004: {lmp_model.stats()} animations: {len(lmp_anims)}")
     print(f"particles: {len(particle_ids)}  sounds: {len(sound_defs)}")
     print(f"packs: {n_files} files -> {os.path.relpath(addon, ROOT)} ({os.path.getsize(addon) / 1024:.0f} KiB)")
 

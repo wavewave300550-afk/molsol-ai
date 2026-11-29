@@ -54,6 +54,7 @@ def main() -> None:
     contact_sheet(frames, 5, [f"summon {t:.2f}s" for t in (0.1, 0.2, 0.3, 0.45, 0.8)]).save(os.path.join(OUT, "sentinel_summon.png"))
     sovereign()
     mender()
+    lamplighter()
     print("wrote", sorted(os.listdir(OUT)))
 
 
@@ -153,6 +154,60 @@ def mender() -> None:
              block]
     contact_sheet(props, 3, ["fragment", "fragment (other side)", "mended stone (16 px block texture)"]).save(
         os.path.join(OUT, "mender_props.png"))
+
+
+def lamplighter() -> None:
+    """The sheets for No.004: turnaround, one key frame per ability (two for Slow Match), and its two props."""
+    import lamplighter_anims as lpa
+    import lamplighter_model as lpm
+
+    os.makedirs(OUT, exist_ok=True)
+    model = lpm.build()
+    model.paint()
+    anims = lpa.build_all()
+    amb = anims["ambient"]
+    ghosts = set(lpm.GHOST_BONES)
+
+    def shown(name: str):
+        # the same rules the render controller applies: ghost arms in the barrage, the ring of script in the cast
+        keep = set()
+        if name == "barrage":
+            keep |= ghosts
+        if name == "hide":
+            keep.add("fx_ring")
+        return lambda n: n in lpm.FX_BONES and n not in keep
+
+    hide = lambda n: n in lpm.FX_BONES  # noqa: E731
+    views = [(0, 8, "front"), (35, 12, "three-quarter"), (180, 8, "back"), (215, 12, "back three-quarter")]
+    ims = [render(model, yaw=y, pitch=p, size=400, hidden=hide) for y, p, _ in views]
+    contact_sheet(ims, 4, [v[2] for v in views]).save(os.path.join(OUT, "lamplighter_turnaround.png"))
+
+    # (animation, time, camera yaw, zoom, camera centre, label)
+    shots = [("idle_pose", 0.0, 28, 4.6, (0, 25), "idle"),
+             ("barrage", 0.0, 55, 4.6, (0, 25), "1 - Cinder Rain"),
+             ("plant", 0.20, 62, 4.6, (0, 25), "2 - Slow Match (touch)"),
+             ("pinch", 0.16, 14, 6.4, (-2, 32), "2 - Slow Match (pinch)"),
+             ("release", 0.32, 42, 4.6, (0, 25), "3 - Cinder Moth"),
+             ("breath", 0.25, 64, 5.4, (0, 29), "4 - Haze"),
+             ("hide", 0.42, 60, 3.6, (-4, 20), "U - LAST LIGHT")]
+    frames = []
+    for name, t, yaw, zoom, centre, _ in shots:
+        pose = combine(amb.sample(1.3 + t, {"life_time": 1.3 + t}), anims[name].sample(t))
+        frames.append(render(model, pose=pose, yaw=yaw, pitch=12, size=360, hidden=shown(name), zoom=zoom, center=centre))
+    contact_sheet(frames, 4, [s[5] for s in shots]).save(os.path.join(OUT, "lamplighter_abilities.png"))
+
+    moth = lpm.build_moth()
+    moth.paint()
+    bubble = lpm.build_bubble()
+    bubble.paint()
+    flap, wobble = lpa.prop_animations()
+    grey = (128, 128, 128)                       # the bubble is all but invisible: show it against mid-grey
+    props = [render(moth, pose=flap.sample(0.03), yaw=35, pitch=48, size=320, zoom=34, center=(0, 3)),
+             render(moth, pose=flap.sample(0.11), yaw=115, pitch=8, size=320, zoom=34, center=(0, 3)),
+             render(bubble, pose=wobble.sample(0.0), yaw=30, pitch=20, size=320, zoom=20, center=(0, 4.8), bg=grey),
+             render(bubble, pose=wobble.sample(0.3), yaw=30, pitch=20, size=320, zoom=20, center=(0, 4.8), bg=grey)]
+    contact_sheet(props, 4, ["cinder moth (wings up)", "cinder moth (wings down)", "haze bubble", "haze bubble (wobble)"]).save(
+        os.path.join(OUT, "lamplighter_props.png"))
 
 
 if __name__ == "__main__":

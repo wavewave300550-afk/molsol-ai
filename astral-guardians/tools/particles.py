@@ -529,6 +529,147 @@ def mender_effects() -> Dict[str, dict]:
     return fx
 
 
+# The Dusk Lamplighter's light: ember by day's end. The aura runs pale amber -> ember orange -> dusk violet.
+EMBER_PALETTE = {"VIOLET": [1.0, 0.48, 0.12], "VIOLET_D": [0.50, 0.22, 0.62], "LILAC": [1.0, 0.84, 0.56],
+                 "CYAN": [1.0, 0.72, 0.24]}
+EMBER = EMBER_PALETTE["VIOLET"]
+AMBER = EMBER_PALETTE["CYAN"]
+PALE_AMBER = [1.0, 0.93, 0.72]
+SOOT = [0.17, 0.15, 0.17]
+
+
+def _sprite_px(sprite: str):
+    cx, cy = SPRITES[sprite]
+    return cx * CELL, cy * CELL
+
+
+def lamplighter_effects() -> Dict[str, dict]:
+    """Effects only the Dusk Lamplighter uses (on top of its recoloured copy of the common set).
+    Script variables are plain floats: variable.radius (blocks) and, for the rewind, variable.life (seconds)."""
+    fx: Dict[str, dict] = {}
+    sheet = {"texture_width": SHEET, "texture_height": SHEET}
+
+    # --- a charge going off: a white-amber flash, a ball of fire swelling to variable.radius, sparks thrown clear.
+    #     Roughly a quarter of the particles are sparks, a tenth are the star-shaped flash, the rest fire.
+    spark, flash = "v.particle_random_2 > 0.74", "v.particle_random_2 < 0.1"
+    fx["astral:lmp_blast"] = _effect("astral:lmp_blast", {
+        "minecraft:emitter_initialization": {"creation_expression": "variable.radius = variable.radius ?? 3.0;"},
+        "minecraft:emitter_rate_instant": {"num_particles": 46},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_sphere": {"offset": [0, 0, 0], "radius": "v.radius * 0.12", "surface_only": False,
+                                           "direction": "outwards"},
+        # with this drag a particle comes to rest v0 / 5.5 from the centre: the ball fills out to about the radius
+        "minecraft:particle_initial_speed": "v.radius * Math.random(1.2, 6.0)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": "Math.random(-120, 120)"},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.42, 0.62)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 1.0, 0], "linear_drag_coefficient": 5.5},
+        "minecraft:particle_appearance_billboard": {
+            "size": [f"{spark} ? (0.07 + v.particle_random_1 * 0.07) * (1 - {AGE} * 0.7) : "
+                     f"v.radius * (0.14 + v.particle_random_1 * 0.16) * (0.55 + 0.75 * Math.sqrt({AGE}))"] * 2,
+            "facing_camera_mode": "lookat_xyz",
+            "uv": {**sheet, "uv": [f"{spark} ? {_sprite_px('spark')[0]} : ({flash} ? {_sprite_px('flash')[0]} : {_sprite_px('glow')[0]})", 0],
+                   "uv_size": [CELL, CELL]}},
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(WHITE, 1.0), 0.18: _c(PALE_AMBER, 1.0), 0.45: _c(AMBER, 0.85),
+                                                        0.75: _c(EMBER, 0.5), 1.0: [0.45, 0.1, 0.05, 0.0]}),
+    }, material="particles_add")
+
+    # --- what a blast leaves behind: a few dark puffs, rising
+    fx["astral:lmp_smoke"] = _effect("astral:lmp_smoke", {
+        "minecraft:emitter_rate_instant": {"num_particles": 7},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_sphere": {"offset": [0, 0.3, 0], "radius": 0.5, "surface_only": False,
+                                           "direction": ["Math.random(-0.35, 0.35)", 1, "Math.random(-0.35, 0.35)"]},
+        "minecraft:particle_initial_speed": "Math.random(0.5, 1.3)",
+        "minecraft:particle_initial_spin": {"rotation": "Math.random(0, 360)", "rotation_rate": "Math.random(-40, 40)"},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.9, 1.25)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.5, 0], "linear_drag_coefficient": 1.2},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.32 + v.particle_random_1 * 0.34) * (0.5 + {AGE} * 0.9)", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(SOOT, 0.0), 0.15: _c(SOOT, 0.55), 0.6: [0.24, 0.22, 0.25, 0.35],
+                                                        1.0: [0.32, 0.3, 0.33, 0.0]}),
+    })
+
+    # --- an armed charge: one or two small ember glints. Spawned twice a second, so it stays small.
+    comps = _burst(2, 0.18)
+    comps.update({
+        "minecraft:particle_initial_speed": "Math.random(0.1, 0.35)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.35, 0.5)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, 0.6, 0], "linear_drag_coefficient": 1},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.035 + v.particle_random_1 * 0.03) * (0.6 + 0.4 * Math.sin(v.particle_age * 900 + v.particle_random_2 * 360))", "spark"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(PALE_AMBER, 0.0), 0.2: _c(AMBER, 0.9), 0.7: _c(EMBER, 0.7),
+                                                        1.0: _c(EMBER, 0.0)}),
+    })
+    fx["astral:lmp_mark"] = _effect("astral:lmp_mark", comps)
+
+    # --- where a haze bubble is: a shimmer of warm air you could talk yourself out of having seen
+    fx["astral:lmp_haze"] = _effect("astral:lmp_haze", {
+        "minecraft:emitter_rate_instant": {"num_particles": 2},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_sphere": {"offset": [0, 0.3, 0], "radius": 0.22, "surface_only": False, "direction": [0, 1, 0]},
+        "minecraft:particle_initial_speed": "Math.random(0.15, 0.35)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.5, 0.65)"},
+        "minecraft:particle_motion_dynamic": {"linear_drag_coefficient": 0.5},
+        "minecraft:particle_appearance_billboard": _billboard(
+            [f"(0.2 + v.particle_random_1 * 0.14) * (0.7 + {AGE} * 0.5)", f"(0.28 + v.particle_random_1 * 0.18) * (0.7 + {AGE} * 0.5)"],
+            "wisp", "rotate_xyz"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: [1.0, 0.96, 0.9, 0.0], 0.3: [1.0, 0.96, 0.9, 0.10], 1.0: [1.0, 0.92, 0.82, 0.0]}),
+    })
+
+    # --- behind a cinder moth: two or three embers, falling
+    fx["astral:lmp_moth_trail"] = _effect("astral:lmp_moth_trail", {
+        "minecraft:emitter_rate_instant": {"num_particles": 3},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_sphere": {"offset": [0, 0.15, 0], "radius": 0.1, "surface_only": False,
+                                           "direction": ["Math.random(-0.4, 0.4)", -1, "Math.random(-0.4, 0.4)"]},
+        "minecraft:particle_initial_speed": "Math.random(0.2, 0.6)",
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "Math.random(0.35, 0.5)"},
+        "minecraft:particle_motion_dynamic": {"linear_acceleration": [0, -3.5, 0], "linear_drag_coefficient": 1},
+        "minecraft:particle_appearance_billboard": _billboard(
+            f"(0.03 + v.particle_random_1 * 0.03) * (1 - {AGE} * 0.7)", "glow"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(PALE_AMBER, 1.0), 0.3: _c(AMBER, 0.95), 0.8: _c(EMBER, 0.6),
+                                                        1.0: [0.5, 0.12, 0.05, 0.0]}),
+    })
+
+    # --- LAST LIGHT, the rewind: a ring of pale motes at variable.radius that winds itself back in to the centre
+    #     over variable.life seconds, turning against the clock. One in eight is a little clock face and a third
+    #     are tick-mark dashes; every sprite also spins backwards, so the hands on the faces run the wrong way.
+    clock, dash = "v.particle_random_2 < 0.12", "v.particle_random_2 < 0.42"
+    r = f"v.radius * (1 - Math.pow({AGE}, 2)) * (0.86 + v.particle_random_3 * 0.14)"
+    ang = f"(v.particle_random_1 * 360 - {AGE} * 420)"
+    fx["astral:lmp_rewind"] = _effect("astral:lmp_rewind", {
+        "minecraft:emitter_initialization": {
+            "creation_expression": "variable.radius = variable.radius ?? 6.0; variable.life = variable.life ?? 0.8;"},
+        "minecraft:emitter_rate_instant": {"num_particles": 40},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_point": {"offset": [0, 0, 0]},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "v.life"},
+        "minecraft:particle_motion_parametric": {
+            "relative_position": [f"Math.cos({ang}) * {r}", f"(v.particle_random_4 - 0.5) * 1.6 * (1 - {AGE})", f"Math.sin({ang}) * {r}"],
+            "rotation": "v.particle_random_1 * 360 - v.particle_age * 720"},
+        "minecraft:particle_appearance_billboard": {
+            "size": [f"({clock} ? 0.2 : ({dash} ? 0.15 : 0.06 + v.particle_random_3 * 0.05)) * Math.min(1, {AGE} * 8) * (1 - Math.pow({AGE}, 6))"] * 2,
+            "facing_camera_mode": "lookat_xyz",
+            "uv": {**sheet, "uv": [f"{clock} ? {_sprite_px('clock')[0]} : {_sprite_px('streak')[0]}",
+                                   f"{dash} ? {_sprite_px('streak')[1]} : {_sprite_px('mote')[1]}"],
+                   "uv_size": [CELL, CELL]}},
+        "minecraft:particle_appearance_tinting": _tint({0.0: _c(PALE_AMBER, 0.0), 0.12: _c(PALE_AMBER, 0.9), 0.7: _c(AMBER, 0.9),
+                                                        0.95: _c(WHITE, 1.0), 1.0: _c(WHITE, 0.0)}),
+    })
+
+    # --- a creature snapped back to where it was: a pale column, two blocks tall, there and gone (spawn at its feet)
+    fx["astral:lmp_rewind_mark"] = _effect("astral:lmp_rewind_mark", {
+        "minecraft:emitter_rate_instant": {"num_particles": 2},
+        "minecraft:emitter_lifetime_once": {"active_time": 0.1},
+        "minecraft:emitter_shape_point": {"offset": [0, 1.0, 0]},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": "0.3 + v.particle_random_1 * 0.1"},
+        "minecraft:particle_appearance_billboard": _billboard(
+            [f"(0.44 - v.particle_random_1 * 0.16) * (1 - {AGE} * 0.85)", f"1.0 + {AGE} * 0.15"], "glow", "lookat_y"),
+        "minecraft:particle_appearance_tinting": _tint({0.0: [1.0, 0.98, 0.9, 0.9], 0.4: _c(PALE_AMBER, 0.55), 1.0: _c(AMBER, 0.0)}),
+    })
+    return fx
+
+
 def obelisk_dust() -> dict:
     """Ring of stone dust thrown out when the obelisk lands."""
     return _effect("astral:obelisk_dust", {
@@ -562,6 +703,8 @@ def build(rp_dir: str) -> List[str]:
     fx["astral:obelisk_dust"] = obelisk_dust()
     fx.update(recoloured("mnd", ROSE_PALETTE))
     fx.update(mender_effects())
+    fx.update(recoloured("lmp", EMBER_PALETTE))
+    fx.update(lamplighter_effects())
     os.makedirs(os.path.join(rp_dir, "particles"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "textures", "particle"), exist_ok=True)
     os.makedirs(os.path.join(rp_dir, "fogs"), exist_ok=True)
