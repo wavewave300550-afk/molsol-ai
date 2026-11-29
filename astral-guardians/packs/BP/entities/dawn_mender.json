@@ -82,7 +82,6 @@
       },
       "minecraft:body_rotation_always_follows_head": {},
       "minecraft:transient": {}
-    },
-    "events": {}
+    }
   }
 }

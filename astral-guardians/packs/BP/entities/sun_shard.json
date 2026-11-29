@@ -36,7 +36,6 @@
       },
       "minecraft:fire_immune": {},
       "minecraft:transient": {}
-    },
-    "events": {}
+    }
   }
 }

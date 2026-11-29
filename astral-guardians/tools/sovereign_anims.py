@@ -259,7 +259,7 @@ def prop_animations() -> List[Anim]:
 
 
 def prop_client_entity(ident: str, geometry: str, texture: str, animation: str, particles: dict = None) -> dict:
-    return {"format_version": "1.10.0", "minecraft:client_entity": {"description": {
+    description = {
         "identifier": ident,
         "materials": {"default": "entity_emissive_alpha"},
         "textures": {"default": texture},
@@ -267,5 +267,8 @@ def prop_client_entity(ident: str, geometry: str, texture: str, animation: str, 
         "animations": {"main": animation},
         "scripts": {"animate": ["main"], "should_update_effects_offscreen": "1.0"},
         "render_controllers": ["controller.render.astral.prop"],
-        "particle_effects": particles or {},
-    }}}
+    }
+    # Bedrock rejects an EMPTY particle_effects object ("Node has too few children"): leave the key out
+    if particles:
+        description["particle_effects"] = dict(particles)
+    return {"format_version": "1.10.0", "minecraft:client_entity": {"description": description}}

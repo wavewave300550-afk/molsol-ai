@@ -210,6 +210,9 @@ def check_entity(name: str, guardian: bool) -> dict:
 
     ce = load(os.path.join(RP, "entity", f"{name}.entity.json"))["minecraft:client_entity"]["description"]
     ok(ce["identifier"] == ident, f"{name}: client entity identifier mismatch")
+    for key, value in ce.items():
+        # seen in the game's content log: "particle_effects | Node has too few children (0 < 1)"
+        ok(not (isinstance(value, (dict, list)) and len(value) == 0), f"{name}: client entity has an empty '{key}' (the game rejects empty nodes)")
     geo = load(os.path.join(RP, "models", "entity", f"{name}.geo.json"))["minecraft:geometry"][0]
     gd = geo["description"]
     ok(ce["geometry"]["default"] == gd["identifier"], f"{name}: client entity geometry does not match the .geo.json")

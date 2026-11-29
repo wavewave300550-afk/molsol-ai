@@ -544,5 +544,5 @@ def prop_client_entity(name: str) -> dict:
         "animations": {**anims, "life": prop_controller_id(name)},
         "scripts": {"animate": ["life"], "should_update_effects_offscreen": "1.0"},
         "render_controllers": [PROP_RENDER_CONTROLLER],
-        "particle_effects": {},
+        # no particle_effects key: Bedrock rejects an empty one ("Node has too few children")
     }}}

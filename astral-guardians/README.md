@@ -2,7 +2,7 @@
 
 แอดออนแนว "วิญญาณผู้พิทักษ์ที่ลอยอยู่ข้างหลังผู้เล่นและออกหมัดแทนเรา" สำหรับ Minecraft Bedrock
 ประกอบด้วย **Guardian Framework แบบ Modular** และ guardian ห้าตัว:
-**No.001 — MIDNIGHT SENTINEL**, **No.002 — NOON SOVEREIGN**, **No.003 — DAWN MENDER**, **No.004 — DUSK LAMPLIGHTER** และ **No.005 — VERNAL WARDEN** (เวอร์ชัน 1.5.0)
+**No.001 — MIDNIGHT SENTINEL**, **No.002 — NOON SOVEREIGN**, **No.003 — DAWN MENDER**, **No.004 — DUSK LAMPLIGHTER** และ **No.005 — VERNAL WARDEN** (เวอร์ชัน 1.5.1)
 
 **ไฟล์สำหรับติดตั้ง:** [`dist/AstralGuardians.mcaddon`](dist/AstralGuardians.mcaddon)
 (มี `.mcpack` แยก BP / RP ในโฟลเดอร์เดียวกันด้วย)
