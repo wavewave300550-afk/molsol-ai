@@ -435,6 +435,42 @@ if check(oa is not None, "armor override present"):
     for key in ("geometry", "materials", "textures"):
         check(va[key] == oa[key], f"armor override keeps vanilla {key}")
 
+# ----------------------------------------------------------------------------- what a real client rejected (Content Log, v1.5.0)
+# 1. a keyframe value must be an array or an object, never a bare number / string;
+# 2. "lerp_mode": "catmullrom" keyframes must hold constants ("Precomputed cubic interpolation
+#    requires keyframes have constant data") - any Molang in such a channel rejects the animation;
+# 3. an empty object where the schema wants at least one child ("Node has too few children").
+def _kf_molang(v):
+    if isinstance(v, str):
+        return True
+    if isinstance(v, list):
+        return any(isinstance(x, str) for x in v)
+    if isinstance(v, dict):
+        return any(_kf_molang(x) for k, x in v.items() if k != "lerp_mode")
+    return False
+
+
+for f in glob.glob(os.path.join(RP, "animations", "**", "*.json"), recursive=True):
+    for name, a in load(f).get("animations", {}).items():
+        for bn, b in a.get("bones", {}).items():
+            for ch, v in b.items():
+                if not isinstance(v, dict):
+                    continue
+                check(all(isinstance(kv, (list, dict)) for kv in v.values()),
+                      f"{name}.{bn}.{ch}: every keyframe value is an array or an object (the client rejects bare numbers)")
+                smooth = any(isinstance(kv, dict) and kv.get("lerp_mode") == "catmullrom" for kv in v.values())
+                check(not (smooth and any(_kf_molang(kv) for kv in v.values())),
+                      f"{name}.{bn}.{ch}: catmullrom keyframes hold constants only (no Molang)")
+                for kv in v.values():
+                    for arr in ([kv] if isinstance(kv, list) else [x for k, x in kv.items() if k in ("pre", "post")] if isinstance(kv, dict) else []):
+                        check(isinstance(arr, list) and len(arr) == 3, f"{name}.{bn}.{ch}: keyframe vectors have three components")
+for kind, key in (("entity", "minecraft:client_entity"), ("attachables", "minecraft:attachable")):
+    for f in glob.glob(os.path.join(RP, kind, "**", "*.json"), recursive=True):
+        desc = load(f)[key]["description"]
+        for k, v in desc.items():
+            check(not (isinstance(v, (dict, list)) and len(v) == 0),
+                  f"{desc['identifier']}: '{k}' is not empty (the client rejects an empty node)")
+
 # ----------------------------------------------------------------------------- entities
 entities = {}
 for f in glob.glob(os.path.join(BP, "entities", "**", "*.json"), recursive=True):

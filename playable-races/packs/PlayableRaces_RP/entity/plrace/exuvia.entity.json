@@ -22,7 +22,6 @@
      "settle"
     ]
    },
-   "particle_effects": {},
    "render_controllers": [
     "controller.render.plrace.form",
     "controller.render.plrace.form_cutout"

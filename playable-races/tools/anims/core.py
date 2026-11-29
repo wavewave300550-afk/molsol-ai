@@ -100,8 +100,9 @@ class Anim:
             out["anim_time_update"] = self.time_update
         if self.blend:
             out["blend_weight"] = self.blend
-        if self.bones:
-            out["bones"] = self.bones
+        if self.bones:   # normalised on the way out, so keys edited after bone() are covered too
+            out["bones"] = {bn: {ch: (_safe_keys(v) if isinstance(v, dict) else v) for ch, v in b.items()}
+                            for bn, b in self.bones.items()}
         if self.particles:
             out["particle_effects"] = {k: (v[0] if len(v) == 1 else v) for k, v in self.particles.items()}
         return out
@@ -112,6 +113,124 @@ def _chan(v):
     if isinstance(v, dict):
         return {f"{float(k):.4g}" if not isinstance(k, str) else k: _vec(x) for k, x in sorted(v.items(), key=lambda kv: float(kv[0]))}
     return _vec(v)
+
+
+# ----------------------------------------------------------------------------- keyframes the game accepts
+#
+# Found in a real client's Content Log (v1.5.0, iOS):
+#   * a keyframe value must be an array or an object - a bare number ("0.5": 1.2) is rejected
+#     ("unknown child schema option type. Allowed types: 'array' 'object'");
+#   * "lerp_mode": "catmullrom" keys must hold constants - one Molang string anywhere in such a
+#     channel rejects the animation ("Precomputed cubic interpolation requires keyframes have
+#     constant data").
+# So every keyframe channel is normalised here: scalars become [s, s, s], and a smooth channel
+# that carries Molang is re-sampled into dense LINEAR keys along the same Catmull-Rom curve
+# (each component is `a + b * <factor>`: the numbers a, b follow the curve, the factor stays).
+
+RESAMPLE_STEP = 0.025
+
+
+def _has_molang(v) -> bool:
+    if isinstance(v, str):
+        return True
+    if isinstance(v, list):
+        return any(isinstance(x, str) for x in v)
+    if isinstance(v, dict):
+        return any(_has_molang(x) for k, x in v.items() if k != "lerp_mode")
+    return False
+
+
+def _top_level_sum(expr: str) -> bool:
+    """True if `expr` has a +, - or ?: outside parentheses (then `b * expr` is not one factor)."""
+    depth = 0
+    for i, ch in enumerate(expr):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and ch in "+-?" and i > 0:
+            return True
+    return False
+
+
+_AFF = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*\*\s*(.+?)\s*$")
+
+
+def _affine(c):
+    """A keyframe component as (a, b, factor): a + b * factor.  None if it has another form."""
+    if isinstance(c, (int, float)):
+        return float(c), 0.0, None
+    m = _AFF.match(c)
+    if m and not _top_level_sum(m.group(2)):
+        return 0.0, float(m.group(1)), m.group(2)
+    return None
+
+
+def _cr(ts, vals, t):
+    """Catmull-Rom through (ts, vals) at t - the same curve as anims.life.catmull."""
+    if t <= ts[0]:
+        return vals[0]
+    if t >= ts[-1]:
+        return vals[-1]
+    i = max(k for k in range(len(ts)) if ts[k] <= t)
+    t0, t1 = ts[i], ts[i + 1]
+    u = (t - t0) / (t1 - t0)
+    p1, p2 = vals[i], vals[i + 1]
+    p0 = vals[i - 1] if i > 0 else p1
+    p3 = vals[i + 2] if i + 2 < len(ts) else p2
+    return 0.5 * ((2 * p1) + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u ** 3)
+
+
+def _num(x: float):
+    return round(float(x), 3) + 0.0
+
+
+def _safe_keys(keys: dict) -> dict:
+    # 1. every keyframe value an array (or an object holding arrays)
+    def arr(v):
+        if isinstance(v, (int, float, str)):
+            return [v, v, v]
+        return v
+    out = {}
+    for t, v in keys.items():
+        if isinstance(v, dict):
+            out[t] = {k: (arr(x) if k in ("pre", "post") else x) for k, x in v.items()}
+        else:
+            out[t] = arr(v)
+    smooth = any(isinstance(v, dict) and v.get("lerp_mode") == "catmullrom" for v in out.values())
+    if not (smooth and any(_has_molang(v) for v in out.values())):
+        return out
+    # 2. smooth + Molang: re-sample to linear keys along the same curve
+    ts = [float(t) for t in out]
+    posts = [(v["post"] if isinstance(v, dict) else v) for v in out.values()]
+    comps = []
+    for i in range(3):
+        parts = [_affine(p[i]) for p in posts]
+        factors = {f for prt in parts if prt for f in [prt[2]] if f}
+        if any(prt is None for prt in parts) or len(factors) > 1:
+            comps = None
+            break
+        comps.append(([prt[0] for prt in parts], [prt[1] for prt in parts], next(iter(factors), None)))
+    if comps is None:   # some other form: keep the keys, straight lines between them
+        return {t: (v["post"] if isinstance(v, dict) else v) for t, v in out.items()}
+    grid = set(ts)
+    k = 1
+    while ts[0] + k * RESAMPLE_STEP < ts[-1]:
+        grid.add(round(ts[0] + k * RESAMPLE_STEP, 4))
+        k += 1
+    res = {}
+    for t in sorted(grid):
+        vec = []
+        for a_vals, b_vals, factor in comps:
+            a, b = _cr(ts, a_vals, t), (_cr(ts, b_vals, t) if factor else 0.0)
+            if not factor or abs(b) < 5e-4:
+                vec.append(_num(a))
+            elif abs(a) < 5e-4:
+                vec.append(f"{n(b)} * {factor}")
+            else:
+                vec.append(f"{n(a)} {'-' if b < 0 else '+'} {n(abs(b))} * {factor}")
+        res[f"{t:.4g}"] = vec
+    return res
 
 
 def _vec(v):

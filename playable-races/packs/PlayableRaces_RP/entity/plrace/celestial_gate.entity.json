@@ -21,7 +21,6 @@
      "idle"
     ]
    },
-   "particle_effects": {},
    "render_controllers": [
     "controller.render.plrace.form"
    ],

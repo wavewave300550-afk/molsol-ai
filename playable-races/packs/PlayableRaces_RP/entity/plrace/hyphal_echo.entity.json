@@ -21,7 +21,6 @@
      "drift"
     ]
    },
-   "particle_effects": {},
    "render_controllers": [
     "controller.render.plrace.echo",
     "controller.render.plrace.echo_cutout"
