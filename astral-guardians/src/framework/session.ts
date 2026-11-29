@@ -375,6 +375,7 @@ export class GuardianSession {
         this.frozen = freeze.isFrozenId(this.playerId);
         if (this.pendingReady.size > 0) this.announceReady(now);
         if (this.state === "dormant") return;
+        if (!this.player.isValid) return; // the owner is between dimensions (or leaving): wait
         const g = this.entity;
         if (!g || !g.isValid) {
             this.dismiss();

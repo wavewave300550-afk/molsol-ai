@@ -128,6 +128,8 @@ framework.register(EmberWolf);   // No.003
 | guardian ไม่ว่าง | `s.sealed = "ข้อความ"` — ระหว่างนี้สกิลและการโจมตีตามถูกปฏิเสธพร้อมแสดงข้อความ (ล้างด้วย `undefined`) |
 | ดักดาเมจก่อนเกิด | `framework.onHurtBefore(ev => boolean)` — ทำงานใน before-event (อ่านอย่างเดียว ต้อง `system.run` ก่อนแก้ไขโลก) |
 | ย้อนสถานะ | `rewind.record(player, radius, now)` วินาทีละครั้ง แล้ว `rewind.apply(player, span, radius, always)`; บล็อกใช้ `ledger.undoSince(...)` ให้เอง |
+| ยืมบล็อกออกจากโลก | `startLoans()` (ครั้งเดียวตอนโหลดโมดูล), `borrowBlock(block)` → `Loan`, `returnBlock(loan)` — คืนเป็นบล็อกเดิมหรือเป็นไอเทมของมันเองครั้งเดียวเสมอ และจดลงข้อมูลโลกข้ามการรีสตาร์ต |
+| ระยะ raycast | **เกมอ่าน `maxDistance` ของ raycast เป็นจำนวนเต็ม (ปัดเศษทิ้ง)** ให้ใช้ `vec.rayReach(ระยะ)` แล้วตรวจระยะจริงจากผลที่ได้เอง |
 | สิ่งก่อสร้างชั่วคราว | `ledger.newCage(onDissolve)` → `ledger.buildCage(dim, cells, lifetimeTicks, cage)` — วางบล็อก `astral:mended_stone` (ไม่ดรอป หายเอง) เฉพาะในช่องอากาศ/ของเหลว แล้วคืนของเดิมเมื่อหมดเวลา |
 | ข้อความสั้นบน Action Bar | `s.notify(text, now)` และ `hudStatus(session, now)` ในนิยาม |
 | เก็บสถานะเฉพาะตัว | `s.data` (Map) |

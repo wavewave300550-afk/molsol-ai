@@ -242,8 +242,11 @@ function settleSprouts(): void {
 
 function aimedBlock(player: Player, reach: number) {
     try {
-        const hit = player.getBlockFromViewDirection({ maxDistance: reach, includeLiquidBlocks: false, includePassableBlocks: false });
-        return hit?.block;
+        // raycast distances are whole blocks to the engine (vec.rayReach); the real reach is checked on the hit
+        const hit = player.getBlockFromViewDirection({ maxDistance: vec.rayReach(reach), includeLiquidBlocks: false, includePassableBlocks: false });
+        if (!hit) return undefined;
+        const point = vec.add(hit.block.location, hit.faceLocation);
+        return vec.distance(player.getHeadLocation(), point) <= reach + 0.3 ? hit.block : undefined;
     } catch {
         return undefined;
     }
@@ -351,7 +354,8 @@ const seed: AbilityDefinition = {
 
 function patientFor(owner: Player): Entity {
     try {
-        for (const hit of owner.getEntitiesFromViewDirection({ maxDistance: TUNING.graft.range })) {
+        for (const hit of owner.getEntitiesFromViewDirection({ maxDistance: vec.rayReach(TUNING.graft.range) })) {
+            if (hit.distance > TUNING.graft.range) continue;
             if (isLiving(owner, hit.entity)) return hit.entity;
         }
     } catch {

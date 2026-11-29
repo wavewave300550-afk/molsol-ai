@@ -525,7 +525,7 @@ export class Entity {
     this.__check("getEntitiesFromViewDirection");
     const eye = this.getHeadLocation();
     const d = this.getViewDirection();
-    const max = o.maxDistance ?? 64;
+    const max = Math.trunc(o.maxDistance ?? 64); // int32 to the engine: the fraction is dropped
     const out = [];
     for (const e of this.dimension.__all()) {
       if (e === this) continue;
@@ -768,7 +768,7 @@ class Dimension {
     reading("getBlockFromRay");
     finite(origin, "ray origin");
     finite(dir, "ray direction");
-    const max = o.maxDistance ?? 64;
+    const max = Math.trunc(o.maxDistance ?? 64); // int32 to the engine: the fraction is dropped
     let best;
     for (const w of this.__walls) {
       const d = dir[w.axis];
