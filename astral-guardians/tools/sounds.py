@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 sounds - the complete, original sound set of Astral Guardians (guardian No.001,
-MIDNIGHT SENTINEL, No.002, NOON SOVEREIGN, No.003, DAWN MENDER, and No.004, DUSK
-LAMPLIGHTER), synthesized from nothing but maths.
+MIDNIGHT SENTINEL, No.002, NOON SOVEREIGN, No.003, DAWN MENDER, No.004, DUSK
+LAMPLIGHTER, and No.005, VERNAL WARDEN), synthesized from nothing but maths.
 
 Every file is built in Python/numpy: there are no samples, no downloaded audio and
-nothing copied from anywhere. The only non-procedural inputs are eight small speech
+nothing copied from anywhere. The only non-procedural inputs are ten small speech
 stems (tools/voice_stems/*.wav) that were generated with espeak-ng and are
 re-processed here into the guardians' voices; if a stem is missing the build
 re-creates it by calling espeak-ng with the same arguments.
@@ -128,6 +128,21 @@ SOUND_EVENTS: Dict[str, dict] = {
     "astral.lmp_trigger_voice":      _event(["lmp_trigger_voice"], 1.0, 48.0),
     "astral.lmp_trigger_blast":      _event(["lmp_trigger_blast"], 1.0, 48.0),
     "astral.lmp_rewind":             _event(["lmp_rewind"], 1.0, 48.0),
+    # guardian No.005, VERNAL WARDEN
+    "astral.vrn_name_voice":         _event(["vrn_name_voice"]),
+    "astral.vrn_barrage_voice":      _event(["vrn_barrage_voice"]),
+    "astral.vrn_barrage_end_voice":  _event(["vrn_barrage_end_voice"]),
+    "astral.vrn_life":               _event(["vrn_life"]),
+    "astral.vrn_revert":             _event(["vrn_revert"]),
+    "astral.vrn_bite":               _event(["vrn_bite1", "vrn_bite2"]),
+    "astral.vrn_grow":               _event(["vrn_grow"]),
+    "astral.vrn_snare":              _event(["vrn_snare1", "vrn_snare2"]),
+    "astral.vrn_heal":               _event(["vrn_heal"]),
+    "astral.vrn_bloom":              _event(["vrn_bloom"]),
+    "astral.vrn_reflect":            _event(["vrn_reflect1", "vrn_reflect2"]),
+    "astral.vrn_overload_voice":     _event(["vrn_overload_voice"], 1.0, 48.0),
+    "astral.vrn_overload_hit":       _event(["vrn_overload_hit"], 1.0, 48.0),
+    "astral.vrn_heartbeat":          _event(["vrn_heartbeat"], 1.0, 48.0),
 }
 
 # Timing contract of the barrage cry: syllable k starts at BARRAGE_T0 + k * BARRAGE_STEP.
@@ -2543,6 +2558,480 @@ def snd_lmp_rewind() -> np.ndarray:
     return finalize(out, 1.60, -17.5, 0.004, 0.100)
 
 
+# ============================================================================= guardian No.005
+# VERNAL WARDEN - an original character: a calm, strong keeper of living wood and gold
+# leaf, a guardian of spring that wakes life in whatever it touches.
+# New code with its own random streams; nothing above is touched.
+#
+# Fifth voice of the pack: mid-pitched (speech ~135 Hz, cries 140-210 Hz), ROUND and dark -
+# its cries are built on /w/ and /o/ (low second formant), the glottal source is soft-edged,
+# the top end is rolled off. It is heard through a hollow trunk (four low body resonances
+# at 235 / 470 / 820 / 1340 Hz, far lower and warmer than the Lamplighter's lantern) with
+# a rustle of leaves under it and a small dark room around it.
+# Materials: creaking green wood (stick-slip pulse trains through wood resonances),
+# rustling leaves, wooden knocks, marimba-like sap drops, an invented chirp, a heartbeat.
+
+VRN_STEMS = {
+    "vernal_warden": (["-v", "en-us+m7", "-s", "135", "-p", "70"], "Vernal Warden."),
+    "quickening":    (["-v", "en-us+m7", "-s", "115", "-p", "70"], "Quickening!"),
+}
+VRN_SCALE = 0.97
+VRN_W = [(300.0, 70.0), (640.0, 90.0), (2250.0, 160.0), (3200.0, 230.0)]      # /w/
+VRN_O = [(520.0, 80.0), (880.0, 95.0), (2450.0, 160.0), (3250.0, 230.0)]      # /o/
+VRN_LIFE_POP = 0.350                                             # the pop of vrn_life (s)
+VRN_BLOOM_SPARKLE = 0.500                                        # first sparkle of vrn_bloom (s)
+VRN_HEART_LUB = 0.004                                            # lub of vrn_heartbeat (s)
+VRN_HEART_DUB = 0.280                                            # dub of vrn_heartbeat (s)
+VRN_OVERLOAD_BEAT = 0.800                                        # the first, oversized heartbeat in vrn_overload_hit (s)
+
+
+def _vrn_stem(name: str) -> Tuple[np.ndarray, int]:
+    """Raw espeak-ng rendering of one of the Warden's lines (stem file, else espeak-ng), trimmed."""
+    path = os.path.join(HERE, "voice_stems", name + ".wav")
+    if os.path.isfile(path):
+        x, sr = sf.read(path, dtype="float64", always_2d=False)
+    else:
+        args, text = VRN_STEMS[name]
+        exe = shutil.which("espeak-ng") or "/usr/bin/espeak-ng"
+        if not os.path.isfile(exe):
+            raise RuntimeError("voice stem %s is missing and espeak-ng is not installed" % path)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = os.path.join(tmp, name + ".wav")
+            subprocess.run([exe, *args, "-w", wav, text], check=True, capture_output=True)
+            x, sr = sf.read(wav, dtype="float64", always_2d=False)
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    x = x / np.max(np.abs(x))
+    loud = np.flatnonzero(np.abs(x) > 0.02)
+    return x[max(0, int(loud[0]) - int(0.006 * sr)): min(len(x), int(loud[-1]) + int(0.03 * sr))], int(sr)
+
+
+@lru_cache(maxsize=None)
+def _trunk_ir() -> np.ndarray:
+    """Impulse response of a hollow trunk: four low, short body resonances."""
+    n = n_(0.090)
+    t = tgrid(n)
+    ir = np.zeros(n)
+    for f, a, tau in ((235.0, 1.0, 0.012), (470.0, 0.8, 0.010), (820.0, 0.6, 0.008), (1340.0, 0.35, 0.006)):
+        ir += a * np.exp(-t / tau) * np.sin(2.0 * np.pi * f * t)
+    ir = end_fade(ir, 0.015)
+    ir /= np.sqrt(np.sum(ir ** 2))
+    ir.setflags(write=False)
+    return ir
+
+
+def leaf_rustle(rng: np.random.Generator, n: int, fc, width: float = 0.6, density: float = 240.0, nfft: int = 256) -> np.ndarray:
+    """Leaves: a noise band (centre fc: Hz or a function of time) broken into many tiny,
+    irregular crinkles (`density` per second)."""
+    band = (lambda tt, f: logband(f, fc(tt), width)) if callable(fc) else (lambda tt, f: logband(f, fc, width))
+    y = shaped_noise(rng, n, band, nfft=nfft)
+    imp = (rng.uniform(size=n + 512) < density / SR) * rng.uniform(0.3, 1.0, n + 512)
+    env = lp(imp, 45.0, 1)[512:]
+    return y * (0.12 + 0.88 * env / (np.max(env) + 1e-12))
+
+
+def wood_creak(rng: np.random.Generator, dur: float, r0: float, r1: float, p0: float = 1.0, p1: float = 1.0,
+               curve: float = 1.0, jitter: float = 0.35) -> np.ndarray:
+    """Green wood creaking: a stick-slip pulse train whose rate runs from r0 to r1 pulses per
+    second (irregular, like real fibres letting go) through four wood resonances whose
+    pitch runs from p0 to p1."""
+    n = n_(dur)
+    u = tgrid(n) / dur
+    rate = r0 * (r1 / r0) ** (u ** curve)
+    wob = lp(rng.standard_normal(n + 512), 25.0, 1)[512:]
+    cyc = phase_of(rate) / (2.0 * np.pi) + jitter * wob / (np.std(wob) + 1e-12)
+    k = np.floor(cyc).astype(np.int64)
+    hits = np.flatnonzero(np.diff(k, prepend=k[0]) > 0)
+    src = np.zeros(n)
+    src[hits] = rng.uniform(0.45, 1.0, len(hits))
+    pitch = p0 * (p1 / p0) ** u
+    y = np.zeros(n)
+    for f, bw, a in ((620.0, 90.0, 1.0), (1450.0, 150.0, 0.8), (2600.0, 240.0, 0.5), (3900.0, 320.0, 0.3)):
+        y += a * pk(hp(resonator(src, f * pitch, bw), 250.0, 2))
+    return y
+
+
+def wood_knock(rng: np.random.Generator, f0: float = 950.0, tau: float = 0.018, click: float = 0.6) -> np.ndarray:
+    """A woodblock-like knock: one clear hollow resonance, three weak overtones, a tiny click."""
+    fr = f0 * np.array([1.0, 1.92, 2.95, 4.30]) * rng.uniform(0.985, 1.015, 4)
+    y = modal(n_(min(0.20, tau * 7.0)), fr, [1.0, 0.35, 0.25, 0.12], tau * np.array([1.0, 0.5, 0.35, 0.25]), rng, attack=0.0002)
+    nb = noise_burst(rng, 0.003, 2000.0, 9000.0, 0.0005, 0.0001)
+    y[: len(nb)] += click * np.max(np.abs(y)) * pk(nb)
+    return pk(y)
+
+
+def sap_drop(rng: np.random.Generator, f0: float, tau: float = 0.11) -> np.ndarray:
+    """A drop of sap on wood: a soft marimba-like note (bar partials 1 : 3.98 : 9.3) that
+    starts 3 % sharp and settles within 15 ms - round and woody, nothing like a glass chime."""
+    n = n_(min(0.60, tau * 6.0))
+    t = tgrid(n)
+    warp = phase_of(1.0 + 0.03 * np.exp(-t / 0.006)) / (2.0 * np.pi)
+    return modal(n, [f0, 3.98 * f0, 9.3 * f0], [1.0, 0.20, 0.04], [tau, 0.35 * tau, 0.12 * tau], rng, attack=0.002, warp=warp)
+
+
+def critter_chirp(rng: np.random.Generator, pitch: float = 1.0) -> np.ndarray:
+    """An invented little animal call (no real species): a rising "pip" (2.6 -> 4.3 kHz in
+    55 ms) and, 30 ms later, a short falling trill (3.9 -> 3.1 kHz, 38 Hz warble)."""
+    out = np.zeros(n_(0.22))
+    m = n_(0.055)
+    tm = tgrid(m)
+    ph = phase_of(2600.0 * pitch * (4300.0 / 2600.0) ** (tm / 0.055))
+    put(out, (np.sin(ph) + 0.25 * np.sin(2.0 * ph)) * np.sin(np.pi * tm / 0.055) ** 0.7, 0.0, 1.0)
+    m = n_(0.110)
+    tm = tgrid(m)
+    f = 3900.0 * pitch * (3100.0 / 3900.0) ** (tm / 0.110) + 260.0 * np.sin(2.0 * np.pi * 38.0 * tm)
+    ph = phase_of(f)
+    trill = (np.sin(ph) + 0.2 * np.sin(2.0 * ph)) * (0.55 + 0.45 * np.cos(2.0 * np.pi * 38.0 * tm)) * np.sin(np.pi * tm / 0.110) ** 0.6
+    put(out, trill, 0.085, 0.8)
+    return pk(out)
+
+
+def _twig_cracks(rng: np.random.Generator, n: int, times, f_lo: float = 1500.0, f_hi: float = 6000.0, decay: float = 0.08) -> np.ndarray:
+    """Small dry cracks (twigs, thorns): 1-2 ms noise ticks, each with a short woody ring."""
+    out = np.zeros(n)
+    for tg in times:
+        fc = float(np.exp(rng.uniform(np.log(f_lo), np.log(f_hi))))
+        a = rng.uniform(0.35, 1.0) * math.exp(-max(0.0, tg) / decay)
+        put(out, pk(noise_burst(rng, 0.006, fc / 1.5, min(fc * 1.7, 15000.0), rng.uniform(0.0008, 0.0020), 0.0001)), tg, a)
+        put(out, wood_knock(rng, fc * 0.55, 0.004, 0.0), tg, 0.5 * a)
+    return out
+
+
+def warden_fx(x: np.ndarray, tag: str, *, wood: float = 0.50, rustle: float = 0.030, drive: float = 1.3,
+              room_db: float = -18.0, rt60: float = 0.32, tail: float = 0.20) -> np.ndarray:
+    """The Warden's voice treatment: the voice plus itself heard through a hollow trunk, a
+    little warmth (drive, low shelf), leaves rustling in time with the speech, a rolled-off
+    top, and a small dark room."""
+    rng = _rng("vrnfx:" + tag)
+    x = pk(hp(x, 90.0, 2))
+    n = len(x)
+    y = x.copy()
+    if wood:
+        y += wood * 0.9 * pk(signal.fftconvolve(x, _trunk_ir())[:n])
+    y = sat(pk(y), drive)
+    if rustle:
+        env = lp(np.abs(x), 15.0, 2)
+        y += rustle * 4.0 * pk(leaf_rustle(rng, n, 4200.0, 0.55, 260.0)) * (0.20 * float(np.max(env)) + env)
+    y = shelf(y, 250.0, 2.0)
+    y = peq(y, 1900.0, 1.5, 0.9)
+    y = shelf(y, 5500.0, -3.0, high=True)
+    y = lp(y, 8500.0, 2)
+    out = reverb(y, room_ir("vrn_voice", rt60, 0.010, 200.0, 4500.0, 0.45), room_db)
+    return out[: n + n_(tail)]
+
+
+def _vrn_speech(stem: str, tag: str, max_dur: float, level_db: float, **fx) -> np.ndarray:
+    x, sr = _vrn_stem(stem)
+    g = math.gcd(SR, sr)
+    y = np.concatenate([np.zeros(n_(0.004)), signal.resample_poly(x, SR // g, sr // g)])
+    y = warden_fx(y, tag, **fx)
+    return finalize(y, min(max_dur, len(y) / SR), level_db, 0.003, 0.070)
+
+
+def syl_woh(rng: np.random.Generator, f0: float, dur_v: float = 0.048, scale: float = VRN_SCALE, tilt: float = 2400.0,
+            rough: float = 0.04) -> np.ndarray:
+    """"WOH": voiced from sample 0 - 16 ms of /w/ opening into ~48 ms of round /o/, pitch
+    falling slightly. The first glottal closure falls about 1 ms after the start."""
+    wdur = 0.016
+    dur = wdur + dur_v
+    n = n_(dur)
+    t = tgrid(n)
+    track = [(_glide(n, fw, fo, 0.004, wdur + 0.010), bw) for (fw, _), (fo, bw) in zip(VRN_W, VRN_O)]
+    v = pk(_voiced(rng, dur, f0 * 1.02, f0 * 0.96, track, scale, att=0.0008, rel=0.012, breath=0.04, oq=0.58, skew=0.72,
+                   jitter=0.008, shimmer=0.04, tilt=tilt, rough=rough, phase0=0.38))
+    return v * (0.70 + 0.30 * smoothstep((t - 0.006) / wdur))
+
+
+def snd_vrn_name_voice() -> np.ndarray:
+    """"Vernal Warden." - espeak-ng stem (en-us+m7, f0 ~135 Hz) through the trunk treatment; calm."""
+    return _vrn_speech("vernal_warden", "vrn_name_voice", 1.20, -16.0, tail=0.14)
+
+
+def snd_vrn_barrage_voice() -> np.ndarray:
+    """30 round "WOH" syllables on the exact 100 ms grid (same contract as the other four
+    barrage cries), rising ~4 semitones and ~6 dB, with a small woodblock knock on every beat."""
+    rng = _rng("vrn_barrage_voice")
+    n = n_(3.05)
+    dry = np.zeros(n)
+    knocks = np.zeros(n)
+    for k in range(BARRAGE_COUNT):
+        v = k / (BARRAGE_COUNT - 1)
+        t0 = BARRAGE_T0 + k * BARRAGE_STEP                     # exact: no timing jitter
+        semis = 4.0 * v + rng.normal(0.0, 0.30)
+        gain = db(-6.0 + 6.0 * v ** 0.8 + rng.normal(0.0, 0.6))
+        syl = syl_woh(rng, 140.0 * 2.0 ** (semis / 12.0), dur_v=0.048 + rng.uniform(-0.004, 0.004),
+                      scale=VRN_SCALE * (1.0 + rng.normal(0.0, 0.015)), tilt=2100.0 + 1300.0 * v,
+                      rough=float(np.clip(0.04 + rng.normal(0.0, 0.02), 0.0, 0.12)))
+        put(dry, syl, t0, gain)
+        put(knocks, wood_knock(rng, 930.0 * (1.0 + 0.12 * v), 0.016), t0, 0.22 * db(-3.0 + 3.0 * v))
+    y = warden_fx(dry, "vrn_barrage_voice", wood=0.40, rustle=0.0, drive=1.6, room_db=-21.0, rt60=0.22, tail=0.0)
+    y = pk(y[:n]) + knocks
+    return finalize(y, 3.05, -16.0, 0.003, 0.040)
+
+
+def snd_vrn_barrage_end_voice() -> np.ndarray:
+    """The finisher: a full "HOH!" (breath, then 240 ms of /o/ rising to ~210 Hz and falling)
+    with wood splitting under it - one crack at 60 ms and a run of splinters after it."""
+    rng = _rng("vrn_barrage_end_voice")
+    h, dur_v = 0.028, 0.240
+    syl = np.zeros(n_(0.010 + h + dur_v + 0.030))
+    n = n_(dur_v)
+    t = tgrid(n) / dur_v
+    track = _formant_track(n, [(460.0, 0), (900.0, 0), (2450.0, 0), (3250.0, 0)], VRN_O,
+                           [(430.0, 0), (800.0, 0), (2400.0, 0), (3250.0, 0)], 0.025, 0.050, dur_v)
+    f0 = 166.0 + 46.0 * np.exp(-((t - 0.35) / 0.28) ** 2) - 8.0 * t
+    v = pk(_voiced(rng, dur_v, f0, None, track, VRN_SCALE, att=0.008, rel=0.025, breath=0.05, oq=0.58, skew=0.72, jitter=0.012,
+                   shimmer=0.06, tilt=3000.0, rough=0.10, phase0=0.38))
+    put(syl, v * (1.0 - 0.25 * t ** 2), 0.010 + h - 0.006)
+    put(syl, pk(_aspiration(rng, h + 0.020, VRN_O, VRN_SCALE, att=0.5, hp_cut=600.0)), 0.010, 0.22)
+    y = warden_fx(syl, "vrn_barrage_end_voice", rustle=0.0, drive=1.9, room_db=-14.0, rt60=0.42, tail=0.32)
+    out = np.zeros(n_(0.60))
+    put(out, pk(y), 0.0, 1.0)
+    TC = 0.060
+    put(out, pk(noise_burst(rng, 0.020, 900.0, 7000.0, 0.0035, 0.0002, order=3)), TC, 0.70)
+    put(out, wood_knock(rng, 520.0, 0.022, 0.3), TC, 0.55)
+    gaps = 0.014 * 0.80 ** np.arange(9)
+    put(out, 0.50 * pk(_twig_cracks(rng, n_(0.20), np.cumsum(gaps), 1200.0, 4500.0, 0.07)), TC)
+    return finalize(out, 0.60, -15.0, 0.003, 0.060)
+
+
+def snd_vrn_life() -> np.ndarray:
+    """Something coming alive: a stretchy creak of fast-growing wood whose pulses and pitch
+    both climb, a pop at 0.35 s, leaves settling, and at 0.58 s a small bright chirp."""
+    rng = _rng("vrn_life")
+    out = np.zeros(n_(0.90))
+    TP = VRN_LIFE_POP
+    cr = wood_creak(rng, TP - 0.012, 28.0, 150.0, 0.80, 1.55, curve=1.3)
+    tc = tgrid(len(cr)) / (TP - 0.012)
+    put(out, pk(end_fade(cr * (0.25 + 0.75 * tc ** 1.3) * smoothstep(tc / 0.06), 0.008)), PRE, 0.55)
+    m = n_(0.050)
+    tm = tgrid(m)
+    pop = np.sin(phase_of(380.0 * (1150.0 / 380.0) ** np.clip(tm / 0.016, 0.0, 1.0))) * env_exp(m, 0.011, 0.0006)
+    put(out, pk(pop), TP, 0.90)
+    put(out, pk(noise_burst(rng, 0.008, 1200.0, 6000.0, 0.0012, 0.0002)), TP, 0.45)
+    put(out, thump(0.06, 330.0, 170.0, 0.010, 0.014, 0.0006), TP, 0.45)
+    r = n_(0.24)
+    tr = tgrid(r)
+    put(out, pk(end_fade(leaf_rustle(rng, r, 4000.0, 0.6, 300.0) * np.exp(-tr / 0.07), 0.03)), TP + 0.010, 0.22)
+    put(out, critter_chirp(rng), 0.580, 0.42)
+    return finalize(out, 0.90, -18.0, 0.003, 0.080)
+
+
+def snd_vrn_revert() -> np.ndarray:
+    """The reverse: a quick inward creak (pulses slowing, pitch sinking, swelling) that stops
+    dead, then a stony "clop" at 0.30 s as the creature is a block again."""
+    rng = _rng("vrn_revert")
+    out = np.zeros(n_(0.50))
+    cr = wood_creak(rng, 0.27, 150.0, 34.0, 1.45, 0.80, curve=0.8)
+    tc = tgrid(len(cr)) / 0.27
+    put(out, pk(end_fade(cr * (0.20 + 0.80 * tc ** 1.6) * smoothstep(tc / 0.06), 0.006)), PRE, 0.55)
+    put(out, stone_clack(rng, rate=0.78, grit=0.6), 0.300, 0.95)
+    put(out, thump(0.09, 330.0, 160.0, 0.014, 0.022, 0.0006), 0.300, 0.55)
+    return finalize(out, 0.50, -19.5, 0.003, 0.050)
+
+
+def _vrn_bite(tag: str, rate: float) -> np.ndarray:
+    rng = _rng(tag)
+    out = np.zeros(n_(0.20))
+    put(out, wood_knock(rng, 1500.0 * rate, 0.006, 0.9), PRE, 1.00)               # jaws meeting
+    put(out, pk(noise_burst(rng, 0.004, 2500.0, 11000.0, 0.0008, 0.0001, order=3)), PRE, 0.70)
+    put(out, wood_knock(rng, 1150.0 * rate, 0.005, 0.6), PRE + 0.009, 0.45)
+    put(out, thump(0.05, 380.0 * rate, 190.0 * rate, 0.008, 0.012, 0.0005), PRE, 0.40)
+    times = 0.014 + np.sort(rng.uniform(0.0, 0.085, 6))
+    put(out, 0.45 * pk(_twig_cracks(rng, n_(0.15), times, 1600.0 * rate, 5500.0 * rate, 0.045)), PRE)
+    return finalize(out, 0.20, -18.0, 0.003, 0.035)
+
+
+def snd_vrn_bite1() -> np.ndarray:
+    """A small snapping bite: two wooden jaw clicks 9 ms apart with a bright snap, a little
+    mid thump, and six twiggy cracks in the next 90 ms."""
+    return _vrn_bite("vrn_bite1", 1.00)
+
+
+def snd_vrn_bite2() -> np.ndarray:
+    """Variant: about two semitones lower, different crunch."""
+    return _vrn_bite("vrn_bite2", 0.89)
+
+
+def snd_vrn_grow() -> np.ndarray:
+    """A bramble shooting up: four overlapping rising creaks, a rustle whose band climbs
+    2.5 -> 6 kHz, and thorny little clicks that get denser."""
+    rng = _rng("vrn_grow")
+    n = n_(0.70)
+    t = tgrid(n)
+    out = np.zeros(n)
+    for i, (t0, d) in enumerate(((0.0, 0.34), (0.08, 0.36), (0.17, 0.36), (0.27, 0.34))):
+        cr = wood_creak(rng, d, 36.0 + 8.0 * i, 170.0 + 20.0 * i, 0.85 + 0.12 * i, 1.55 + 0.15 * i, curve=1.2)
+        tc = tgrid(len(cr)) / d
+        put(out, pk(end_fade(cr * np.sin(np.pi * tc ** 0.8) ** 0.8, 0.02)), PRE + t0, 0.42)
+    rus = leaf_rustle(rng, n, lambda tt: 2500.0 * 2.4 ** np.clip(tt / 0.6, 0.0, 1.0), 0.6, 320.0)
+    out += pk(rus * smoothstep(t / 0.10) * (1.0 - smoothstep((t - 0.45) / 0.22))) * 0.30
+    times = 0.06 + 0.52 * rng.uniform(0.0, 1.0, 16) ** 0.7
+    out += 0.30 * pk(_twig_cracks(rng, n, times, 2500.0, 8000.0, 1e9))
+    return finalize(out, 0.70, -18.0, 0.003, 0.060)
+
+
+def _vrn_snare(tag: str, rate: float) -> np.ndarray:
+    rng = _rng(tag)
+    out = np.zeros(n_(0.30))
+    d = 0.135
+    cr = wood_creak(rng, d, 260.0 * rate, 95.0 * rate, 2.3 * rate, 1.9 * rate, curve=0.8, jitter=0.5)
+    tc = tgrid(len(cr)) / d
+    put(out, pk(end_fade(hp(cr, 1200.0, 2) * smoothstep(tc / 0.08) * (0.5 + 0.5 * tc), 0.004)), PRE, 0.70)
+    sc = leaf_rustle(rng, n_(d), 3600.0 * rate, 0.5, 900.0)
+    put(out, pk(end_fade(sc * smoothstep(tc / 0.10), 0.004)), PRE, 0.45)
+    put(out, wood_knock(rng, 1800.0 * rate, 0.005, 0.8), PRE + d + 0.004, 0.80)   # the tug when it holds
+    r = n_(0.12)
+    tr = tgrid(r)
+    put(out, pk(end_fade(leaf_rustle(rng, r, 4200.0, 0.6, 300.0) * np.exp(-tr / 0.035), 0.02)), PRE + d + 0.012, 0.18)
+    return finalize(out, 0.30, -20.5, 0.003, 0.040)
+
+
+def snd_vrn_snare1() -> np.ndarray:
+    """Thorns catching: 135 ms of dry scratch (fast stick-slip pulses through high wood
+    resonances plus crinkled noise, slowing as it grips), a small tug click, leaves settling."""
+    return _vrn_snare("vrn_snare1", 1.00)
+
+
+def snd_vrn_snare2() -> np.ndarray:
+    """Variant: a little lower and slower."""
+    return _vrn_snare("vrn_snare2", 0.88)
+
+
+def snd_vrn_heal() -> np.ndarray:
+    """Lush, gentle healing: a warm wooden hum (G3 / D4 / G4 / D5, beating pairs, swelling),
+    a leafy shimmer whose band climbs 2.5 -> 6.5 kHz, and three soft marimba-like sap drops
+    (G5, B5, D6 at 0.30 / 0.55 / 0.78 s)."""
+    rng = _rng("vrn_heal")
+    n = n_(1.10)
+    t = tgrid(n)
+    hum = np.zeros(n)
+    for f, a in ((196.0, 0.8), (293.66, 1.0), (392.0, 0.8), (587.33, 0.35)):
+        for det in (-0.8, 0.9):
+            hum += a * np.sin(2.0 * np.pi * (f + det) * t + rng.uniform(0.0, 2.0 * np.pi))
+    hum = sat(pk(hum), 1.4) * smoothstep(t / 0.35) * (1.0 - smoothstep((t - 0.70) / 0.36)) * (1.0 - 0.10 * np.sin(2.0 * np.pi * 4.0 * t))
+    out = pk(hum) * 0.50
+    out += 0.25 * pk(signal.fftconvolve(hum, _trunk_ir())[:n])
+    rus = leaf_rustle(rng, n, lambda tt: 2500.0 * 2.6 ** np.clip(tt / 1.0, 0.0, 1.0), 0.6, 420.0)
+    out += pk(rus * smoothstep(t / 0.30) * (1.0 - smoothstep((t - 0.70) / 0.36))) * 0.16
+    for f, td, a in ((783.99, 0.300, 0.34), (987.77, 0.550, 0.30), (1174.66, 0.780, 0.26)):
+        put(out, sap_drop(rng, f, 0.10), td, a)
+    y = reverb(out, room_ir("vrn_grove", 0.50, 0.012, 250.0, 6000.0, 0.5), -16.0)
+    return finalize(y, 1.10, -18.3, 0.004, 0.120)
+
+
+def snd_vrn_bloom() -> np.ndarray:
+    """A big flower opening: a soft unfurling rustle, a flute-like tone gliding up an octave
+    (G4 -> G5), and from 0.50 s six tiny high sap-drop pings."""
+    rng = _rng("vrn_bloom")
+    n = n_(0.80)
+    t = tgrid(n)
+    rus = leaf_rustle(rng, n, lambda tt: 1800.0 * 2.3 ** np.clip(tt / 0.5, 0.0, 1.0), 0.6, 260.0)
+    out = pk(rus * np.sin(np.pi * np.clip(t / 0.62, 0.0, 1.0)) ** 1.5) * 0.50
+    ph = phase_of(392.0 * 2.0 ** (smoothstep(t / 0.50)) * (1.0 + 0.004 * np.sin(2.0 * np.pi * 5.5 * t)))
+    tone = (np.sin(ph) + 0.30 * np.sin(2.0 * ph + 0.5) + 0.08 * np.sin(3.0 * ph)) * smoothstep(t / 0.20) * np.exp(-np.maximum(t - 0.46, 0.0) / 0.11)
+    out += pk(tone) * 0.40
+    TS = VRN_BLOOM_SPARKLE
+    notes = np.array([2637.0, 3136.0, 3520.0, 3951.1, 4698.6, 5274.0])[rng.permutation(6)]
+    for f, dt in zip(notes, (0.0, 0.030, 0.055, 0.085, 0.120, 0.160)):
+        put(out, sap_drop(rng, f, 0.035), TS + dt, 0.20)
+    return finalize(out, 0.80, -19.5, 0.004, 0.080)
+
+
+def _vrn_reflect(tag: str, rate: float) -> np.ndarray:
+    rng = _rng(tag)
+    out = np.zeros(n_(0.30))
+    TW = 0.040
+    m = n_(TW)
+    tm = tgrid(m)
+    sw = shaped_noise(rng, m, lambda tt, f: logband(f, 1200.0 * rate * 6.0 ** np.clip(tt / TW, 0.0, 1.0), 0.45), nfft=128)
+    put(out, pk(end_fade(sw * (tm / TW) ** 2.0, 0.002)), 0.0, 0.40)                # the whip coming round
+    wet = np.zeros(n_(0.25))
+    put(wet, pk(noise_burst(rng, 0.006, 2500.0, 14000.0, 0.0008, 0.0001, order=3)), 0.0, 1.00)
+    put(wet, pk(noise_burst(rng, 0.030, 900.0 * rate, 5000.0, 0.0060, 0.0002)), 0.0, 0.75)
+    put(wet, wood_knock(rng, 1900.0 * rate, 0.008, 0.5), 0.0, 0.55)
+    put(wet, thump(0.07, 430.0 * rate, 200.0 * rate, 0.010, 0.018, 0.0005), 0.0, 0.50)
+    put(wet, 0.32 * pk(_twig_cracks(rng, n_(0.20), 0.018 + np.sort(rng.uniform(0.0, 0.13, 7)), 2000.0, 7000.0, 0.06)), 0.0)
+    wet = reverb(wet, room_ir("vrn_grove", 0.50, 0.012, 250.0, 6000.0, 0.5), -19.0)
+    put(out, wet, TW)
+    return finalize(sat(pk(out), 1.3), 0.30, -16.5, 0.003, 0.040)
+
+
+def snd_vrn_reflect1() -> np.ndarray:
+    """The blow thrown back: a 40 ms upward swish, then a whip crack (very bright 6 ms snap,
+    a 0.9-5 kHz crack, a woody ring, a mid thump) and a rattle of thorns."""
+    return _vrn_reflect("vrn_reflect1", 1.00)
+
+
+def snd_vrn_reflect2() -> np.ndarray:
+    """Variant: about two semitones lower, different rattle."""
+    return _vrn_reflect("vrn_reflect2", 0.89)
+
+
+def snd_vrn_overload_voice() -> np.ndarray:
+    """"Quickening!" - the line said with force: louder, more drive, a longer room."""
+    return _vrn_speech("quickening", "vrn_overload_voice", 1.10, -14.5, wood=0.45, drive=1.8, rustle=0.04, room_db=-15.0,
+                       rt60=0.40, tail=0.20)
+
+
+def _heart_thump(rng: np.random.Generator, f0: float, f1: float, tau: float, size: float = 1.0) -> np.ndarray:
+    """One heart sound for small speakers: a 300-900 Hz body (two thumps 3.5 % apart and 7 ms
+    apart, so it beats against itself), a low-passed knock, and only a little real sub."""
+    out = np.zeros(n_(0.26 * size))
+    put(out, thump(0.22 * size, f0, f1, 0.030 * size, tau * size, 0.002), 0.0, 1.00)
+    put(out, thump(0.22 * size, f0 * 1.035, f1 * 1.035, 0.030 * size, tau * size * 1.1, 0.003), 0.007, 0.70)
+    put(out, pk(lp(noise_burst(rng, 0.10 * size, 300.0, 900.0, 0.020 * size, 0.0015), 1100.0, 2)), 0.0, 0.55)
+    put(out, sat(thump(0.20 * size, 0.36 * f0, 0.30 * f1, 0.030 * size, 0.055 * size, 0.003), 2.0), 0.0, 0.22)
+    return out
+
+
+def snd_vrn_overload_hit() -> np.ndarray:
+    """Quickening lands: a heavy open-palm impact (broad slap, 480 -> 210 and 260 -> 110 Hz
+    bodies, knock), a rush like blood in the ears that climbs and throbs faster until
+    0.78 s, and at 0.80 s the first, oversized heartbeat (lub; dub at 1.03 s)."""
+    rng = _rng("vrn_overload_hit")
+    n = n_(1.20)
+    t = tgrid(n)
+    out = np.zeros(n)
+    T = 0.005
+    put(out, pk(noise_burst(rng, 0.060, 700.0, 5000.0, 0.0090, 0.0006)), T, 0.95)                 # the slap
+    put(out, pk(noise_burst(rng, 0.006, 2000.0, 10000.0, 0.0010, 0.0002, order=3)), T, 0.50)
+    put(out, thump(0.20, 480.0, 210.0, 0.020, 0.040, 0.0008), T, 0.80)
+    put(out, sat(thump(0.30, 260.0, 110.0, 0.035, 0.070, 0.001), 2.0), T, 0.55)
+    put(out, sat(thump(0.40, 110.0, 45.0, 0.050, 0.110, 0.002), 2.6), T, 0.28)
+    put(out, pk(noise_burst(rng, 0.16, 200.0, 1000.0, 0.035, 0.0006)), T, 0.90)
+    TB = VRN_OVERLOAD_BEAT
+    u = np.clip((t - 0.10) / (TB - 0.12), 0.0, 1.0)
+    rush = shaped_noise(rng, n, lambda tt, f: logband(f, 380.0 * 3.4 ** (np.clip((tt - 0.10) / (TB - 0.12), 0.0, 1.0) ** 1.3), 0.70))
+    throb = 0.65 + 0.35 * np.sin(phase_of(5.0 + 9.0 * u ** 1.5))
+    renv = u ** 2.0 * (1.0 - smoothstep((t - (TB - 0.035)) / 0.030))
+    out += pk(rush * throb * renv) * 0.80
+    ring = np.sin(phase_of(5200.0 * 1.25 ** u)) + 0.7 * np.sin(phase_of(5290.0 * 1.25 ** u) + 1.0)
+    out += pk(ring * renv) * 0.035
+    put(out, pk(_heart_thump(rng, 400.0, 215.0, 0.055, size=1.25)), TB, 0.95)
+    put(out, pk(_heart_thump(rng, 500.0, 270.0, 0.040, size=1.0)), TB + 0.230, 0.62)
+    return finalize(sat(pk(out), 1.7), 1.20, -14.2, 0.003, 0.080)
+
+
+def snd_vrn_heartbeat() -> np.ndarray:
+    """One heartbeat, exactly 0.80 s, made to be replayed back-to-back: lub at 4 ms, dub at
+    0.28 s, each a doubled, slightly detuned 300-900 Hz thump (low-passed at 2.8 kHz so it
+    does not tire), plus a faint 6.2 kHz ringing that swells with the lub and is gone, like
+    everything else, by 0.74 s."""
+    rng = _rng("vrn_heartbeat")
+    n = n_(0.80)
+    t = tgrid(n)
+    beat = np.zeros(n)
+    put(beat, pk(_heart_thump(rng, 430.0, 240.0, 0.045)), VRN_HEART_LUB, 1.00)
+    put(beat, pk(_heart_thump(rng, 520.0, 290.0, 0.035)), VRN_HEART_DUB, 0.72)
+    beat = lp(sat(pk(beat), 1.5), 2800.0, 2)
+    ring = np.sin(2.0 * np.pi * 6200.0 * t) + 0.8 * np.sin(2.0 * np.pi * 6337.0 * t + 1.0) + 0.4 * np.sin(2.0 * np.pi * 7930.0 * t + 2.0)
+    renv = smoothstep(t / 0.040) * np.exp(-t / 0.17) * (1.0 - smoothstep((t - 0.60) / 0.14))
+    y = pk(beat) + 0.030 * pk(ring * renv)
+    y *= 1.0 - smoothstep((t - 0.66) / 0.08)                     # nothing is left to be cut off at the loop point
+    return finalize(y, 0.80, -15.5, 0.003, 0.020)
+
+
 # name -> builder, in a fixed order (the order of SOUND_EVENTS)
 BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "summon": snd_summon, "desummon": snd_desummon, "switch": snd_switch, "deny": snd_deny, "tick": snd_tick,
@@ -2575,6 +3064,13 @@ BUILDERS: Dict[str, Callable[[], np.ndarray]] = {
     "lmp_moth_blast": snd_lmp_moth_blast, "lmp_bubble_fire": snd_lmp_bubble_fire, "lmp_bubble_blast": snd_lmp_bubble_blast,
     "lmp_hide": snd_lmp_hide, "lmp_trigger_voice": snd_lmp_trigger_voice, "lmp_trigger_blast": snd_lmp_trigger_blast,
     "lmp_rewind": snd_lmp_rewind,
+    # guardian No.005, VERNAL WARDEN
+    "vrn_name_voice": snd_vrn_name_voice, "vrn_barrage_voice": snd_vrn_barrage_voice,
+    "vrn_barrage_end_voice": snd_vrn_barrage_end_voice, "vrn_life": snd_vrn_life, "vrn_revert": snd_vrn_revert,
+    "vrn_bite1": snd_vrn_bite1, "vrn_bite2": snd_vrn_bite2, "vrn_grow": snd_vrn_grow, "vrn_snare1": snd_vrn_snare1,
+    "vrn_snare2": snd_vrn_snare2, "vrn_heal": snd_vrn_heal, "vrn_bloom": snd_vrn_bloom, "vrn_reflect1": snd_vrn_reflect1,
+    "vrn_reflect2": snd_vrn_reflect2, "vrn_overload_voice": snd_vrn_overload_voice,
+    "vrn_overload_hit": snd_vrn_overload_hit, "vrn_heartbeat": snd_vrn_heartbeat,
 }
 
 

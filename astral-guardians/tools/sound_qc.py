@@ -37,10 +37,12 @@ import sounds as S  # noqa: E402
 SR = S.SR
 EXACT = {"heavy_charge": 0.50, "barrage_voice": 3.05, "timestop_ambience": 5.00,
          "sov_barrage_voice": 3.05, "sov_obelisk_fall": 0.60, "sov_timestop_ambience": 9.00,
-         "mnd_barrage_voice": 3.05, "lmp_barrage_voice": 3.05, "lmp_rewind": 1.60}
+         "mnd_barrage_voice": 3.05, "lmp_barrage_voice": 3.05, "lmp_rewind": 1.60,
+         "vrn_barrage_voice": 3.05, "vrn_heartbeat": 0.80}
 # spoken lines: upper limits instead of targets
 MAXDUR = {"timestop_voice": 1.30, "sov_obelisk_voice": 1.00, "sov_timestop_voice": 1.30, "sov_timestop_end_voice": 1.60,
-          "mnd_cage_voice": 1.20, "lmp_name_voice": 1.10, "lmp_moth_voice": 1.20, "lmp_trigger_voice": 1.10}
+          "mnd_cage_voice": 1.20, "lmp_name_voice": 1.10, "lmp_moth_voice": 1.20, "lmp_trigger_voice": 1.10,
+          "vrn_name_voice": 1.20, "vrn_overload_voice": 1.10}
 TARGET = {"summon": 0.9, "desummon": 0.6, "switch": 0.12, "deny": 0.18, "tick": 0.08, "swing1": 0.2, "swing2": 0.2,
           "hit1": 0.25, "hit2": 0.25, "hit3": 0.25, "cry1": 0.3, "cry2": 0.3, "heavy_charge": 0.5, "heavy_hit": 0.9,
           "barrage_voice": 3.05, "barrage_end_voice": 0.6, "lance_fire": 0.5, "lance_hit": 0.3, "counter_ready": 0.4,
@@ -54,16 +56,21 @@ TARGET = {"summon": 0.9, "desummon": 0.6, "switch": 0.12, "deny": 0.18, "tick": 
           "mnd_recall_hit2": 0.25, "mnd_cage_build": 1.2, "mnd_cage_break": 0.8,
           "lmp_barrage_voice": 3.05, "lmp_barrage_end_voice": 0.6, "lmp_plant": 0.35, "lmp_pinch": 0.35, "lmp_charge_blast": 1.3,
           "lmp_moth_release": 0.5, "lmp_moth_tick1": 0.18, "lmp_moth_tick2": 0.18, "lmp_moth_blast": 0.8, "lmp_bubble_fire": 0.45,
-          "lmp_bubble_blast": 0.9, "lmp_hide": 0.9, "lmp_trigger_blast": 1.5, "lmp_rewind": 1.6}
+          "lmp_bubble_blast": 0.9, "lmp_hide": 0.9, "lmp_trigger_blast": 1.5, "lmp_rewind": 1.6,
+          "vrn_barrage_voice": 3.05, "vrn_barrage_end_voice": 0.6, "vrn_life": 0.9, "vrn_revert": 0.5, "vrn_bite1": 0.2,
+          "vrn_bite2": 0.2, "vrn_grow": 0.7, "vrn_snare1": 0.3, "vrn_snare2": 0.3, "vrn_heal": 1.1, "vrn_bloom": 0.8,
+          "vrn_reflect1": 0.3, "vrn_reflect2": 0.3, "vrn_overload_hit": 1.2, "vrn_heartbeat": 0.8}
 VOICE = {"cry1", "cry2", "barrage_voice", "barrage_end_voice", "timestop_voice",
          "sov_barrage_voice", "sov_barrage_end_voice", "sov_obelisk_voice", "sov_timestop_voice", "sov_timestop_end_voice",
          "mnd_barrage_voice", "mnd_barrage_end_voice", "mnd_cage_voice",
-         "lmp_name_voice", "lmp_barrage_voice", "lmp_barrage_end_voice", "lmp_moth_voice", "lmp_trigger_voice"}
+         "lmp_name_voice", "lmp_barrage_voice", "lmp_barrage_end_voice", "lmp_moth_voice", "lmp_trigger_voice",
+         "vrn_name_voice", "vrn_barrage_voice", "vrn_barrage_end_voice", "vrn_overload_voice"}
 # the spoken lines: file -> (words, raw stem); "obelisk" is not in the recogniser's dictionary
 SPOKEN = {"timestop_voice": ("zero hour", "zero_hour"), "sov_obelisk_voice": ("obelisk", "obelisk"),
           "sov_timestop_voice": ("high noon", "high_noon"), "sov_timestop_end_voice": ("the shadow moves", "shadow_moves"),
           "mnd_cage_voice": ("keystone", "keystone"), "lmp_name_voice": ("lamplighter", "lamplighter"),
-          "lmp_moth_voice": ("to the flame", "to_the_flame"), "lmp_trigger_voice": ("last light", "last_light")}
+          "lmp_moth_voice": ("to the flame", "to_the_flame"), "lmp_trigger_voice": ("last light", "last_light"),
+          "vrn_name_voice": ("vernal warden", "vernal_warden"), "vrn_overload_voice": ("quickening", "quickening")}
 # loudness classes (active RMS, dBFS)
 CLASS = {
     "impact/voice/clang (-14..-18)": (-18.6, -13.0, ["hit1", "hit2", "hit3", "heavy_hit", "counter_trigger", "lance_hit",
@@ -78,12 +85,16 @@ CLASS = {
                                                     "mnd_rebuild_cast", "mnd_cage_break",
                                                     "lmp_name_voice", "lmp_barrage_voice", "lmp_barrage_end_voice", "lmp_moth_voice",
                                                     "lmp_trigger_voice", "lmp_charge_blast", "lmp_moth_blast", "lmp_bubble_blast",
-                                                    "lmp_trigger_blast", "lmp_rewind"]),
+                                                    "lmp_trigger_blast", "lmp_rewind",
+                                                    "vrn_name_voice", "vrn_barrage_voice", "vrn_barrage_end_voice",
+                                                    "vrn_overload_voice", "vrn_overload_hit", "vrn_heartbeat", "vrn_reflect1",
+                                                    "vrn_reflect2", "vrn_life", "vrn_grow", "vrn_heal", "vrn_bite1", "vrn_bite2"]),
     "the loudest (-12..-13)": (-13.0, -12.0, ["sov_obelisk_impact"]),
     "whoosh/UI (-20..-24)": (-24.5, -18.8, ["swing1", "swing2", "switch", "deny", "tick", "desummon", "counter_ready",
                                             "sov_kick_swing", "sov_blade_throw", "mnd_recall_throw", "mnd_restore1",
                                             "mnd_restore2", "lmp_plant", "lmp_pinch", "lmp_moth_release", "lmp_moth_tick1",
-                                            "lmp_moth_tick2", "lmp_bubble_fire", "lmp_hide"]),
+                                            "lmp_moth_tick2", "lmp_bubble_fire", "lmp_hide", "vrn_revert", "vrn_snare1",
+                                            "vrn_snare2", "vrn_bloom"]),
     # raised from the first draft's -27 and given a mid-range pad so it survives phone speakers
     "ambience (-22..-28)": (-28.0, -22.0, ["timestop_ambience", "sov_timestop_ambience"]),
 }
@@ -244,7 +255,7 @@ def main(argv) -> int:
         print("  %-30s %s" % (label, "  ".join("%s %.1f" % (n, v) for n, v in vals.items())))
         for n, v in vals.items():
             check(lo <= v <= hi, "%s active RMS %.1f outside %s" % (n, v, label))
-    nonvoice = {n: S.active_rms_db(x) for n, x in data.items() if n not in VOICE and not n.startswith(("sov_", "mnd_", "lmp_"))}
+    nonvoice = {n: S.active_rms_db(x) for n, x in data.items() if n not in VOICE and not n.startswith(("sov_", "mnd_", "lmp_", "vrn_"))}
     order = sorted(nonvoice, key=nonvoice.get, reverse=True)
     print("  Sentinel, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, nonvoice[n]) for n in order[:4]))
     check(set(order[:2]) == {"heavy_hit", "counter_trigger"}, "heavy_hit / counter_trigger are not the two loudest non-voice sounds")
@@ -278,6 +289,70 @@ def main(argv) -> int:
         order = sorted((n for n in lmp if n not in VOICE), key=lambda n: S.active_rms_db(lmp[n]), reverse=True)
         print("  Lamplighter, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, S.active_rms_db(lmp[n])) for n in order[:4]))
         check(order[0] == "lmp_charge_blast", "lmp_charge_blast is not the loudest sound of the Lamplighter set")
+
+    vrn = {n: x for n, x in data.items() if n.startswith("vrn_")}
+    if vrn:
+        loss = {n: rms_db(x) - hp_rms_db(x) for n, x in vrn.items()}
+        print("  Warden: loss when everything below 250 Hz is removed (dB): %s" % "  ".join("%s %.1f" % (n[4:], v) for n, v in loss.items()))
+        weak = [n for n, v in loss.items() if v > 6.0]
+        check(not weak, "relies on sub-250 Hz energy: %s" % ", ".join(weak))
+        order = sorted((n for n in vrn if n not in VOICE), key=lambda n: S.active_rms_db(vrn[n]), reverse=True)
+        print("  Warden, loudest non-voice sounds: %s" % ", ".join("%s %.1f" % (n, S.active_rms_db(vrn[n])) for n in order[:4]))
+        check(order[0] == "vrn_overload_hit", "vrn_overload_hit is not the loudest sound of the Warden set")
+
+    # Warden timing contracts
+    def first_rise(x, t_from, t_to, frac=0.25, smooth=0.001):
+        """Time at which the envelope first exceeds floor + frac * (peak - floor) inside [t_from, t_to]."""
+        e = envelope(x, smooth)
+        a, b = max(0, int(t_from * SR)), int(t_to * SR)
+        floor = float(np.min(e[a: a + max(1, int(0.004 * SR))]))
+        return (a + int(np.argmax(e[a:b] > floor + frac * (float(np.max(e[a:b])) - floor)))) / SR
+
+    if "vrn_heartbeat" in data:
+        x = data["vrn_heartbeat"]
+        lub = first_rise(x, 0.0, 0.10)
+        dub = first_rise(x, S.VRN_HEART_DUB - 0.030, S.VRN_HEART_DUB + 0.060)
+        tail = rms_db(x[-int(0.040 * SR):])
+        loop = np.tile(x, 3)
+        seam = len(x)
+        seam_pk = float(np.max(np.abs(loop[seam - int(0.010 * SR): seam + int(0.003 * SR)])))
+        step = float(np.max(np.abs(np.diff(loop[seam - 4: seam + 4]))))
+        lub_hp = hp_rms_db(x[: int(0.25 * SR)])
+        print("\nvrn_heartbeat: lub onset %.2f ms, dub onset %.4f s (designed %.3f); last 40 ms at %.1f dBFS;" % (lub * 1e3, dub, S.VRN_HEART_DUB, tail))
+        print("  looped back-to-back: peak within 10 ms before / 3 ms after the seam %.1f dBFS, largest sample step across it %.1e;" % (dbfs(seam_pk), step))
+        print("  energy above 250 Hz: %.1f %% (loss %.1f dB); dub is %.1f dB below lub" % (
+            100.0 * 10 ** ((hp_rms_db(x) - rms_db(x)) / 10.0), rms_db(x) - hp_rms_db(x),
+            dbfs(float(np.max(np.abs(x[: int(0.2 * SR)])))) - dbfs(float(np.max(np.abs(x[int(0.26 * SR):]))))))
+        check(lub <= 0.010, "vrn_heartbeat: lub later than 10 ms")
+        check(abs(dub - S.VRN_HEART_DUB) <= 0.010, "vrn_heartbeat: dub not at about 0.28 s")
+        check(tail < -55.0, "vrn_heartbeat: something is still sounding in the last 40 ms (it would be cut off in the loop)")
+        check(seam_pk < 10 ** (-40.0 / 20.0) and step < 1e-3, "vrn_heartbeat does not loop cleanly")
+        check(rms_db(x) - hp_rms_db(x) < 3.0, "vrn_heartbeat: less than half of its energy is above 250 Hz")
+    if "vrn_life" in data:
+        pop = first_rise(data["vrn_life"], S.VRN_LIFE_POP - 0.008, S.VRN_LIFE_POP + 0.030, 0.5)
+        sos = signal.butter(4, 2400.0, btype="high", fs=SR, output="sos")
+        eh = envelope(signal.sosfiltfilt(sos, data["vrn_life"]), 0.005)
+        late = eh[int(0.5 * SR):]
+        chirp_t = 0.5 + int(np.argmax(late > 0.3 * late.max())) / SR
+        print("vrn_life: pop onset %.4f s (designed %.3f); chirp starts at %.3f s (designed 0.580)" % (pop, S.VRN_LIFE_POP, chirp_t))
+        check(abs(pop - S.VRN_LIFE_POP) <= 0.010, "vrn_life: pop not at about 0.35 s")
+        check(abs(chirp_t - 0.580) <= 0.020, "vrn_life: no chirp at the end")
+    if "vrn_bloom" in data:
+        sos = signal.butter(6, 2300.0, btype="high", fs=SR, output="sos")
+        xh = signal.sosfiltfilt(sos, data["vrn_bloom"])
+        found = tick_times(data["vrn_bloom"], 2300.0, 0.015, 0.25)
+        found = found[found > 0.45]
+        print("vrn_bloom: sparkle pings found at (s): %s (designed from %.3f)" % (" ".join("%.3f" % v for v in found), S.VRN_BLOOM_SPARKLE))
+        check(len(found) >= 3 and np.min(np.abs(found - S.VRN_BLOOM_SPARKLE)) <= 0.010, "vrn_bloom: sparkle not at about 0.5 s")
+    if "vrn_overload_hit" in data:
+        x = data["vrn_overload_hit"]
+        hit = first_rise(x, 0.0, 0.05)
+        beat = first_rise(x, S.VRN_OVERLOAD_BEAT - 0.006, S.VRN_OVERLOAD_BEAT + 0.060, 0.5)
+        print("vrn_overload_hit: impact onset %.2f ms; first heartbeat onset %.4f s (designed %.3f); rush level 0.2-0.4 s %.1f dBFS, 0.55-0.75 s %.1f dBFS" % (
+            hit * 1e3, beat, S.VRN_OVERLOAD_BEAT, rms_db(x[int(0.2 * SR): int(0.4 * SR)]), rms_db(x[int(0.55 * SR): int(0.75 * SR)])))
+        check(hit <= 0.010, "vrn_overload_hit: impact later than 10 ms")
+        check(abs(beat - S.VRN_OVERLOAD_BEAT) <= 0.010, "vrn_overload_hit: heartbeat not at 0.80 s")
+        check(rms_db(x[int(0.55 * SR): int(0.75 * SR)]) > rms_db(x[int(0.2 * SR): int(0.4 * SR)]) + 3.0, "vrn_overload_hit: the rush does not rise")
 
     # Lamplighter timing contracts
     if "lmp_pinch" in data:
@@ -375,7 +450,7 @@ def main(argv) -> int:
         check(first <= 0.050, "speech starts later than 50 ms")
 
     for bname, cutoff in (("barrage_voice", 4000.0), ("sov_barrage_voice", 7000.0), ("mnd_barrage_voice", 7000.0),
-                          ("lmp_barrage_voice", 9000.0)):
+                          ("lmp_barrage_voice", 9000.0), ("vrn_barrage_voice", 5000.0)):
         if bname not in data:
             continue
         on, pkt = barrage_onsets(data[bname])
