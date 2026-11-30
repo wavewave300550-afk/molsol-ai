@@ -1,0 +1,111 @@
+import type { Camera } from "three";
+import type { EventBus } from "../core/EventBus.ts";
+import type { GameEvents } from "../core/events.ts";
+import { type CellCoord, type GridLayout, sameCell } from "./GridLayout.ts";
+import type { GridView } from "./GridView.ts";
+import { TilePicker } from "./TilePicker.ts";
+import type { TileMarkers } from "./TileMarkers.ts";
+
+export interface GridInteractionOptions {
+  layout: GridLayout;
+  view: GridView;
+  markers: TileMarkers;
+  events: EventBus<GameEvents>;
+  /** Element that receives pointer input (the canvas). */
+  element: HTMLElement;
+  camera: Camera;
+  /** Where to listen for arrow keys. Defaults to `window`. */
+  keyboardTarget?: Window | HTMLElement;
+}
+
+const KEY_STEPS: Record<string, [number, number]> = {
+  ArrowUp: [-1, 0],
+  ArrowDown: [1, 0],
+  ArrowLeft: [0, -1],
+  ArrowRight: [0, 1],
+  KeyW: [-1, 0],
+  KeyS: [1, 0],
+  KeyA: [0, -1],
+  KeyD: [0, 1],
+};
+
+/**
+ * Owns the hover/selection state of the grid. Input comes in from the pointer
+ * picker and the keyboard; visuals are pushed to the grid view and markers;
+ * every change is announced on the event bus for other systems and the UI.
+ */
+export class GridInteraction {
+  private hoveredCell: CellCoord | null = null;
+  private selectedCell: CellCoord | null = null;
+  private readonly picker: TilePicker;
+  private readonly abort = new AbortController();
+
+  private readonly options: GridInteractionOptions;
+
+  constructor(options: GridInteractionOptions) {
+    this.options = options;
+    this.picker = new TilePicker(options.element, options.camera, options.layout, {
+      onHover: (cell) => this.hover(cell),
+      onTap: (cell) => this.select(cell, "pointer"),
+    });
+    const target = options.keyboardTarget ?? window;
+    target.addEventListener("keydown", this.onKey as EventListener, { signal: this.abort.signal });
+  }
+
+  get hovered(): CellCoord | null {
+    return this.hoveredCell;
+  }
+
+  get selected(): CellCoord | null {
+    return this.selectedCell;
+  }
+
+  hover(cell: CellCoord | null): void {
+    if (sameCell(cell, this.hoveredCell)) return;
+    this.hoveredCell = cell;
+    this.options.view.setHovered(cell);
+    this.options.markers.setHovered(cell);
+    this.options.events.emit("tile:hover", { cell });
+  }
+
+  select(cell: CellCoord | null, source: GameEvents["tile:select"]["source"]): void {
+    if (cell && !this.options.layout.inBounds(cell)) return;
+    if (cell) this.options.view.pop(cell);
+    if (sameCell(cell, this.selectedCell)) return;
+    this.selectedCell = cell;
+    this.options.view.setSelected(cell);
+    this.options.markers.setSelected(cell);
+    this.options.events.emit("tile:select", { cell, source });
+  }
+
+  /** Moves the selection by whole tiles, starting from the hovered or centre tile. */
+  moveSelection(dRow: number, dCol: number): void {
+    const { layout } = this.options;
+    const from = this.selectedCell ?? this.hoveredCell;
+    if (!from) {
+      this.select({ row: Math.floor(layout.rows / 2), col: Math.floor(layout.cols / 2) }, "keyboard");
+      return;
+    }
+    this.select(layout.clamp({ row: from.row + dRow, col: from.col + dCol }), "keyboard");
+  }
+
+  dispose(): void {
+    this.abort.abort();
+    this.picker.dispose();
+  }
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    const step = KEY_STEPS[e.code];
+    if (step) {
+      e.preventDefault();
+      this.moveSelection(step[0], step[1]);
+    } else if (e.code === "Escape") {
+      this.select(null, "keyboard");
+    } else if ((e.code === "Enter" || e.code === "Space") && this.hoveredCell) {
+      e.preventDefault();
+      this.select(this.hoveredCell, "keyboard");
+    }
+  };
+}
