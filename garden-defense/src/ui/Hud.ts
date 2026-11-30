@@ -1,6 +1,6 @@
 import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
-import type { CellCoord } from "../grid/GridLayout.ts";
+import type { TileRecord } from "../grid/GridModel.ts";
 
 const SPROUT_ICON = `
 <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
@@ -12,52 +12,69 @@ const SPROUT_ICON = `
 /**
  * Lightweight DOM overlay: title badge and a tile read-out. It only listens to
  * game events, so it can be swapped for a richer UI (seed tray, resources,
- * wave timer) without touching the 3D code.
+ * wave timer) without touching the 3D code. On short landscape phones it
+ * switches to a compact single top row so the lawn gets the full height.
  */
 export class Hud {
   readonly root: HTMLElement;
   private readonly readout: HTMLElement;
   private readonly readoutLabel: HTMLElement;
   private readonly readoutValue: HTMLElement;
-  private hovered: CellCoord | null = null;
-  private selected: CellCoord | null = null;
+  private hovered: TileRecord | null = null;
+  private selected: TileRecord | null = null;
   private readonly unsubscribe: (() => void)[] = [];
 
   constructor(parent: HTMLElement, events: EventBus<GameEvents>) {
     this.root = document.createElement("div");
     this.root.className = "hud";
     this.root.innerHTML = `
-      <header class="hud-top">
-        <div class="badge title-badge">
-          <span class="badge-icon">${SPROUT_ICON}</span>
-          <span class="title-text">Sprout Siege</span>
-        </div>
-        <div class="badge tag-badge">Environment prototype</div>
-      </header>
-      <footer class="hud-bottom">
-        <div class="readout" role="status" aria-live="polite">
-          <span class="readout-label"></span>
-          <span class="readout-value"></span>
-        </div>
-        <div class="hint">Click or tap a tile to select it · Arrow keys move · Esc clears</div>
-        <div class="rotate-hint">Turn your phone sideways for a bigger garden</div>
-      </footer>`;
+      <div class="badge title-badge">
+        <span class="badge-icon">${SPROUT_ICON}</span>
+        <span class="title-text">Sprout Siege</span>
+      </div>
+      <div class="badge tag-badge">Garden prototype</div>
+      <div class="readout" role="status" aria-live="polite">
+        <span class="readout-label"></span>
+        <span class="readout-value"></span>
+      </div>
+      <div class="hint">Click or tap a tile to select it · Arrow keys move · Esc clears</div>
+      <div class="rotate-hint">Turn your phone sideways for a bigger garden</div>`;
+    const vignette = document.createElement("div");
+    vignette.className = "vignette";
+    parent.appendChild(vignette);
     parent.appendChild(this.root);
     this.readout = this.root.querySelector(".readout")!;
     this.readoutLabel = this.root.querySelector(".readout-label")!;
     this.readoutValue = this.root.querySelector(".readout-value")!;
 
     this.unsubscribe.push(
-      events.on("tile:hover", ({ cell }) => {
-        this.hovered = cell;
+      events.on("tile:hover", ({ tile }) => {
+        this.hovered = tile;
         this.render();
       }),
-      events.on("tile:select", ({ cell }) => {
-        this.selected = cell;
+      events.on("tile:select", ({ tile }) => {
+        this.selected = tile;
         this.render();
       }),
     );
     this.render();
+  }
+
+  /**
+   * Screen space (CSS px) the HUD covers along the top and bottom edges,
+   * measured from the visible panels so the camera can keep tiles clear of it.
+   */
+  reservedSpace(): { top: number; bottom: number } {
+    const host = this.root.getBoundingClientRect();
+    let top = 0;
+    let bottom = 0;
+    for (const el of Array.from(this.root.children) as HTMLElement[]) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.top + r.height / 2 < host.top + host.height / 2) top = Math.max(top, r.bottom - host.top);
+      else bottom = Math.max(bottom, host.bottom - r.top);
+    }
+    return { top, bottom };
   }
 
   dispose(): void {
@@ -67,15 +84,15 @@ export class Hud {
 
   private render(): void {
     // Hover wins while pointing, so the player can compare with the selection.
-    const cell = this.hovered ?? this.selected;
+    const tile = this.hovered ?? this.selected;
     const mode = this.hovered ? "hover" : this.selected ? "selected" : "idle";
     this.readout.dataset.mode = mode;
-    if (!cell) {
+    if (!tile) {
       this.readoutLabel.textContent = "Garden";
-      this.readoutValue.textContent = "Point at a tile";
+      this.readoutValue.textContent = "Pick a tile";
       return;
     }
     this.readoutLabel.textContent = mode === "hover" ? "Tile" : "Selected";
-    this.readoutValue.textContent = `Lane ${cell.row + 1} · Column ${cell.col + 1}`;
+    this.readoutValue.textContent = `Row ${tile.row + 1} · Column ${tile.col + 1}`;
   }
 }

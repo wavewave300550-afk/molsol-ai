@@ -25,19 +25,26 @@ export const CAMERA_CONFIG = {
   near: 0.5,
   far: 400,
   /**
-   * Screen space (CSS pixels) kept free around the framed world so the HUD
-   * never covers a tile. The top band is where a future seed tray and
-   * counters will go; the bottom band holds the tile read-out.
+   * Fallback screen space (CSS pixels) kept free around the framed world.
+   * At runtime the margins are measured from the HUD and the device's safe
+   * areas, so no tile ever sits under UI or a notch.
    */
   marginPx: { top: 74, bottom: 78, left: 18, right: 18 },
 } as const;
 
 export const RENDER_CONFIG = {
+  /** Upper bound on device pixels per CSS pixel (iPhones report 3). */
   maxPixelRatio: 2,
+  /** The adaptive quality governor never drops below this. */
+  minPixelRatio: 1,
+  /** Frame time (ms) above which the governor lowers resolution. */
+  slowFrameMs: 24,
+  /** Frame time (ms) below which it may raise resolution again. */
+  fastFrameMs: 15,
   shadowMapSize: 2048,
   /** Blur radius for the PCF shadow filter. Higher is softer. */
-  shadowRadius: 3,
-  exposure: 1.05,
+  shadowRadius: 3.5,
+  exposure: 1.06,
 } as const;
 
 export const INTERACTION_CONFIG = {

@@ -2,14 +2,19 @@ import type { Camera } from "three";
 import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
 import { type CellCoord, type GridLayout, sameCell } from "./GridLayout.ts";
+import type { GridModel, TileRecord } from "./GridModel.ts";
 import type { GridView } from "./GridView.ts";
 import { TilePicker } from "./TilePicker.ts";
 import type { TileMarkers } from "./TileMarkers.ts";
+import type { TileRipple } from "./TileRipple.ts";
 
 export interface GridInteractionOptions {
   layout: GridLayout;
+  /** Tile records (row, column, world position) sent with every event. */
+  model: GridModel;
   view: GridView;
   markers: TileMarkers;
+  ripple?: TileRipple;
   events: EventBus<GameEvents>;
   /** Element that receives pointer input (the canvas). */
   element: HTMLElement;
@@ -60,22 +65,30 @@ export class GridInteraction {
     return this.selectedCell;
   }
 
+  /** The selected tile's record (row, column, world position), if any. */
+  get selectedTile(): TileRecord | null {
+    return this.selectedCell ? this.options.model.tile(this.selectedCell) : null;
+  }
+
   hover(cell: CellCoord | null): void {
     if (sameCell(cell, this.hoveredCell)) return;
     this.hoveredCell = cell;
     this.options.view.setHovered(cell);
     this.options.markers.setHovered(cell);
-    this.options.events.emit("tile:hover", { cell });
+    this.options.events.emit("tile:hover", { cell, tile: cell ? this.options.model.tile(cell) : null });
   }
 
   select(cell: CellCoord | null, source: GameEvents["tile:select"]["source"]): void {
     if (cell && !this.options.layout.inBounds(cell)) return;
-    if (cell) this.options.view.pop(cell);
+    if (cell) {
+      this.options.view.pop(cell);
+      this.options.ripple?.spawn(cell, this.options.view.surfaceY(cell));
+    }
     if (sameCell(cell, this.selectedCell)) return;
     this.selectedCell = cell;
     this.options.view.setSelected(cell);
     this.options.markers.setSelected(cell);
-    this.options.events.emit("tile:select", { cell, source });
+    this.options.events.emit("tile:select", { cell, tile: cell ? this.options.model.tile(cell) : null, source });
   }
 
   /** Moves the selection by whole tiles, starting from the hovered or centre tile. */

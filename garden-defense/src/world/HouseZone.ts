@@ -1,87 +1,130 @@
-import { Group, Vector3 } from "three";
-import type { GroundRect, GridLayout } from "../grid/GridLayout.ts";
+import { type Object3D, Group, Vector3 } from "three";
+import type { GridLayout, GroundRect } from "../grid/GridLayout.ts";
 import type { Random } from "../utils/random.ts";
-import type { AmbientMotion } from "./AmbientMotion.ts";
 import type { BlobShadows } from "./BlobShadows.ts";
+import { createFlowerClump } from "./props/flowers.ts";
+import { BLOSSOM, createBush, createTree } from "./props/foliage.ts";
+import {
+  createBirdbath,
+  createFlowerpot,
+  createGardenLight,
+  createMailbox,
+  createRocks,
+  createStonePath,
+  createWateringCan,
+} from "./props/garden.ts";
 import { createHouse, type HouseInfo } from "./props/house.ts";
-import { createMailbox, createPlanter, createSteppingStone } from "./props/misc.ts";
-import { createBush, createFlowerPatch, createTree } from "./props/plants.ts";
 
 export interface HouseZoneInfo {
   readonly root: Group;
   readonly house: HouseInfo;
-  /** Ground area taken by the house and its yard (keep scenery out of it). */
+  /** World position of the house's footprint centre. */
+  readonly houseCenter: Vector3;
+  /** Ground taken by the house, deck and yard props (keep other scenery out). */
   readonly bounds: GroundRect;
+  /** Where chimney smoke starts, in world space. */
+  readonly chimneyTop: Vector3;
   /** Points the camera should keep on screen. */
   readonly focus: readonly Vector3[];
+  /** Props to check against the playfield (decorations must never cover a tile). */
+  readonly props: readonly Object3D[];
 }
 
 /**
- * The player's base on the left: a cottage facing the lawn, with a front step,
- * stepping stone, planters, flower beds and a mailbox.
+ * The player's base on the left: the cottage with its deck, a flagstone path
+ * winding from the steps to the mailbox, flower beds, pots, a birdbath and a
+ * blossom tree.
  */
 export function createHouseZone(
   layout: GridLayout,
   rng: Random,
-  motion: AmbientMotion,
   shadows: BlobShadows,
+  curbOuter: number,
 ): HouseZoneInfo {
   const b = layout.bounds;
   const root = new Group();
   root.name = "house-zone";
+  const props: Object3D[] = [];
 
-  const width = 4.4;
-  const depth = 6.2;
-  const gapToLawn = 2.2;
-  const lawnEdge = b.minX - 0.67; // outer edge of the curb
-  const frontWall = lawnEdge - gapToLawn;
-  const cx = frontWall - width / 2;
-  const cz = layout.centerZ - 0.4;
-
-  const house = createHouse(rng, { width, depth });
+  const house = createHouse(rng);
+  const lawnEdge = b.minX - curbOuter;
+  const stepsX = lawnEdge - 0.85;
+  const cx = stepsX - house.frontX;
+  const cz = layout.centerZ - 0.5;
   house.root.position.set(cx, 0, cz);
   root.add(house.root);
-  shadows.add(cx + 0.3, cz, width * 0.75, depth / width);
+  props.push(house.root);
+  shadows.add(cx + 0.6, cz, house.width * 0.78, house.depth / house.width);
 
-  /** Adds a prop at ground level, with an optional contact shadow of `shadow` radius. */
-  const place = <T extends Group>(obj: T, x: number, z: number, shadow = 0): T => {
-    obj.position.set(x, 0, z);
+  const place = <T extends Object3D>(obj: T, x: number, z: number, shadow = 0, y = 0): T => {
+    obj.position.set(x, y, z);
     root.add(obj);
+    props.push(obj);
     if (shadow > 0) shadows.add(x, z, shadow);
     return obj;
   };
 
-  // Path from the door to the lawn.
-  place(createSteppingStone(rng, 1.05), frontWall + 1.55, cz + 0.1);
+  const frontWall = cx + house.width / 2;
+  const deckEdge = frontWall + 2.1;
+  const southWall = cz + house.depth / 2;
 
-  // Planters either side of the step.
-  place(createPlanter(rng), frontWall + 0.55, cz - 1.15, 0.55);
-  place(createPlanter(rng), frontWall + 0.55, cz + 1.15, 0.55);
+  // Pots on the deck either side of the steps, and at the foot of the steps.
+  place(createFlowerpot(rng, 0.9, "flowers"), deckEdge - 0.35, cz - 1.35, 0, 0.42);
+  place(createFlowerpot(rng, 0.9, "topiary"), deckEdge - 0.35, cz + 1.35, 0, 0.42);
+  place(createFlowerpot(rng, 0.75, "shrub"), stepsX + 0.05, cz - 1.25, 0.45);
 
-  // Bushes hugging the corners, flower beds along the camera-facing wall.
-  place(createBush(rng, 0.95), frontWall + 0.2, cz - depth / 2 - 0.35, 1.2);
-  place(createBush(rng, 0.8), frontWall + 0.2, cz + depth / 2 + 0.4, 1.0);
-  place(createBush(rng, 1.0), cx - width / 2 - 0.4, cz + depth / 2 + 0.3, 1.25);
-  for (const dx of [-1.15, 1.0]) {
-    const patch = place(createFlowerPatch(rng, 6, 0.55), cx + dx, cz + depth / 2 + 0.75);
-    patch.children.forEach((f) => motion.sway(f, 0.07, 1.6));
+  // Flagstone path: off the steps, then south along the house to the mailbox.
+  const path: [number, number][] = [
+    [stepsX + 0.35, cz + 0.2],
+    [stepsX + 0.25, cz + 1.2],
+    [stepsX + 0.05, cz + 2.15],
+    [stepsX - 0.3, cz + 3.05],
+    [stepsX - 0.75, cz + 3.9],
+    [stepsX - 1.3, cz + 4.7],
+    [stepsX - 1.9, cz + 5.45],
+    [stepsX - 2.6, cz + 6.1],
+    [stepsX - 3.4, cz + 6.6],
+  ];
+  root.add(createStonePath(rng, path, 0.82));
+  for (const [i, side] of [
+    [2, -1],
+    [5, -1],
+    [7, 1],
+  ] as const) {
+    const [x, z] = path[i]!;
+    place(createGardenLight(), x + side * 0.65, z - side * 0.2);
   }
+  place(createMailbox(), stepsX - 3.6, cz + 7.5, 0.45);
+  place(createFlowerClump(rng, 5, 0.45, ["tulip", "daisy"]), stepsX - 4.3, cz + 7.4);
+  place(createFlowerpot(rng, 0.8, "flowers"), stepsX - 0.9, cz + 6.9, 0.45);
+  place(createFlowerpot(rng, 0.6, "fern"), stepsX - 0.35, cz + 7.35, 0.35);
+  place(createWateringCan(), stepsX - 1.55, cz + 7.45, 0.35);
 
-  // A shade tree behind the house.
-  const tree = createTree(rng, 1.15);
-  place(tree.root, cx - 1.2, cz - depth / 2 - 2.1, 2.0);
-  motion.sway(tree.crown, 0.018, 0.7);
+  // Flower bed along the camera-facing wall, with a hydrangea at the corner.
+  for (const dx of [-1.6, -0.2, 1.2]) {
+    place(createFlowerClump(rng, 7, 0.55), cx + dx, southWall + 0.65);
+  }
+  place(createBush(rng, 0.95, { blooms: true }), frontWall + 0.35, southWall + 0.55, 1.1);
+  place(createBush(rng, 1.0), frontWall + 0.3, cz - house.depth / 2 - 0.4, 1.2);
+  place(createBirdbath(), cx - 0.9, southWall + 2.4, 0.7);
+  place(createRocks(rng, 0.7), cx + 1.2, southWall + 2.9, 0.6);
 
-  place(createMailbox(), frontWall + 1.25, cz + depth / 2 + 2.0, 0.5);
+  // Blossom tree beside the house.
+  place(createTree(rng, 1.15, BLOSSOM), cx - 1.0, cz - house.depth / 2 - 2.2, 2.2);
 
   const top = house.height;
   return {
     root,
     house,
-    bounds: { minX: cx - width / 2 - 1, maxX: lawnEdge, minZ: cz - depth / 2 - 1, maxZ: cz + depth / 2 + 2.3 },
-    focus: [
-      new Vector3(cx - 0.4, 0, cz + depth / 2 + 0.5),
-      new Vector3(cx - 0.4, top - 1.2, cz),
-    ],
+    houseCenter: new Vector3(cx, 0, cz),
+    bounds: {
+      minX: cx - house.width / 2 - 1,
+      maxX: lawnEdge,
+      minZ: cz - house.depth / 2 - 1,
+      maxZ: cz + 8.2,
+    },
+    chimneyTop: house.chimneyTop.clone().add(new Vector3(cx, 0, cz)),
+    focus: [new Vector3(cx + 0.2, 0, southWall + 0.6), new Vector3(cx + 0.2, top - 1.4, cz)],
+    props,
   };
 }

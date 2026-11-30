@@ -3,7 +3,6 @@ import { RENDER_CONFIG } from "../config.ts";
 
 export function createRenderer(container: HTMLElement): WebGLRenderer {
   const renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, RENDER_CONFIG.maxPixelRatio));
   renderer.outputColorSpace = SRGBColorSpace;
   // Neutral keeps the cartoon palette saturated instead of washing it out.
   renderer.toneMapping = NeutralToneMapping;

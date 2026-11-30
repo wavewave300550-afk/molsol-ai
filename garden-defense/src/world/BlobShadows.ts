@@ -1,13 +1,5 @@
-import {
-  CanvasTexture,
-  InstancedMesh,
-  Matrix4,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  Quaternion,
-  SRGBColorSpace,
-  Vector3,
-} from "three";
+import { InstancedMesh, Matrix4, MeshBasicMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
+import { radialTexture } from "../render/textures.ts";
 
 interface Blob {
   x: number;
@@ -28,7 +20,7 @@ export class BlobShadows {
     this.blobs.push({ x, z, radiusX: radius, radiusZ: radius * stretchZ });
   }
 
-  build(color = 0x1d4a1c, opacity = 0.3): InstancedMesh {
+  build(color = 0x1d4a1c, opacity = 0.26): InstancedMesh {
     const geometry = new PlaneGeometry(2, 2);
     geometry.rotateX(-Math.PI / 2);
     const material = new MeshBasicMaterial({
@@ -48,26 +40,11 @@ export class BlobShadows {
     const p = new Vector3();
     const s = new Vector3();
     this.blobs.forEach((b, i) => {
-      p.set(b.x, 0.018, b.z);
+      p.set(b.x, 0.07, b.z);
       s.set(b.radiusX, 1, b.radiusZ);
       mesh.setMatrixAt(i, m.compose(p, q, s));
     });
+    mesh.computeBoundingSphere();
     return mesh;
   }
-}
-
-function radialTexture(): CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext("2d")!;
-  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  g.addColorStop(0, "rgba(255,255,255,1)");
-  g.addColorStop(0.45, "rgba(255,255,255,0.75)");
-  g.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
 }

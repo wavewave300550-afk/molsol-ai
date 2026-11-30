@@ -1,7 +1,7 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import { CAMERA_CONFIG } from "../config.ts";
 
-type Margins = { top: number; bottom: number; left: number; right: number };
+export type Margins = { top: number; bottom: number; left: number; right: number };
 
 const NO_MARGIN: Margins = { top: 0, bottom: 0, left: 0, right: 0 };
 
@@ -47,10 +47,13 @@ export class CameraRig {
     this.fit();
   }
 
-  /** Call on every resize with the canvas size in CSS pixels. */
-  setViewport(width: number, height: number): void {
+  /**
+   * Call on every resize with the canvas size in CSS pixels. `marginPx`
+   * overrides the configured screen margins (e.g. measured HUD + notch).
+   */
+  setViewport(width: number, height: number, marginPx: Margins = this.marginPx): void {
     this.camera.aspect = width / height;
-    const px = this.marginPx;
+    const px = marginPx;
     // Never let the margins eat more than ~40% of an axis on tiny screens.
     const nx = (v: number) => Math.min(0.4, (v * 2) / width);
     const ny = (v: number) => Math.min(0.4, (v * 2) / height);

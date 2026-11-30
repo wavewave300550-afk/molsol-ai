@@ -11,14 +11,19 @@ export class Lighting {
   readonly root = new Group();
   readonly sun: DirectionalLight;
   readonly hemi: HemisphereLight;
+  /** Cool, shadowless light from the opposite side that lifts the shade. */
+  readonly fill: DirectionalLight;
 
   private readonly sunOffset: Vector3;
 
   constructor(sunOffset = new Vector3(-15, 25, 10)) {
     this.sunOffset = sunOffset;
     this.root.name = "lighting";
-    this.hemi = new HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.2);
+    this.hemi = new HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 1.15);
     this.root.add(this.hemi);
+    this.fill = new DirectionalLight(PALETTE.fill, 0.45);
+    this.fill.position.set(14, 10, -12);
+    this.root.add(this.fill);
 
     this.sun = new DirectionalLight(PALETTE.sun, 2.9);
     this.sun.castShadow = true;
