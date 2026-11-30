@@ -107,10 +107,16 @@ export class Hud {
       if (r.width === 0 || r.height === 0) continue;
       const cy = (r.top + r.bottom) / 2 - host.top;
       const cx = (r.left + r.right) / 2 - host.left;
-      const tall = r.height > host.height * 0.3;
-      if (!tall && cy < host.height * 0.3) top = Math.max(top, r.bottom - host.top);
-      else if (!tall && cy > host.height * 0.7) bottom = Math.max(bottom, host.bottom - r.top);
-      else if (cx < host.width / 2) left = Math.max(left, r.right - host.left);
+      // Panels can say which edge they hug via a CSS custom property (--dock),
+      // which media queries change; otherwise guess from where they sit.
+      let dock = getComputedStyle(el).getPropertyValue("--dock").trim();
+      if (!["top", "bottom", "left", "right"].includes(dock)) {
+        const tall = r.height > host.height * 0.3;
+        dock = !tall && cy < host.height * 0.3 ? "top" : !tall && cy > host.height * 0.7 ? "bottom" : cx < host.width / 2 ? "left" : "right";
+      }
+      if (dock === "top") top = Math.max(top, r.bottom - host.top);
+      else if (dock === "bottom") bottom = Math.max(bottom, host.bottom - r.top);
+      else if (dock === "left") left = Math.max(left, r.right - host.left);
       else right = Math.max(right, host.right - r.left);
     }
     return { top, bottom, left, right };

@@ -33,12 +33,8 @@ export interface PlantModel {
   dispose(): void;
 }
 
-export interface PortraitFraming {
-  /** Camera position and look-at target in model space. */
-  camera: Vector3;
-  target: Vector3;
-  fov: number;
-}
+export type { PortraitFraming } from "../render/portrait.ts";
+import type { PortraitFraming } from "../render/portrait.ts";
 
 /** Static description of a plant species: name, card art, how to build it. */
 export interface PlantSpecies {

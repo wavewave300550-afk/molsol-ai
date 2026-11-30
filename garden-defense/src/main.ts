@@ -2,6 +2,8 @@ import "./style.css";
 import { GRID_CONFIG } from "./config.ts";
 import { Game } from "./core/Game.ts";
 import { checkFieldClearance } from "./debug/fieldClearance.ts";
+import { EnemySystem } from "./enemies/EnemySystem.ts";
+import { createEnemyRegistry } from "./enemies/index.ts";
 import { SoilBurst } from "./effects/SoilBurst.ts";
 import { GridInteraction } from "./grid/GridInteraction.ts";
 import { GridLayout } from "./grid/GridLayout.ts";
@@ -10,13 +12,17 @@ import { GridView } from "./grid/GridView.ts";
 import { TileMarkers } from "./grid/TileMarkers.ts";
 import { TileRipple } from "./grid/TileRipple.ts";
 import { createPlantRegistry } from "./plants/index.ts";
+import { renderObjectPortrait } from "./render/portrait.ts";
 import { PlantPlacement } from "./plants/PlantPlacement.ts";
 import { type PlacedPlant, PlantSystem } from "./plants/PlantSystem.ts";
 import { renderPortrait } from "./plants/portrait.ts";
 import { isWebGLAvailable } from "./render/createRenderer.ts";
 import { Hud } from "./ui/Hud.ts";
 import { readSafeArea } from "./ui/safeArea.ts";
+import { DevSpawnPanel } from "./ui/DevSpawnPanel.ts";
 import { SeedTray } from "./ui/SeedTray.ts";
+import { smoothstep } from "./utils/noise.ts";
+import { CURB_OUTER } from "./world/Environment.ts";
 import { createEnvironment } from "./world/Environment.ts";
 
 function boot(container: HTMLElement) {
@@ -81,6 +87,29 @@ function boot(container: HTMLElement) {
     }),
   );
 
+  // Enemies: rise at the right end of each lane and shamble left to the house.
+  const enemyRegistry = createEnemyRegistry();
+  const bounds = layout.bounds;
+  /** Ground height along a lane: the raised lawn, with a short step at each curb. */
+  const groundHeight = (x: number) => {
+    if (x >= bounds.minX && x <= bounds.maxX) return layout.surfaceY;
+    if (x > bounds.maxX) return layout.surfaceY * (1 - smoothstep(bounds.maxX, bounds.maxX + CURB_OUTER, x));
+    return layout.surfaceY * smoothstep(bounds.minX - CURB_OUTER, bounds.minX, x);
+  };
+  const enemies = game.addSystem(
+    new EnemySystem({
+      registry: enemyRegistry,
+      layer: game.layers.enemies,
+      events: game.events,
+      lanes: environment.lanes.map((l) => ({ row: l.row, z: l.z })),
+      spawnX: bounds.maxX + 2.2,
+      exitX: bounds.minX - 1,
+      groundHeight,
+      burst: (at) => soil.burst(at, 16, 0.85),
+      requestShadowUpdate: () => game.requestShadowUpdate(),
+    }),
+  );
+
   const hud = new Hud(container, game.events, {
     describeTile: (tile) => plants.at(tile)?.species.name ?? null,
     speciesName: (id) => registry.get(id)?.name ?? id,
@@ -88,6 +117,13 @@ function boot(container: HTMLElement) {
   });
   const tray = new SeedTray(registry.list(), (id) => placement.toggle(id), game.events);
   hud.mount(tray.root);
+  // TEMPORARY: zombie spawn buttons for testing until enemy waves exist.
+  const devPanel = new DevSpawnPanel({
+    onSpawn: () => enemies.spawn("wanderer"),
+    onSpawnAll: () => enemies.spawnEveryLane("wanderer"),
+    events: game.events,
+  });
+  hud.mount(devPanel.root);
   game.events.on("plant:placed", ({ speciesId }) => tray.celebrate(speciesId));
 
   // Keep every tile clear of the HUD panels and of notches / home indicators.
@@ -117,6 +153,7 @@ function boot(container: HTMLElement) {
     environment.smoke.enabled = !still;
     markers.animate = !still;
     plants.motion = still ? 0 : 1;
+    enemies.motion = still ? 0 : 1;
   };
   applyMotionPreference();
   motionQuery.addEventListener("change", applyMotionPreference);
@@ -154,9 +191,23 @@ function boot(container: HTMLElement) {
     plants,
     placement,
     tray,
+    enemies,
+    enemyRegistry,
+    devPanel,
     checkClearance,
     /** Renders a species portrait at any size/angle (handy for art review). */
     portrait: (id: string, size = 512, orbit = 0) => renderPortrait(registry.require(id), { size, orbit }),
+    /** Renders an enemy close-up mid-stride (gait in radians) for art review. */
+    enemyPortrait: (id: string, size = 512, orbit = 0, gait = 0.6) => {
+      const species = enemyRegistry.require(id);
+      const model = species.createModel();
+      model.settle(gait);
+      try {
+        return renderObjectPortrait(model.root, species.portrait, { size, orbit });
+      } finally {
+        model.dispose();
+      }
+    },
   };
   (window as unknown as { sproutSiege: typeof handle }).sproutSiege = handle;
   return handle;

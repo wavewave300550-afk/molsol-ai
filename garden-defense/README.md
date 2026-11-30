@@ -8,8 +8,73 @@ branding).
   grid.
 - **Phase 2:** the first plant, **Seed Blaster**, plus the seed card and
   planting.
+- **Phase 3:** the first zombie, **The Wanderer**, walking down the lanes
+  (spawned with temporary test buttons).
 
-There are still no enemies, combat, projectiles, resource costs or waves.
+There is still no combat, damage, projectiles, resource costs or waves:
+zombies walk past plants without interacting.
+
+## The Wanderer
+
+A lost, lopsided zombie, and the first enemy.
+
+- **Head:** oversized, on a hunched body, with grey-green skin. One huge
+  bulging yellow eye with a pin-prick pupil and a raised brow; one small,
+  heavy-lidded eye under a sagging brow.
+- **Face:** a big pink bulbous nose, a slack jaw with a buck tooth and crooked
+  lower teeth, a stitched forehead scar, a sticking plaster, one floppy ear
+  and one small ear, and three defiant hairs.
+- **Clothes, in layers:**
+  - a striped shirt with collar points, a missing button and one hanging by
+    a thread, and torn shirt tails;
+  - a moth-eaten cardigan vest with a jagged torn hem and a plaid patch;
+  - a loosened red necktie and a belt;
+  - one sleeve torn above the elbow with a flapping rag.
+- **Trousers:** a torn knee and a ragged cuff; the other leg is rolled up over
+  a striped sock.
+- **Shoes:** mismatched: a scuffed work boot with a toe poking through, and a
+  pink fuzzy slipper with a pompom.
+- **Animation:**
+  - **Walk:** an unbalanced, limping shamble. The heavy boot step lingers
+    while the slipper step hurries and drags; the hips dip and roll and the
+    hunched torso lists to one side.
+  - **Arms and head:** long dangly arms swing against the legs with trailing
+    elbows and wrists. The heavy head lolls a beat behind the body on a
+    spring and glances around now and then.
+  - **Face:** the big eye blinks and the small one follows a beat late; the
+    pupils wander, and the jaw hangs slack with a mumbling chew every few
+    seconds.
+  - **Secondary motion:** the tie, floppy ear, hair, shirt tails and sleeve rag
+    swing on springs.
+  - **Transitions:** rising out of the ground (arms reaching up, eyes wide)
+    eases into walking; reaching the house sinks him back into the ground.
+
+The whole character is one skinned mesh on a 28-bone rig: one draw call
+(plus its shadow) and about 20k triangles. Geometry is shared between every
+Wanderer.
+
+### Zombie movement
+
+- **Spawning:** zombies climb out of the ground at the right end of a lane,
+  between the lawn and the garden fence, with a burst of soil.
+- **Walking:** they walk left towards the house, exactly on the lane's centre
+  line. All sway is animation; the path never drifts. They step up onto the
+  raised lawn and back down at the far curb.
+- **Frame-rate independence:** movement is `speed × stride × dt`, and the gait
+  is driven by distance walked, so feet keep pace with movement at any frame
+  rate. In tests, positions after 24 s agree within 5 cm at 12, 30, 60 and
+  144 fps.
+- **Pace:** about 0.5 units per second (±8% per zombie), so a crossing takes
+  about 45 s.
+- **Removal:** past the left boundary they sink into the ground and are
+  removed. The `enemy:reachedHouse` and `enemy:removed` events fire; a later
+  phase can turn the first into "the zombies ate your brains".
+
+**Temporary test tools:** the dashed **TEST** panel has *Spawn zombie* (a
+random lane, avoiding crowded spawn points) and *All lanes*, plus a live
+count. Keyboard: `Z`, or `Shift+Z` for all lanes. On phones in landscape the
+panel sits in the left column with the seed card, clear of the lawn. Remove
+`ui/DevSpawnPanel.ts` (and its lines in `main.ts`) once waves exist.
 
 ## Seed Blaster
 
@@ -147,6 +212,12 @@ Node 22.18+ is needed (the tests run TypeScript directly with `node --test`).
     frame, measured in a desktop browser.
   - If older iPhones struggle with a full lawn, the next step is instancing
     the plant parts.
+- **Zombies:**
+  - one skinned draw call each, with shared geometry;
+  - shadows refresh 15 times a second while zombies walk;
+  - 15 zombies cost about 0.05 ms of JavaScript per frame;
+  - 15 zombies plus 20 plants draw about 160 calls and 830k triangles per
+    frame, measured in a desktop browser.
 - **Resolution:** the pixel ratio is capped at 2 (iPhones report 3). An
   adaptive governor lowers it in 0.25 steps if frames run slow, and raises it
   again when there is headroom.
@@ -198,12 +269,24 @@ src/
     portrait.ts          Renders a species to a PNG for its seed card
     parts/               Reusable: leaf generator, blossom, FlexStem (skinned), CartoonEyes
     species/seedBlaster.ts  The Seed Blaster model, rig and animation
+  enemies/
+    types.ts             EnemySpecies / EnemyModel contracts
+    EnemyRegistry.ts     Enemy catalogue (index.ts registers the Wanderer)
+    EnemySystem.ts       Spawn, lane movement, step-up, removal, events, shadows
+    EnemyModelBase.ts    Rise → walk → sink lifecycle with blended transitions
+    species/wanderer.ts  The Wanderer's model, rig and animation
+  characters/
+    RigBuilder.ts        Builds a whole character as one skinned mesh
+    SpringJoint.ts       Secondary motion for dangling parts
   effects/SoilBurst.ts   Instanced soil clods and dust puffs
   geometry/PartBuilder.ts  Merges coloured parts (with sway/skin data) into one mesh
+  geometry/primitives.ts   Tapered capsules, ragged cuffs, ellipsoid placement
+  render/portrait.ts     Offscreen renders for cards and art review
   debug/fieldClearance.ts  Proves decorations never cover a tile
   ui/                    HUD (event-driven), seed tray, safe-area probe
 tests/                   Grid maths, tile records, baking, ribbons, clearance, events,
-                         Seed Blaster model, plant system rules
+                         Seed Blaster model, plant system rules, Wanderer model,
+                         enemy movement (centring, frame-rate independence, removal)
 ```
 
 ## Where the next phases plug in
@@ -216,6 +299,13 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
 - **Shooting:** `plant.model.getMuzzle(position, direction)` gives the world
   position and aim of the nozzle. `plants.plants` lists every plant with its
   tile.
+- **New zombie types:** subclass `EnemyModelBase` and build the body with
+  `RigBuilder` (one skinned mesh) and `SpringJoint`. Then describe it with an
+  `EnemySpecies` (speed, scale, hit volumes) and register it in
+  `enemies/index.ts`. `EnemySystem` spawns, walks and removes it.
+- **Combat:** `enemies.enemies` lists every walker with its lane (`row`) and
+  `x`. Each species has `hitVolumes` for targeting. Plants already expose
+  their muzzle.
 - **Costs and cooldowns:** gate `PlantPlacement.arm()` and decorate the cards
   in `ui/SeedTray.ts`. `plant:placed` / `plant:rejected` events already carry
   the tile and species.
@@ -232,5 +322,6 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
   clear of itself.
 
 `window.sproutSiege` exposes the game, layout, model, plants, placement,
-registry, environment, `checkClearance()` and `portrait(id, size, orbit)`
-(renders a species close-up for art review) for console debugging.
+registry, enemies, environment and `checkClearance()` for console debugging,
+plus two close-up renderers for art review: `portrait(id, size, orbit)` and
+`enemyPortrait(id, size, orbit, gait)`.

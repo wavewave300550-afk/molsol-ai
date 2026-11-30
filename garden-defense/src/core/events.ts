@@ -19,4 +19,10 @@ export interface GameEvents {
   "plant:rejected": { tile: TileRecord | null; speciesId: string; reason: PlantRejection };
   /** The player tapped a planted plant. */
   "plant:poked": { tile: TileRecord; speciesId: string };
+  /** An enemy climbed out of the ground at the right edge of its lane. */
+  "enemy:spawned": { id: number; speciesId: string; row: number };
+  /** An enemy walked all the way to the house end of its lane. */
+  "enemy:reachedHouse": { id: number; speciesId: string; row: number };
+  /** An enemy left the scene (after reaching the house, or cleared). */
+  "enemy:removed": { id: number; speciesId: string; row: number };
 }

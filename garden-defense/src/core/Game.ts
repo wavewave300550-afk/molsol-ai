@@ -9,8 +9,12 @@ import { EventBus } from "./EventBus.ts";
 import type { GameEvents } from "./events.ts";
 import type { System } from "./System.ts";
 
-/** Longest frame step systems will see, so a background tab does not cause a huge jump. */
-const MAX_DT = 1 / 20;
+/**
+ * Longest frame step systems will see. Large enough that movement keeps real
+ * time down to ~10 fps, small enough that a resumed background tab doesn't
+ * teleport everything.
+ */
+const MAX_DT = 1 / 10;
 
 /**
  * Owns the renderer, scene, camera and frame loop. Gameplay lives in systems
