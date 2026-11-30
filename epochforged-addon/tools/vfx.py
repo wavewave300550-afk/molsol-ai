@@ -19,7 +19,8 @@ import random
 
 from PIL import Image, ImageDraw, ImageFilter
 
-ATLAS = 128
+ATLAS = 128            # width
+ATLAS_H = 256          # height (rows 128+ added by the Boss Expansion 002)
 CELLS = {  # name -> (u, v, w, h)
     "spark": (0, 0, 16, 16), "star": (16, 0, 16, 16), "ring16": (32, 0, 16, 16), "glow": (48, 0, 16, 16),
     "shard1": (64, 0, 16, 16), "shard2": (80, 0, 16, 16), "shard3": (96, 0, 16, 16), "gear": (112, 0, 16, 16),
@@ -27,6 +28,9 @@ CELLS = {  # name -> (u, v, w, h)
     "bolt": (64, 16, 16, 16), "streak": (80, 16, 16, 16), "dot": (96, 16, 16, 16), "chevron": (112, 16, 16, 16),
     "ember": (0, 32, 16, 16), "lily": (16, 32, 16, 16), "cross": (32, 32, 16, 16), "dust": (48, 32, 16, 16),
     "ring": (0, 64, 64, 64), "disc": (64, 64, 64, 64),
+    "flame0": (0, 128, 16, 16), "flame1": (16, 128, 16, 16), "flame2": (32, 128, 16, 16), "flame3": (48, 128, 16, 16),
+    "crescent": (64, 128, 32, 16), "scale": (96, 128, 16, 16), "fang": (112, 128, 16, 16),
+    "rune": (0, 160, 64, 64), "slashring": (64, 160, 64, 64),
 }
 
 
@@ -35,7 +39,7 @@ def _soft(d, r):
 
 
 def atlas() -> Image.Image:
-    img = Image.new("RGBA", (ATLAS, ATLAS), (0, 0, 0, 0))
+    img = Image.new("RGBA", (ATLAS, ATLAS_H), (0, 0, 0, 0))
     px = img.load()
     rng = random.Random(7)
 
@@ -145,12 +149,79 @@ def atlas() -> Image.Image:
             if r <= 1:
                 a = 0.35 + 0.65 * r ** 3
                 px[u + x, v + y] = (255, 255, 255, int(255 * a * (1 if r < 0.97 else (1 - r) / 0.03)))
+    # ---- Boss Expansion 002 sprites
+    for fi in range(4):                                   # flame flipbook: a lick that rises and splits
+        u, v, w, h = cell(f"flame{fi}")
+        for y in range(16):
+            for x in range(16):
+                ty = min(1.0, (15.5 - y) / 15.0)          # 0 bottom .. 1 top
+                width = (1 - ty) ** 0.7 * (6.2 - fi * 0.9) + 0.6
+                cx = 8 + math.sin(ty * 5 + fi * 1.7) * (1.2 + fi * 0.6) * ty
+                d = abs(x + 0.5 - cx)
+                if d < width and ty < 0.98 - fi * 0.08:
+                    core = max(0.0, 1 - d / width) * (1 - ty * 0.6)
+                    px[u + x, v + y] = (255, 255, 255, int(255 * min(1, 0.35 + core)))
+    u, v, w, h = cell("crescent")                         # slash crescent (32 x 16)
+    for y in range(16):
+        for x in range(32):
+            dx, dy = (x + 0.5 - 16) / 16, (y + 0.5 - 18) / 16
+            r = math.hypot(dx, dy * 1.9)
+            band = 1 - abs(r - 0.82) / 0.16
+            if band > 0 and dy < 0:
+                fade_ends = min(1, (1 - abs(dx)) * 3)
+                px[u + x, v + y] = (255, 255, 255, int(255 * min(1, band * 1.4) * fade_ends))
+    u, v, w, h = cell("scale")                            # ivory scale shard
+    for y in range(16):
+        for x in range(16):
+            dx, dy = (x + 0.5 - 8) / 6, (y + 0.5 - 7) / 7
+            if dx * dx + dy * dy < 1 and y < 14:
+                edge = dx * dx + dy * dy > 0.6
+                px[u + x, v + y] = (255, 255, 255, 255) if not edge else (210, 200, 180, 255)
+    u, v, w, h = cell("fang")                             # fang / claw mark
+    for y in range(16):
+        for x in range(16):
+            if abs((x - 8) - (y - 8) * 0.35) < (16 - y) / 7 and y > 1:
+                px[u + x, v + y] = (255, 255, 255, 255)
+    u, v, w, h = cell("rune")                             # draconic magic circle (64 x 64)
+    for y in range(64):
+        for x in range(64):
+            r = math.hypot(x + 0.5 - 32, y + 0.5 - 32)
+            ang = math.atan2(y + 0.5 - 32, x + 0.5 - 32)
+            a = 0.0
+            a = max(a, _soft(abs(r - 30.5), 1.2))
+            a = max(a, _soft(abs(r - 26.5), 0.8) * 0.8)
+            a = max(a, _soft(abs(r - 13.0), 0.9) * 0.9)
+            if 26.5 < r < 30.5:                                # rune glyph band
+                seg = (ang + math.pi) / (2 * math.pi) * 24
+                if int(seg) % 2 == 0 and abs((seg % 1) - 0.5) < 0.28 and abs(r - 28.5) < 1.3:
+                    a = max(a, 0.9)
+            for k in range(7):                                 # seven-point star
+                t = k * 2 * math.pi / 7
+                p1 = (math.cos(t) * 26, math.sin(t) * 26)
+                t2 = (k + 3) * 2 * math.pi / 7
+                p2 = (math.cos(t2) * 26, math.sin(t2) * 26)
+                qx, qy = x + 0.5 - 32, y + 0.5 - 32
+                ex, ey = p2[0] - p1[0], p2[1] - p1[1]
+                tt = max(0, min(1, ((qx - p1[0]) * ex + (qy - p1[1]) * ey) / (ex * ex + ey * ey)))
+                dd = math.hypot(qx - (p1[0] + ex * tt), qy - (p1[1] + ey * tt))
+                a = max(a, _soft(dd, 0.9) * 0.75)
+            if a > 0.03:
+                px[u + x, v + y] = (255, 255, 255, int(255 * min(1, a)))
+    u, v, w, h = cell("slashring")                        # thick sweeping arc band (tail scythe)
+    for y in range(64):
+        for x in range(64):
+            r = math.hypot(x + 0.5 - 32, y + 0.5 - 32) / 31
+            ang = math.atan2(y + 0.5 - 32, x + 0.5 - 32)
+            if 0.55 < r < 1 and ang < 0:
+                a = (1 - abs(r - 0.78) / 0.23) * min(1, -ang / 0.6) * min(1, (math.pi + ang) / 0.6)
+                if a > 0.02:
+                    px[u + x, v + y] = (255, 255, 255, int(255 * a))
     return img
 
 
 def uv(name, flip_random=None):
     u, v, w, h = CELLS[name]
-    return {"texture_width": ATLAS, "texture_height": ATLAS, "uv": [u, v], "uv_size": [w, h]}
+    return {"texture_width": ATLAS, "texture_height": ATLAS_H, "uv": [u, v], "uv_size": [w, h]}
 
 
 def effect(ident, comps, material="particles_add"):
@@ -263,7 +334,7 @@ def effects() -> dict:
         {"minecraft:particle_appearance_billboard": {
             "size": ["0.07 + variable.particle_random_1 * 0.06", "0.07 + variable.particle_random_1 * 0.06"],
             "facing_camera_mode": "rotate_xyz",
-            "uv": {"texture_width": ATLAS, "texture_height": ATLAS,
+            "uv": {"texture_width": ATLAS, "texture_height": ATLAS_H,
                    "uv": ["64 + math.floor(variable.particle_random_2 * 2.99) * 16", 0], "uv_size": [16, 16]}}},
         tint([0.9, 0.97, 1.0, f"1 - {AGE} * 0.6"])), "particles_blend")
     E["epf:flash"] = effect("epf:flash", merge(
@@ -341,7 +412,7 @@ def effects() -> dict:
         motion((0, -1.2, 0), 2.0),
         {"minecraft:particle_appearance_billboard": {
             "size": [0.12, 0.12], "facing_camera_mode": "rotate_xyz",
-            "uv": {"texture_width": ATLAS, "texture_height": ATLAS,
+            "uv": {"texture_width": ATLAS, "texture_height": ATLAS_H,
                    "uv": ["48 - math.floor(variable.particle_random_2 * 1.99) * 32",
                           "16 + math.floor(variable.particle_random_2 * 1.99) * 16"], "uv_size": [16, 16]}}},
         tint([1.0, 0.86, 0.38, f"1 - {AGE} * 0.8"])), "particles_alpha")
@@ -382,9 +453,94 @@ def effects() -> dict:
         tint([1.0, 0.86, 0.5, f"1 - {AGE}"])))
     for k in ("epf:anim_steam",):
         E[k]["particle_effect"]["description"]["identifier"] = k
+    E.update(fire_effects())
+    return E
+
+
+FIRE_GRADIENT = {"gradient": {"0.0": "#FFFFF6C0", "0.3": "#FFFFB040", "0.65": "#FFE04A14", "1.0": "#00501008"},
+                 "interpolant": "variable.particle_age / variable.particle_lifetime"}
+
+
+def flipbook_flame(size_expr, mode="lookat_xyz", direction=None):
+    b = {"size": [size_expr, size_expr], "facing_camera_mode": mode,
+         "uv": {"texture_width": ATLAS, "texture_height": ATLAS_H,
+                "flipbook": {"base_UV": [0, 128], "size_UV": [16, 16], "step_UV": [16, 0], "frames_per_second": 10,
+                             "max_frame": 4, "stretch_to_lifetime": True, "loop": False}}}
+    if direction:
+        b["direction"] = direction
+    return {"minecraft:particle_appearance_billboard": b}
+
+
+def fire_effects() -> dict:
+    E = {}
+    tint_fire = {"minecraft:particle_appearance_tinting": {"color": FIRE_GRADIENT}}
+    E["epf:flame"] = effect("epf:flame", merge(
+        instant("variable.count"), {"minecraft:emitter_shape_sphere": {"radius": "variable.radius", "direction": "outwards"}},
+        life("0.45 + variable.particle_random_1 * 0.35"),
+        {"minecraft:particle_initial_speed": "0.6 + variable.particle_random_2"}, motion((0, 3.0, 0), 2.0),
+        {"minecraft:particle_initial_spin": {"rotation": "variable.particle_random_3 * 40 - 20"}},
+        flipbook_flame("0.22 + variable.particle_random_1 * 0.16"), tint_fire))
+    E["epf:fire_burst"] = effect("epf:fire_burst", merge(
+        instant("variable.count"), {"minecraft:emitter_shape_sphere": {"radius": 0.3, "direction": "outwards"}},
+        life("0.5 + variable.particle_random_1 * 0.4"),
+        {"minecraft:particle_initial_speed": "variable.speed * (0.5 + variable.particle_random_2 * 0.7)"},
+        motion((0, 1.8, 0), 3.2), flipbook_flame("0.35 + variable.particle_random_1 * 0.3"), tint_fire))
+    E["epf:breath"] = effect("epf:breath", merge(
+        instant(7), {"minecraft:emitter_shape_point": {"direction": [
+            "variable.dir.x + math.random(-0.12, 0.12)", "variable.dir.y + math.random(-0.08, 0.1)",
+            "variable.dir.z + math.random(-0.12, 0.12)"]}},
+        life("0.42 + variable.particle_random_1 * 0.18"),
+        {"minecraft:particle_initial_speed": "variable.speed * (0.8 + variable.particle_random_2 * 0.4)"},
+        motion((0, 1.2, 0), 1.2),
+        flipbook_flame("0.25 + variable.particle_age * 1.6"), tint_fire))
+    E["epf:pillar"] = effect("epf:pillar", merge(
+        instant(9), {"minecraft:emitter_shape_disc": {"radius": "variable.radius", "plane_normal": "y",
+                                                      "direction": [0, 1, 0]}},
+        life("0.35 + variable.particle_random_1 * 0.25"),
+        {"minecraft:particle_initial_speed": "7 + variable.particle_random_2 * 4"}, motion((0, 2, 0), 2.6),
+        flipbook_flame("0.32 + variable.particle_random_1 * 0.2"), tint_fire))
+    E["epf:rune"] = effect("epf:rune", merge(
+        instant(1), {"minecraft:emitter_shape_point": {}}, life("variable.life"), {"minecraft:particle_initial_speed": 0},
+        {"minecraft:particle_initial_spin": {"rotation": 0, "rotation_rate": "variable.speed"}},
+        billboard([f"variable.radius * math.min(1, {AGE} * 6)", f"variable.radius * math.min(1, {AGE} * 6)"], "rune",
+                  "emitter_transform_xz"),
+        tint(COL + [f"math.min(1, (1 - {AGE}) * 5) * 0.95"])))
+    E["epf:slash"] = effect("epf:slash", merge(
+        instant(1), {"minecraft:emitter_shape_point": {}}, life("variable.life"), {"minecraft:particle_initial_speed": 0},
+        {"minecraft:particle_initial_spin": {"rotation": "variable.speed"}},
+        billboard(["variable.radius", "variable.radius * 0.5"], "crescent", "emitter_transform_xz"),
+        tint(COL + [f"1 - {AGE}"])))
+    E["epf:sweep"] = effect("epf:sweep", merge(
+        instant(1), {"minecraft:emitter_shape_point": {}}, life("variable.life"), {"minecraft:particle_initial_speed": 0},
+        {"minecraft:particle_initial_spin": {"rotation": "variable.speed"}},
+        billboard(["variable.radius", "variable.radius"], "slashring", "emitter_transform_xz"),
+        tint(COL + [f"(1 - {AGE}) * 0.9"])))
+    E["epf:scales"] = effect("epf:scales", merge(
+        instant("variable.count"), {"minecraft:emitter_shape_sphere": {"radius": "variable.radius", "direction": "outwards"}},
+        life("0.8 + variable.particle_random_1 * 0.6"),
+        {"minecraft:particle_initial_speed": "1.5 + variable.particle_random_2 * 2.5"},
+        {"minecraft:particle_initial_spin": {"rotation": "variable.particle_random_3 * 360",
+                                             "rotation_rate": "(variable.particle_random_4 - 0.5) * 600"}},
+        motion((0, -6, 0), 1.0),
+        {"minecraft:particle_motion_collision": {"coefficient_of_restitution": 0.3, "collision_radius": 0.05,
+                                                 "collision_drag": 5}},
+        billboard(["0.08 + variable.particle_random_1 * 0.05", "0.08 + variable.particle_random_1 * 0.05"], "scale",
+                  "rotate_xyz"),
+        {"minecraft:particle_appearance_tinting": {"color": [
+            "variable.particle_random_2 > 0.75 ? 0.85 : 0.96", "variable.particle_random_2 > 0.75 ? 0.68 : 0.93",
+            "variable.particle_random_2 > 0.75 ? 0.32 : 0.86", f"1 - {AGE} * 0.5"]}}), "particles_alpha")
+    E["epf:anim_flame"] = effect("epf:anim_flame", merge(
+        instant(5), {"minecraft:emitter_shape_sphere": {"radius": 0.12, "direction": "outwards"}},
+        life("0.35 + variable.particle_random_1 * 0.25"), {"minecraft:particle_initial_speed": 0.5},
+        motion((0, 2.4, 0), 2.0), flipbook_flame("0.12 + variable.particle_random_1 * 0.08"), tint_fire))
+    E["epf:anim_smoke"] = effect("epf:anim_smoke", merge(
+        instant(6), {"minecraft:emitter_shape_sphere": {"radius": 0.15, "direction": "outwards"}},
+        life("0.8 + variable.particle_random_1 * 0.4"), {"minecraft:particle_initial_speed": 0.8},
+        motion((0, 1.2, 0), 1.6), billboard([f"0.15 + {AGE} * 0.35", f"0.15 + {AGE} * 0.35"], "smoke"),
+        tint([0.2, 0.18, 0.18, f"0.7 * (1 - {AGE})"])), "particles_alpha")
     return E
 
 
 # short names used inside client animations -> particle identifiers
 ANIM_PARTICLES = {"steam": "epf:anim_steam", "ink": "epf:ink", "spark": "epf:anim_spark", "bulb_glow": "epf:anim_glow",
-                  "petals": "epf:petals"}
+                  "petals": "epf:petals", "flame": "epf:anim_flame", "smoke": "epf:anim_smoke"}

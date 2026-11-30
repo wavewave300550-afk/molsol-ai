@@ -70,6 +70,21 @@ export function groundY(dim: Dimension, near: V3, up = 2, depth = 10): number {
   return near.y;
 }
 
+/** Top of the first solid block below, or undefined when none within depth (or unloaded). */
+export function groundBelow(dim: Dimension, near: V3, up = 2, depth = 48): number | undefined {
+  try {
+    const b = dim.getBlockBelow({ x: near.x, y: near.y + up, z: near.z }, {
+      maxDistance: depth,
+      includePassableBlocks: false,
+      includeLiquidBlocks: true,
+    });
+    if (b) return b.location.y + 1;
+  } catch {
+    // unloaded
+  }
+  return undefined;
+}
+
 export function onGround(dim: Dimension, p: V3, lift = 0.06): V3 {
   return { x: p.x, y: groundY(dim, p) + lift, z: p.z };
 }

@@ -35,6 +35,12 @@ export abstract class Summon {
     return this;
   }
 
+  /** Release the chain binding (e.g. a spear that has been thrown keeps flying on its own). */
+  unbind(): this {
+    this.boundTo = undefined;
+    return this;
+  }
+
   get valid(): boolean {
     return !this.gone && this.entity.isValid;
   }
@@ -126,7 +132,7 @@ export abstract class Summon {
 
 /** Script-driven prop (bulb, gear bomb, cannonball, bolt) with an update callback. */
 export class Prop extends Summon {
-  private readonly fn: (p: Prop) => void;
+  private fn: (p: Prop) => void;
   data: Record<string, number> = {};
 
   constructor(owner: Boss, variant: number, at: V3, life: number, fn: (p: Prop) => void) {
@@ -137,6 +143,11 @@ export class Prop extends Summon {
 
   protected update(): void {
     this.fn(this);
+  }
+
+  /** Replace the per-tick behaviour (e.g. a hovering spear that gets thrown). */
+  setUpdate(fn: (p: Prop) => void): void {
+    this.fn = fn;
   }
 
   moveTo(p: V3, facing?: V3): void {

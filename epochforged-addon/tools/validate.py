@@ -389,6 +389,17 @@ for root in (BP, RP):
         base = os.path.basename(p)
         check(not (base.endswith((".tmp", ".bak", ".wav", ".ts", ".map")) or base.startswith(".")), f"temporary file left: {rel(p)}")
 
+# generator sources: a repeated key in a dict literal silently overwrites the earlier entry
+import ast  # noqa: E402
+for src in sorted(glob.glob(os.path.join(HERE, "*.py")) + glob.glob(os.path.join(HERE, "models", "*.py"))):
+    for node in ast.walk(ast.parse(open(src, encoding="utf-8").read())):
+        if isinstance(node, ast.Dict):
+            seen = set()
+            for k in node.keys:
+                if isinstance(k, ast.Constant) and isinstance(k.value, (str, int)):
+                    check(k.value not in seen, f"{rel(src)}:{k.lineno}: duplicate dict key {k.value!r}")
+                    seen.add(k.value)
+
 print(f"{checks['n']} checks, {len(errors)} errors")
 for e in errors[:200]:
     print("  ERROR:", e)

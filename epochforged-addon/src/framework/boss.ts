@@ -9,8 +9,8 @@ import {
 } from "@minecraft/server";
 import { AnimInfo, HIDDEN_ANIM, MOVE } from "../generated/anims.js";
 import { Act } from "./action.js";
-import { health, isAlive, isFightingPlayer, playersNear } from "./combat.js";
-import { groundY, safeDest, title } from "./fx.js";
+import { damage, health, isAlive, isFightingPlayer, playersNear } from "./combat.js";
+import { blockedAt, groundBelow, groundY, safeDest, title } from "./fx.js";
 import {
   V3,
   add,
@@ -56,6 +56,21 @@ export interface BossConfig {
   defeatKey: string;
   introSound: string;
   defeatSound: string;
+  /** Flying bosses hover this many blocks above the ground while moving freely. */
+  hover?: number;
+}
+
+/** A lingering damaging area (burning pillar, scorched ground...). */
+export interface Hazard {
+  at: V3;
+  r: number;
+  ticks: number;
+  dmg: number;
+  every: number;
+  fire?: number;
+  fx?: (t: number) => void;
+  t?: number;
+  hits?: Map<string, number>;
 }
 
 export interface Ability {
@@ -118,6 +133,8 @@ export abstract class Boss {
   private noTarget = 0;
   private glideState?: Glide;
   private hold?: V3;
+  /** Automatic hold placed by start() for flyers: follows hover altitude instead of pinning height. */
+  private softHold = false;
   private yaw = 0;
   private tPrev?: V3;
   private tVel: V3 = { x: 0, y: 0, z: 0 };
@@ -258,8 +275,33 @@ export abstract class Boss {
   }
 
   stop(): void {
+    if (this.cfg.hover !== undefined) {
+      if (!this.glideState && !this.hold) this.flyStep(this.loc, 0);
+      this.setMove(MOVE.idle);
+      return;
+    }
     this.setVel(0, 0);
     this.setMove(MOVE.idle);
+  }
+
+  /** Cruising altitude above the ground under p; holds the current height when no ground is found (void, unloaded). */
+  private hoverY(p: V3): number {
+    const g = groundBelow(this.dim, p, 1.5, 48);
+    return g === undefined ? p.y : g + (this.cfg.hover ?? 0);
+  }
+
+  /** Flight step for hovering bosses: horizontal move clamped at walls, altitude eased toward ground + hover. */
+  private flyStep(dest: V3, speed: number, lookAt?: V3): void {
+    const d = sub(dest, this.loc);
+    const l = Math.hypot(d.x, d.z);
+    const step = l > 1e-3 ? Math.min(speed, l) : 0;
+    const raw = step > 0 ? { x: this.loc.x + (d.x / l) * step, y: this.loc.y, z: this.loc.z + (d.z / l) * step } : this.loc;
+    const block = step > 0 ? blockedAt(this.dim, this.loc, raw, [0.4, 1.8]) : undefined;
+    const nx = block !== undefined ? this.loc : raw;
+    const want = this.hoverY({ x: nx.x, y: this.loc.y, z: nx.z });
+    const y = this.loc.y + clamp(want - this.loc.y, -0.25, 0.3);
+    if (lookAt) this.face(lookAt, 22);
+    this.tp({ x: nx.x, y, z: nx.z });
   }
 
   private autoJump(dir: V3): void {
@@ -291,6 +333,16 @@ export abstract class Boss {
     }
     const dir = { x: d.x / l, y: 0, z: d.z / l };
     const sp = Math.min(speed, l);
+    if (this.cfg.hover !== undefined) {
+      this.flyStep(dest, sp, lookAt ?? dest);
+      const relF = angleDelta(this.yaw, yawOf(dir));
+      let modeF: number = speed >= this.cfg.speed.run * 0.9 ? MOVE.run : MOVE.walk;
+      if (Math.abs(relF) > 125) modeF = MOVE.back;
+      else if (relF > 55) modeF = MOVE.strafe_r;
+      else if (relF < -55) modeF = MOVE.strafe_l;
+      this.setMove(modeF);
+      return;
+    }
     this.setVel(dir.x * sp, dir.z * sp);
     if (lookAt) this.face(lookAt, 22);
     else this.face(dest, 22);
@@ -316,6 +368,7 @@ export abstract class Boss {
   /** Keeps the boss pinned in the air (flight, sitting on the generator). */
   holdAt(p: V3 | undefined): void {
     this.hold = p;
+    this.softHold = false;
     this.glideState = undefined;
   }
 
@@ -326,6 +379,10 @@ export abstract class Boss {
   private stepGlide(): void {
     const g = this.glideState;
     if (!g) {
+      if (this.hold && this.softHold && this.cfg.hover !== undefined) {
+        const want = this.hoverY(this.hold);
+        this.hold = { x: this.hold.x, y: this.hold.y + clamp(want - this.hold.y, -0.25, 0.3), z: this.hold.z };
+      }
       if (this.hold) this.tp(this.hold);
       return;
     }
@@ -368,7 +425,14 @@ export abstract class Boss {
     this.act = a;
     this.setMove(MOVE.idle);
     this.setAnim(a.anim ? a.anim.id : 0);
-    this.setVel(0, 0);
+    if (this.cfg.hover !== undefined) {
+      if (!this.glideState) {
+        this.hold = this.loc;                         // flyers stay airborne unless the act moves them
+        this.softHold = true;
+      }
+    } else {
+      this.setVel(0, 0);
+    }
     this.runAct();
   }
 
@@ -405,6 +469,10 @@ export abstract class Boss {
       }
       a.finish();
       this.act = undefined;
+      if (this.cfg.hover !== undefined && !nxt) {
+        this.hold = undefined;
+        this.glideState = undefined;
+      }
       if (this.state === "intro") this.state = "fight";
       if (nxt) {
         this.start(nxt);
@@ -444,6 +512,8 @@ export abstract class Boss {
       }
     }
     for (const s of [...this.summons]) s.tick();
+    this.stepHazards();
+    this.stepTasks();
   }
 
   refreshTargets(): void {
@@ -673,6 +743,7 @@ export abstract class Boss {
     if (this.state === "defeat" || this.state === "dead" || !this.valid) return;
     this.cancelAct();
     this.state = "defeat";
+    this.hazards = [];
     for (const s of [...this.summons]) s.dismiss();
     this.onDefeatStart();
     const a = this.defeatAct().with({ invulnerable: true, track: false });
@@ -715,7 +786,65 @@ export abstract class Boss {
   destroy(): void {
     if (this.gone) return;
     this.gone = true;
+    this.hazards = [];
     for (const s of [...this.summons]) s.remove();
+  }
+
+  // ------------------------------------------------------------------ hazards
+
+  hazards: Hazard[] = [];
+  private tasks: { at: number; fn: () => void }[] = [];
+
+  /** Run `fn` after `ticks` game ticks, unless the boss is gone or defeated first. */
+  after(ticks: number, fn: () => void): void {
+    this.tasks.push({ at: this.now + Math.max(1, Math.round(ticks)), fn });
+  }
+
+  private stepTasks(): void {
+    if (!this.tasks.length || this.state === "defeat" || this.state === "dead") {
+      if (this.state === "defeat" || this.state === "dead") this.tasks = [];
+      return;
+    }
+    const due = this.tasks.filter((t) => t.at <= this.now);
+    if (!due.length) return;
+    this.tasks = this.tasks.filter((t) => t.at > this.now);
+    for (const t of due) {
+      try {
+        t.fn();
+      } catch (e) {
+        console.warn(`[EPOCHFORGED] ${this.cfg.key} task failed: ${e}`);
+      }
+    }
+  }
+
+  addHazard(h: Hazard): void {
+    h.t = 0;
+    h.hits = new Map();
+    this.hazards.push(h);
+  }
+
+  private stepHazards(): void {
+    if (!this.hazards.length) return;
+    const keep: Hazard[] = [];
+    for (const h of this.hazards) {
+      h.t = (h.t ?? 0) + 1;
+      try {
+        h.fx?.(h.t);
+      } catch {
+        // cosmetic only
+      }
+      if (this.state === "fight" || this.state === "intro") {
+        for (const v of playersNear(this.dim, h.at, h.r + 1.5)) {
+          if (distXZ(v.location, h.at) > h.r + 0.3 || Math.abs(v.location.y - h.at.y) > 2.5) continue;
+          const last = h.hits!.get(v.id) ?? -999;
+          if (h.t - last < h.every) continue;
+          h.hits!.set(v.id, h.t);
+          damage(this.entity, v, { dmg: h.dmg, kb: 0.35, up: 0.2, from: h.at, fire: h.fire });
+        }
+      }
+      if (h.t < h.ticks) keep.push(h);
+    }
+    this.hazards = keep;
   }
 
   // ------------------------------------------------------------------ helpers for kits

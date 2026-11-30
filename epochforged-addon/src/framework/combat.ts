@@ -82,6 +82,23 @@ export const sector = (o: V3, yawDeg: number, halfAngle: number, r: number, heig
   return Math.abs(angleDelta(yawDeg, yawOf(flat(sub(l, o))))) <= halfAngle;
 };
 
+/**
+ * Band of an arc (annulus sector) between radii rIn and rOut, spanning yaw angles [a0, a1] (degrees, either order).
+ * With `jumpable`, targets more than 0.6 blocks above `groundY` are missed (sweeping tails, ground waves).
+ */
+export const arcBand = (o: V3, a0: number, a1: number, rIn: number, rOut: number, groundY?: number): Shape => (e) => {
+  const l = e.location;
+  const d = distXZ(l, o);
+  if (d < rIn - 0.3 || d > rOut + 0.3 || Math.abs(l.y - o.y) > 3) return false;
+  if (groundY !== undefined && l.y - groundY > 0.6) return false;
+  const ang = yawOf(flat(sub(l, o)));
+  const lo = Math.min(a0, a1);
+  const span = Math.abs(a1 - a0);
+  let rel = (ang - lo) % 360;
+  if (rel < 0) rel += 360;
+  return rel <= span + 4 || rel >= 356;
+};
+
 /** Expanding ground ring: only hits targets standing near ground level, so it can be jumped. */
 export const groundRing = (c: V3, rIn: number, rOut: number, groundY: number, jumpClear = 0.55): Shape => (e) => {
   const d = distXZ(e.location, c);
@@ -98,6 +115,8 @@ export interface HitOpts {
   once?: Set<string>;
   key?: string;
   cause?: EntityDamageCause;
+  /** Seconds of burning applied on hit (fire attacks). */
+  fire?: number;
 }
 
 export function damage(src: Entity, victim: Entity, o: HitOpts): boolean {
@@ -119,6 +138,13 @@ export function damage(src: Entity, victim: Entity, o: HitOpts): boolean {
     });
   } catch {
     return false;
+  }
+  if (o.fire) {
+    try {
+      victim.setOnFire(o.fire, true);
+    } catch {
+      // fire-immune or unsupported
+    }
   }
   if (o.kb || o.up) {
     const dir = norm(flat(sub(victim.location, o.from ?? src.location)));

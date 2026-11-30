@@ -19,7 +19,9 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import anims_davinci  # noqa: E402
+import anims_dragon  # noqa: E402
 import anims_edison  # noqa: E402
+import anims_lindwyrm  # noqa: E402
 import anims_summons  # noqa: E402
 import icons  # noqa: E402
 import sfx  # noqa: E402
@@ -33,7 +35,7 @@ DIST = os.path.join(ROOT, "dist")
 SFX_CACHE = os.path.join(ROOT, ".cache", "sfx")
 
 NAME = "EPOCHFORGED"
-VERSION = [1, 0, 0]
+VERSION = [1, 1, 0]          # Boss Expansion 002 (UUIDs unchanged)
 MIN_ENGINE = [1, 26, 60]
 SERVER_VERSION = "2.11.0"
 UUID = {
@@ -49,11 +51,14 @@ BOSSES = {
     # id: (anim module, display name, health, collision (w, h), knockback resistance, spawn egg)
     "davinci": (anims_davinci, "Leonardo da Vinci", 450, (0.75, 2.1), 0.9, "epf_spawn_davinci"),
     "edison": (anims_edison, "Thomas Edison", 380, (0.7, 2.05), 0.75, "epf_spawn_edison"),
+    "red_dragon": (anims_dragon, "Red Dragon", 400, (0.8, 2.1), 0.7, "epf_spawn_red_dragon"),
+    "lindwyrm": (anims_lindwyrm, "Lindwyrm", 520, (1.3, 2.3), 1.0, "epf_spawn_lindwyrm"),
 }
 SUMMON_NAMES = {
     "mech_lion": "Mechanical Lion", "armored_chariot": "Armoured Chariot", "giant_crossbow": "Giant Crossbow",
     "organ_gun": "33-Barrelled Organ", "blueprint": "Floating Blueprint", "great_gear": "The Great Gear",
     "generator": "Edison's Generator", "electric_chair": "Electric Restraint", "prop": "Invention",
+    "sovereign_coil": "Sovereign Coil",
 }
 MOVE = {"idle": 0, "walk": 1, "run": 2, "strafe_l": 3, "strafe_r": 4, "back": 5}
 HIDDEN_ANIM = 99            # boss rendered invisible (after the defeat dissolve)
@@ -123,6 +128,8 @@ BOUNDS = {  # visible bounds (width, height, y offset) in blocks
     "giant_crossbow": (4, 2.5, 0.5), "organ_gun": (3, 2.5, 0.75), "blueprint": (2, 2, 1), "great_gear": (7, 2, 0),
     "generator": (2.5, 3, 1), "electric_chair": (2, 3, 1), "prop_bulb": (1.5, 1.5, 0.5), "prop_gear": (1.2, 1, 0.3),
     "prop_cannonball": (1, 1, 0.25), "prop_bolt": (2, 1, 0.1),
+    "red_dragon": (6, 5, 1.5), "lindwyrm": (11, 5, 1.5), "sovereign_coil": (18, 3, 0.5), "prop_spear": (2.5, 1, 0.1),
+    "prop_meteor": (1.4, 1.4, 0.4),
 }
 
 
@@ -151,7 +158,8 @@ def build_models():
 
 def build_item_textures():
     data = {}
-    for key, fn in (("epf_spawn_davinci", icons.spawn_egg_davinci), ("epf_spawn_edison", icons.spawn_egg_edison)):
+    for key, fn in (("epf_spawn_davinci", icons.spawn_egg_davinci), ("epf_spawn_edison", icons.spawn_egg_edison),
+                    ("epf_spawn_red_dragon", icons.spawn_egg_dragon), ("epf_spawn_lindwyrm", icons.spawn_egg_lindwyrm)):
         p = os.path.join(RP, "textures", "items", "epf", f"{key}.png")
         os.makedirs(os.path.dirname(p), exist_ok=True)
         fn().save(p)
@@ -189,6 +197,8 @@ def build_sounds(render=True):
     entity_sounds = {
         "epf:davinci": {"volume": 1.0, "pitch": [0.9, 1.1], "events": {"hurt": "epf.davinci.hurt"}},
         "epf:edison": {"volume": 1.0, "pitch": [0.95, 1.15], "events": {"hurt": "epf.edison.hurt"}},
+        "epf:red_dragon": {"volume": 1.0, "pitch": [0.9, 1.1], "events": {"hurt": "epf.dragon.hurt"}},
+        "epf:lindwyrm": {"volume": 1.0, "pitch": [0.85, 1.0], "events": {"hurt": "epf.lindwyrm.hurt"}},
         "epf:mech_lion": {"volume": 0.9, "pitch": [0.9, 1.1], "events": {"hurt": "epf.mech.clang"}},
         "epf:generator": {"volume": 0.8, "pitch": [1.0, 1.2], "events": {"hurt": "epf.edison.zap"}},
         "epf:electric_chair": {"volume": 0.8, "pitch": [0.9, 1.1], "events": {"hurt": "epf.mech.click"}},
@@ -241,7 +251,7 @@ def summon_controller(entity, states):
 def build_animations():
     ctrls = {}
     for key, (mod, *_rest) in BOSSES.items():
-        anims = [a.anim for a in mod.ACTIONS] + list(mod.LOCO.values()) + [mod.SEC, mod.RIG]
+        anims = [a.anim for a in mod.ACTIONS] + list(mod.LOCO.values()) + [mod.SEC] + ([mod.RIG] if mod.RIG else [])
         anim_file(os.path.join(RP, "animations", "epf", f"{key}.animation.json"), anims)
         ctrls.update(boss_controllers(key, mod))
     for entity, anims in anims_summons.ANIMS.items():
@@ -271,7 +281,7 @@ def render_controllers():
         rc[f"controller.render.epf.{key}"] = {"geometry": "Geometry.default", "materials": mats,
                                              "textures": ["Texture.default"], "part_visibility": vis}
     for ent in ("mech_lion", "armored_chariot", "giant_crossbow", "organ_gun", "great_gear", "generator",
-                "electric_chair"):
+                "electric_chair", "sovereign_coil"):
         mats = [{"*": "Material.default"}] + [{b: "Material.emissive"} for b in emissive_bones(ent)]
         rc[f"controller.render.epf.{ent}"] = {"geometry": "Geometry.default", "materials": mats,
                                              "textures": ["Texture.default"]}
@@ -319,7 +329,8 @@ def build_client_entities():
         for k, an in mod.LOCO.items():
             animations[k] = an.name
         animations["secondary"] = mod.SEC.name
-        animations["rig"] = mod.RIG.name
+        if mod.RIG:
+            animations["rig"] = mod.RIG.name
         animations["ctrl_action"] = f"controller.animation.epf.{key}.action"
         animations["ctrl_move"] = f"controller.animation.epf.{key}.move"
         desc = {
@@ -327,7 +338,7 @@ def build_client_entities():
             "geometry": {"default": f"geometry.epf.{key}"},
             "animations": animations,
             "scripts": {"initialize": mod.INITIALIZE, "pre_animation": mod.PRE_ANIMATION,
-                        "animate": ["secondary", "rig", "ctrl_move", "ctrl_action"],
+                        "animate": ["secondary"] + (["rig"] if mod.RIG else []) + ["ctrl_move", "ctrl_action"],
                         "should_update_bones_and_effects_offscreen": True},
             "particle_effects": vfx.ANIM_PARTICLES,
             "sound_effects": sfx.ANIM_SOUNDS[key],
@@ -353,6 +364,8 @@ def build_client_entities():
         if ent == "mech_lion":
             animations["rig"] = "animation.epf.mech_lion.rig"
             animate.append("rig")
+        if "turn" in anims:
+            animate.append("turn")
         textures = {"default": f"textures/entity/epf/{ent}"}
         if ent == "blueprint":
             textures = {k: f"textures/entity/epf/blueprint_{k}" for k in inventions.BLUEPRINT_VARIANTS}
@@ -479,7 +492,8 @@ def build_bp_entities():
                                    "pull_in_entities": False, "rider_can_interact": False,
                                    "seats": [{"position": [0, 0.35, 0.05]}]}}),
         "prop": construct([], 10, 0.2, 0.2, gravity=False, collide=False, invulnerable=True,
-                          props={"variant": ((0, 3), 0), "charge": ((0, 2), 0)}),
+                          props={"variant": ((0, 7), 0), "charge": ((0, 2), 0)}),
+        "sovereign_coil": construct([], 100, 0.5, 0.5, gravity=False, collide=False, invulnerable=True),
     }
     for ent, (comps, props) in defs.items():
         write_json(os.path.join(BP, "entities", "epf", f"{ent}.json"), entity(f"epf:{ent}", comps, props))
@@ -496,6 +510,14 @@ def build_loot():
     edison = {"pools": [pool("minecraft:copper_ingot", 6, 12), pool("minecraft:redstone", 8, 16),
                         pool("minecraft:glowstone_dust", 6, 12), pool("minecraft:diamond", 1, 3),
                         pool("minecraft:lightning_rod", 1, 2)]}
+    dragon = {"pools": [pool("minecraft:blaze_rod", 3, 6), pool("minecraft:magma_cream", 2, 4),
+                        pool("minecraft:gold_ingot", 4, 8), pool("minecraft:diamond", 1, 3),
+                        pool("minecraft:fire_charge", 4, 8)]}
+    lindwyrm = {"pools": [pool("minecraft:emerald", 4, 8), pool("minecraft:diamond", 1, 3),
+                          pool("minecraft:gold_ingot", 4, 8), pool("minecraft:ender_pearl", 2, 4),
+                          pool("minecraft:bone_block", 1, 3)]}
+    write_json(os.path.join(BP, "loot_tables", "entities", "epf_red_dragon.json"), dragon)
+    write_json(os.path.join(BP, "loot_tables", "entities", "epf_lindwyrm.json"), lindwyrm)
     write_json(os.path.join(BP, "loot_tables", "entities", "epf_davinci.json"), davinci)
     write_json(os.path.join(BP, "loot_tables", "entities", "epf_edison.json"), edison)
 
@@ -504,11 +526,31 @@ def build_loot():
 
 LANG = {
     "pack.name": NAME,
-    "pack.description": "EPOCHFORGED: history's geniuses reforged as bosses. Leonardo da Vinci and Thomas Edison.",
+    "pack.description": "EPOCHFORGED: legends reforged as bosses. Leonardo da Vinci, Thomas Edison, the Red Dragon and the Lindwyrm.",
     "entity.epf:davinci.name": "Leonardo da Vinci",
     "entity.epf:edison.name": "Thomas Edison",
     "item.spawn_egg.entity.epf:davinci.name": "Spawn Leonardo da Vinci",
     "item.spawn_egg.entity.epf:edison.name": "Spawn Thomas Edison",
+    "entity.epf:red_dragon.name": "Red Dragon",
+    "entity.epf:lindwyrm.name": "Lindwyrm",
+    "item.spawn_egg.entity.epf:red_dragon.name": "Spawn Red Dragon",
+    "item.spawn_egg.entity.epf:lindwyrm.name": "Spawn Lindwyrm",
+    "epf.boss.red_dragon.title": "§cRed Dragon",
+    "epf.boss.red_dragon.subtitle": "§7Boss 003 · Mage / Fire",
+    "epf.boss.lindwyrm.title": "§fLindwyrm",
+    "epf.boss.lindwyrm.subtitle": "§7Boss 004 · Fighter / Serpentine Bruiser",
+    "epf.phase.red_dragon.2": "§cKindled",
+    "epf.phase.red_dragon.3": "§cUltimate: Scarlet Cataclysm",
+    "epf.phase.lindwyrm.2": "§fUnfurled",
+    "epf.phase.lindwyrm.3": "§fUltimate: Sovereign Coil",
+    "epf.hint.constrict": "§fMash JUMP to slip the coils!  §7(allies: strike the Lindwyrm to loosen him)",
+    "epf.hint.constrict_free": "§aYou slipped free!",
+    "epf.hint.guard": "§fYour guard is broken!",
+    "epf.hint.cataclysm": "§cScarlet Cataclysm - watch the burning lanes and jump the rings!",
+    "epf.hint.sovereign": "§fThe Sovereign Coil rises - stay inside, jump the tail sweeps!",
+    "epf.hint.sovereign_final": "§fThe coil collapses inward - JUMP it!",
+    "epf.defeat.red_dragon": "§cThe Red Dragon§7 laughs as his flames gutter into embers.",
+    "epf.defeat.lindwyrm": "§fThe Lindwyrm§7 lowers his head: \"Well fought. Do not grow complacent.\"",
     # boss intro / phases / mechanics (used by the scripts through translate keys)
     "epf.boss.davinci.title": "§6Leonardo da Vinci",
     "epf.boss.davinci.subtitle": "§7Boss 001 · Fighter / Inventor",

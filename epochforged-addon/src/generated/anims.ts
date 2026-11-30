@@ -68,6 +68,66 @@ export const EDISON = {
   stagger: { id: 31, ticks: 28, ev: {  } },
 } as const;
 
+export const RED_DRAGON = {
+  intro: { id: 1, ticks: 72, ev: { ignite: 44, land: 24, roar: 52 } },
+  claw_rake: { id: 2, ticks: 18, ev: { hit1: 6, hit2: 11 } },
+  tail_lash: { id: 3, ticks: 20, ev: { hit: 9 } },
+  dodge_l: { id: 4, ticks: 10, ev: {  } },
+  dodge_r: { id: 5, ticks: 10, ev: {  } },
+  lance_conjure: { id: 6, ticks: 18, ev: { spawn: 10 } },
+  lance_throw_r: { id: 7, ticks: 9, ev: { release: 4 } },
+  lance_throw_l: { id: 8, ticks: 9, ev: { release: 4 } },
+  lance_end: { id: 9, ticks: 12, ev: {  } },
+  wingbeat_charge: { id: 10, ticks: 18, ev: { flare: 12 } },
+  wingbeat_strike: { id: 11, ticks: 16, ev: { hit: 2 } },
+  wingbeat_strike2: { id: 12, ticks: 16, ev: { hit: 2 } },
+  meteor_rise: { id: 13, ticks: 20, ev: { lift: 7 } },
+  meteor_call: { id: 14, ticks: 20, ev: {  } },
+  meteor_dive: { id: 15, ticks: 18, ev: { land: 12 } },
+  circle_cast: { id: 16, ticks: 28, ev: { slam: 14 } },
+  breath_charge: { id: 17, ticks: 24, ev: { charged: 22 } },
+  breath_loop: { id: 18, ticks: 10, ev: {  } },
+  breath_recoil: { id: 19, ticks: 18, ev: {  } },
+  ult_ascend: { id: 20, ticks: 44, ev: { burst: 12, roar: 32 } },
+  ult_cast: { id: 21, ticks: 40, ev: {  } },
+  ult_dive: { id: 22, ticks: 40, ev: { dive: 12, impact: 20 } },
+  phase_shift: { id: 23, ticks: 40, ev: { nova: 18 } },
+  defeat: { id: 24, ticks: 72, ev: { ash: 64, land: 16 } },
+  taunt: { id: 25, ticks: 36, ev: {  } },
+  stagger: { id: 26, ticks: 28, ev: {  } },
+} as const;
+
+export const LINDWYRM = {
+  intro: { id: 1, ticks: 72, ev: { hiss: 24, rise: 36 } },
+  palm_strike: { id: 2, ticks: 18, ev: { hit: 7 } },
+  tail_flick: { id: 3, ticks: 18, ev: { hit: 8 } },
+  dodge_l: { id: 4, ticks: 12, ev: {  } },
+  dodge_r: { id: 5, ticks: 12, ev: {  } },
+  rush_coil: { id: 6, ticks: 14, ev: {  } },
+  rush_charge: { id: 7, ticks: 8, ev: {  } },
+  rush_slam: { id: 8, ticks: 24, ev: { hit: 11 } },
+  scythe_r: { id: 9, ticks: 22, ev: { sweep: 6, sweep_end: 13 } },
+  scythe_l: { id: 10, ticks: 22, ev: { sweep: 6, sweep_end: 13 } },
+  scythe_spin: { id: 11, ticks: 28, ev: { sweep: 8, sweep_end: 18 } },
+  constrict_lunge: { id: 12, ticks: 16, ev: { close: 11 } },
+  constrict_hold: { id: 13, ticks: 20, ev: {  } },
+  constrict_release: { id: 14, ticks: 16, ev: {  } },
+  fang_lunge: { id: 15, ticks: 13, ev: { dash: 7 } },
+  fang_combo: { id: 16, ticks: 26, ev: { hit1: 3, hit2: 11, hit3: 19 } },
+  guard_palms: { id: 17, ticks: 24, ev: { hit1: 7, hit2: 15 } },
+  guard_slam: { id: 18, ticks: 20, ev: { hit: 10 } },
+  guard_tail: { id: 19, ticks: 20, ev: { hit: 11 } },
+  ult_rise: { id: 20, ticks: 48, ev: { coil: 28 } },
+  ult_command: { id: 21, ticks: 40, ev: {  } },
+  ult_crush: { id: 22, ticks: 20, ev: { hit: 10 } },
+  ult_crush_b: { id: 23, ticks: 20, ev: { hit: 10 } },
+  ult_final: { id: 24, ticks: 44, ev: { squeeze: 16 } },
+  phase_shift: { id: 25, ticks: 40, ev: { slam: 20 } },
+  defeat: { id: 26, ticks: 72, ev: { fade: 64 } },
+  taunt: { id: 27, ticks: 40, ev: {  } },
+  stagger: { id: 28, ticks: 28, ev: {  } },
+} as const;
+
 export const MOVE = { idle: 0, walk: 1, run: 2, strafe_l: 3, strafe_r: 4, back: 5 } as const;
 export const HIDDEN_ANIM = 99;
 /** Summon animation timings in ticks. */
@@ -79,6 +139,10 @@ export const TIMING = {
   chariot_assemble: 40,
   chariot_disassemble: 26,
   chariot_fire: 1,
+  coil_collapse: 12,
+  coil_rise: 24,
+  coil_sink: 20,
+  coil_tighten: 60,
   crossbow_assemble: 28,
   crossbow_disassemble: 20,
   crossbow_fire: 1,
@@ -105,6 +169,7 @@ export const SUMMON_STATE = {
   great_gear: { spin: 0, impact: 1 },
   generator: { assemble: 0, charge: 1, charge_discharge: 2, disassemble: 3 },
   electric_chair: { assemble: 0, clamp_active: 1, empty: 2, release: 3, break: 4 },
+  sovereign_coil: { rise: 0, hold: 1, tighten: 2, collapse: 3, sink: 4 },
 } as const;
 export const BLUEPRINT_VARIANT = { crossbow: 0, organ: 1, gear: 2, lion: 3, screw: 4 } as const;
-export const PROP_VARIANT = { bulb: 0, gear: 1, cannonball: 2, bolt: 3 } as const;
+export const PROP_VARIANT = { bulb: 0, gear: 1, cannonball: 2, bolt: 3, spear: 4, meteor: 5 } as const;

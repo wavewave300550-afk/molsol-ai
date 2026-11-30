@@ -132,3 +132,44 @@ def spawn_egg_edison() -> Image.Image:
                 px[x, y] = (200, 150, 60, 255) if (x + y) % 2 else (140, 98, 34, 255)
         px[11, 3], px[12, 2], px[4, 3], px[3, 2] = [(140, 230, 255, 255)] * 4
     return _icon(f)
+
+
+def spawn_egg_dragon() -> Image.Image:
+    """Crimson scaled egg with a gold horn crest and a flame."""
+    def f(px):
+        for y in range(16):
+            for x in range(16):
+                dx, dy = (x + 0.5 - 8) / 5.6, (y + 0.5 - 8.6) / 7.0
+                if dx * dx + dy * dy <= 1:
+                    col = (176, 34, 26, 255) if (x + y // 2) % 3 else (120, 20, 16, 255)
+                    if dx * dx + dy * dy > 0.72:
+                        col = (96, 14, 12, 255)
+                    px[x, y] = col
+        for (x, y) in ((5, 3), (4, 2), (10, 3), (11, 2)):
+            px[x, y] = (217, 171, 74, 255)
+        for y, xs in ((7, (7, 8)), (8, (6, 7, 8, 9)), (9, (6, 7, 8, 9)), (10, (7, 8))):
+            for x in xs:
+                px[x, y] = (255, 214, 90, 255) if y > 8 else (255, 150, 40, 255)
+        px[8, 6] = (255, 110, 30, 255)
+    return _icon(f)
+
+
+def spawn_egg_lindwyrm() -> Image.Image:
+    """Ivory egg banded in black and gold."""
+    def f(px):
+        for y in range(16):
+            for x in range(16):
+                dx, dy = (x + 0.5 - 8) / 5.6, (y + 0.5 - 8.6) / 7.0
+                if dx * dx + dy * dy <= 1:
+                    k = (x + y) % 7
+                    col = (238, 230, 212, 255)
+                    if k in (0, 1):
+                        col = (43, 41, 43, 255)
+                    elif k == 2:
+                        col = (201, 162, 74, 255)
+                    if dx * dx + dy * dy > 0.75:
+                        col = (190, 180, 158, 255) if k > 2 else col
+                    px[x, y] = col
+        for (x, y) in ((5, 3), (4, 2), (10, 3), (11, 2)):
+            px[x, y] = (239, 230, 210, 255)
+    return _icon(f)

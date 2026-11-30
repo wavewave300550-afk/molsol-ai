@@ -541,6 +541,203 @@ def s_defeat_edison(rng):
     return out
 
 
+# ---- Boss Expansion 002: Red Dragon (fire) and Lindwyrm (serpent)
+
+def fire_noise(rng, dur, lo=180, hi=2600):
+    n = noise(dur, rng)
+    body = onepole_lp(n, hi) - onepole_lp(n, lo)
+    flutter = 0.7 + 0.3 * np.sin(2 * math.pi * np.cumsum(rng.uniform(6, 18, len(n))) / SR)
+    return body * flutter
+
+
+def s_dragon_roar(rng):
+    dur = 1.8
+    t = t_axis(dur)
+    f = 85 + 35 * np.sin(np.linspace(0, math.pi, len(t))) + 6 * np.sin(2 * math.pi * 7 * t)
+    src = osc(f, dur, "saw") + 0.5 * osc(f * 1.5, dur, "saw") + 0.25 * osc(f * 2.02, dur, "saw")
+    voice = biquad_bp(src, 650, 1.3) * 1.3 + biquad_bp(src, 1500, 2.2) * 0.7 + biquad_bp(src, 2700, 4) * 0.3
+    rasp = fire_noise(rng, dur, 400, 3500) * 0.5
+    growl = 0.65 + 0.35 * np.sin(2 * math.pi * 29 * t)
+    return (voice * growl + rasp) * env_ad(dur, 0.2, 0.7)
+
+
+def s_wing(rng):
+    dur = 0.45
+    thump = onepole_lp(noise(dur, rng), 260) * env_exp(dur, 0.09) * 3
+    air = whoosh(rng, dur, 300, 900, 0.8) * 0.8
+    return thump + air
+
+
+def s_wingbeat(rng):
+    dur = 1.0
+    out = pad(s_wing(rng) * 1.4, dur)
+    mixat(out, thump(0.6, 70, 30, 0.2) * 1.4, 0.04)
+    mixat(out, fire_noise(rng, 0.8, 200, 1800) * env_ad(0.8, 0.05, 0.5), 0.08, 0.8)
+    return out
+
+
+def s_ignite(rng):
+    dur = 0.7
+    out = crackle(rng, dur, 0.3, 1500) * env_exp(dur, 0.25) * 0.6
+    out += fire_noise(rng, dur) * env_ad(dur, 0.02, 0.5) * 1.2
+    mixat(out, whoosh(rng, 0.35, 300, 2000, 1.0), 0.0, 0.8)
+    return out
+
+
+def s_combust(rng):
+    dur = 1.2
+    out = pad(thump(0.7, 110, 35, 0.18) * 1.5, dur)
+    out += fire_noise(rng, dur, 120, 3000) * env_exp(dur, 0.3) * 1.6
+    out += crackle(rng, dur, 0.25, 2000) * env_exp(dur, 0.5) * 0.5
+    return out
+
+
+def s_fire_stream(rng):
+    dur = 1.6
+    return (fire_noise(rng, dur, 150, 3200) * 1.4 + crackle(rng, dur, 0.15, 2500) * 0.4) * env_ad(dur, 0.12, 0.25)
+
+
+def s_meteor_fall(rng):
+    dur = 1.0
+    tone = osc(np.geomspace(1600, 260, int(dur * SR)), dur, "tri") * 0.35
+    return (tone + fire_noise(rng, dur, 200, 2400) * 0.9) * env_ad(dur, 0.2, 0.05)
+
+
+def s_meteor_impact(rng):
+    dur = 1.6
+    out = s_combust(rng)
+    out = pad(out, dur)
+    mixat(out, onepole_lp(noise(dur, rng), 160) * env_exp(dur, 0.5) * 2.2, 0.0)
+    mixat(out, s_impact_heavy(rng)[: int(0.8 * SR)] * 0.6, 0.0)
+    return out
+
+
+def s_magic_charge(rng):
+    dur = 1.6
+    t = t_axis(dur)
+    k = t / dur
+    tone = sum(np.sin(2 * math.pi * f * t * (1 + k * 0.8)) * a for f, a in ((220, 0.4), (330, 0.3), (495, 0.2), (660, 0.12)))
+    shimmer = onepole_hp(noise(dur, rng), 5000) * k * 0.4
+    return (tone + shimmer + fire_noise(rng, dur) * k * 0.6) * env_ad(dur, 0.3, 0.08)
+
+
+def s_magic_impact(rng):
+    dur = 1.8
+    out = pad(thump(0.9, 90, 30, 0.3) * 1.6, dur)
+    bell = modal(dur, [(523, 0.6, 0.9), (784, 0.4, 0.7), (1046, 0.3, 0.5), (1568, 0.2, 0.35)], rng, 0.2)
+    return out + bell * 0.6 + fire_noise(rng, dur, 150, 2500) * env_exp(dur, 0.35)
+
+
+def s_flick(rng):
+    dur = 0.5
+    return pad(whoosh(rng, 0.25, 600, 2400, 1.4), dur) + fire_noise(rng, dur) * env_exp(dur, 0.12) * 0.8
+
+
+def s_puff(rng):
+    dur = 0.6
+    return onepole_lp(noise(dur, rng), 900) * env_ad(dur, 0.02, 0.4) * 1.5 + crackle(rng, dur, 0.1, 2500) * 0.2
+
+
+def s_land(rng):
+    dur = 0.6
+    return pad(thump(0.5, 120, 40, 0.1) * 1.6, dur) + onepole_lp(noise(dur, rng), 800) * env_exp(dur, 0.06)
+
+
+def s_dragon_intro(rng):
+    dur = 3.0
+    out = np.zeros(int(dur * SR))
+    for k in range(3):
+        mixat(out, s_wing(rng) * 1.2, k * 0.42)
+    mixat(out, s_land(rng), 1.2)
+    mixat(out, s_ignite(rng), 2.2)
+    return out
+
+
+def s_dragon_defeat(rng):
+    dur = 3.0
+    t = t_axis(1.6)
+    f = 120 - 60 * (t / 1.6)
+    groan = biquad_bp(osc(f, 1.6, "saw"), 600, 1.4) * env_ad(1.6, 0.1, 0.9)
+    out = pad(groan, dur)
+    mixat(out, crackle(rng, 2.0, 0.08, 2600) * env_exp(2.0, 0.9) * 0.6, 0.8)
+    mixat(out, s_lute([392.0, 329.6, 293.7, 246.9], rng, 0.25, 2.0) * 0.5, 1.0)
+    return out
+
+
+def s_hiss(rng):
+    dur = 0.9
+    n = noise(dur, rng)
+    h = biquad_bp(n, 5200, 1.6) * 1.6 + biquad_bp(n, 3000, 2.5) * 0.6
+    return h * env_ad(dur, 0.06, 0.45)
+
+
+def s_scales(rng):
+    dur = 1.0
+    n = noise(dur, rng)
+    rate = 0.5 + 0.5 * np.sin(2 * math.pi * np.cumsum(rng.uniform(28, 46, len(n))) / SR)
+    rasp = biquad_bp(n, 1400, 1.0) * (rate > 0.55)
+    return (rasp * 1.4 + biquad_bp(n, 380, 0.8) * 0.4) * env_ad(dur, 0.15, 0.35)
+
+
+def s_body_slam(rng):
+    dur = 1.0
+    out = pad(thump(0.7, 75, 28, 0.22) * 1.8, dur)
+    mixat(out, onepole_lp(noise(0.5, rng), 600) * env_exp(0.5, 0.07) * 1.2, 0.0)
+    mixat(out, s_scales(rng)[: int(0.5 * SR)] * 0.5, 0.05)
+    return out
+
+
+def s_heavy_whoosh(rng):
+    dur = 0.7
+    return whoosh(rng, dur, 140, 700, 0.9) * 1.6 + onepole_lp(noise(dur, rng), 200) * env_ad(dur, 0.2, 0.3) * 0.8
+
+
+def s_squeeze(rng):
+    dur = 1.2
+    t = t_axis(dur)
+    groan = biquad_bp(osc(55 + 10 * np.sin(2 * math.pi * 0.8 * t), dur, "saw"), 260, 1.2) * 1.2
+    creak = s_creak(rng)
+    out = pad(groan, dur)
+    mixat(out, creak * 0.8, 0.1)
+    mixat(out, s_scales(rng)[: int(0.6 * SR)] * 0.5, 0.3)
+    return out * env_ad(dur, 0.1, 0.3)
+
+
+def s_bite(rng):
+    dur = 0.35
+    return modal(dur, [(1900, 1, 0.02), (3100, 0.6, 0.015)], rng, 0.8) * 1.2 + pad(thump(0.15, 260, 120, 0.03), dur)
+
+
+def s_palm(rng):
+    dur = 0.4
+    return pad(thump(0.3, 150, 60, 0.06) * 1.5, dur) + onepole_lp(noise(dur, rng), 1800) * env_exp(dur, 0.025)
+
+
+def s_lind_intro(rng):
+    dur = 3.0
+    out = np.zeros(int(dur * SR))
+    mixat(out, s_scales(rng), 0.3)
+    mixat(out, s_hiss(rng) * 1.2, 1.1)
+    t = t_axis(2.0)
+    drone = (np.sin(2 * math.pi * 55 * t) * 0.5 + np.sin(2 * math.pi * 82.4 * t) * 0.3) * env_ad(2.0, 0.6, 0.8)
+    mixat(out, drone, 0.8)
+    return out
+
+
+def s_lind_defeat(rng):
+    dur = 2.6
+    out = pad(s_hiss(rng) * env_ad(0.9, 0.05, 0.8), dur)
+    mixat(out, s_scales(rng) * 0.6, 0.6)
+    mixat(out, s_lute([329.6, 293.7, 246.9, 196.0], rng, 0.28, 1.8) * 0.5, 0.9)
+    return out
+
+
+def s_coil_rise(rng):
+    dur = 1.8
+    rumble = onepole_lp(noise(dur, rng), 120) * 2.2
+    return (rumble + pad(s_scales(rng), dur) * 0.8) * env_ad(dur, 0.4, 0.5)
+
+
 # id -> (recipe, variants, category gain, max_distance)
 SOUNDS = {
     # shared / UI
@@ -594,6 +791,35 @@ SOUNDS = {
     "epf.edison.blackout": (s_blackout, 1, 1.0, 64),
     "epf.edison.screw": (s_screw, 1, 0.6, 16),
     "epf.edison.dash": (s_dash, 3, 0.9, 32),
+    # Red Dragon
+    "epf.dragon.intro": (s_dragon_intro, 1, 1.0, 64),
+    "epf.dragon.defeat": (s_dragon_defeat, 1, 1.0, 64),
+    "epf.dragon.hurt": (s_impact_light, 2, 0.7, 24),
+    "epf.dragon.roar": (s_dragon_roar, 2, 1.0, 80),
+    "epf.dragon.wing": (s_wing, 3, 0.8, 32),
+    "epf.dragon.wingbeat": (s_wingbeat, 2, 1.0, 48),
+    "epf.dragon.ignite": (s_ignite, 3, 0.8, 32),
+    "epf.dragon.combust": (s_combust, 3, 1.0, 48),
+    "epf.dragon.stream": (s_fire_stream, 1, 1.0, 48),
+    "epf.dragon.meteor_fall": (s_meteor_fall, 2, 0.9, 48),
+    "epf.dragon.meteor_impact": (s_meteor_impact, 2, 1.0, 64),
+    "epf.dragon.charge": (s_magic_charge, 1, 0.9, 48),
+    "epf.dragon.magic_impact": (s_magic_impact, 2, 1.0, 64),
+    "epf.dragon.flick": (s_flick, 2, 0.7, 24),
+    "epf.dragon.puff": (s_puff, 1, 0.7, 24),
+    "epf.dragon.land": (s_land, 2, 0.9, 32),
+    # Lindwyrm
+    "epf.lindwyrm.intro": (s_lind_intro, 1, 1.0, 64),
+    "epf.lindwyrm.defeat": (s_lind_defeat, 1, 1.0, 64),
+    "epf.lindwyrm.hurt": (s_palm, 2, 0.7, 24),
+    "epf.lindwyrm.hiss": (s_hiss, 3, 0.9, 40),
+    "epf.lindwyrm.scales": (s_scales, 3, 0.8, 32),
+    "epf.lindwyrm.slam": (s_body_slam, 2, 1.0, 48),
+    "epf.lindwyrm.whoosh": (s_heavy_whoosh, 3, 0.9, 32),
+    "epf.lindwyrm.squeeze": (s_squeeze, 2, 1.0, 32),
+    "epf.lindwyrm.bite": (s_bite, 2, 0.9, 24),
+    "epf.lindwyrm.palm": (s_palm, 3, 0.9, 24),
+    "epf.lindwyrm.coil_rise": (s_coil_rise, 1, 1.0, 64),
 }
 
 
@@ -652,4 +878,12 @@ ANIM_SOUNDS = {
     "electric_chair": {"assemble": "epf.mech.assemble", "click": "epf.mech.click", "clamp": "epf.edison.clamp",
                        "clang": "epf.mech.clang"},
     "prop": {},
+    "red_dragon": {"wing": "epf.dragon.wing", "land": "epf.dragon.land", "ignite": "epf.dragon.ignite",
+                   "roar": "epf.dragon.roar", "swish": "epf.swish", "whoosh": "epf.dragon.flick",
+                   "charge": "epf.dragon.charge", "wingbeat": "epf.dragon.wingbeat", "boom": "epf.dragon.combust",
+                   "cough": "epf.dragon.puff", "laugh": "epf.dragon.flick"},
+    "lindwyrm": {"scales": "epf.lindwyrm.scales", "hiss": "epf.lindwyrm.hiss", "whoosh": "epf.lindwyrm.whoosh",
+                 "slam": "epf.lindwyrm.slam", "squeeze": "epf.lindwyrm.squeeze", "swish": "epf.swish",
+                 "bite": "epf.lindwyrm.bite", "palm": "epf.lindwyrm.palm"},
+    "sovereign_coil": {"rise": "epf.lindwyrm.coil_rise"},
 }

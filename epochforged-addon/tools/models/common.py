@@ -211,7 +211,8 @@ def line(setp, x0, y0, x1, y1, col, width=1.0):
                 setp(xx, yy, col)
 
 
-def anime_face(skin, iris, iris_dark, lash, brow, mouth="smile", blush=None, skin_shadow=None, brow_tilt=0):
+def anime_face(skin, iris, iris_dark, lash, brow, mouth="smile", blush=None, skin_shadow=None, brow_tilt=0,
+               lidded=False, slit=False):
     """Decal for an anime face on a head's north face (designed on a 21 x 21 grid, scaled to the face).
 
     brow_tilt: 0 = calm, 1 = confident/arched (outer end raised), -1 = soft/worried.
@@ -258,8 +259,16 @@ def anime_face(skin, iris, iris_dark, lash, brow, mouth="smile", blush=None, ski
                     if row == 14 and i in (0, 4):
                         continue
                     P(X(i), row, col)
+            if slit:                                             # draconic slit pupil
+                P(X(2), 12, shade(ird, -0.45))
+                P(X(2), 13, shade(ird, -0.45))
+                P(X(1), 12, ir)
             P(X(1), 12, white)                                   # catch-light
             P(X(3), 13, shade(white, -0.1))
+            if lidded:                                           # heavy, half-closed lids
+                for i in range(5):
+                    P(X(i), 11, ls)
+                P(X(0) + (-1 if not mirror else 1), 11, ls)
             P(X(4) + (1 if not mirror else -1), 13, shade(sk, -0.08))
         P(10, 16, sks)
         P(10, 15, shade(sks, 0.1))
@@ -268,6 +277,17 @@ def anime_face(skin, iris, iris_dark, lash, brow, mouth="smile", blush=None, ski
                 P(x, 18, lip)
             P(8, 17, shade(lip, 0.2))
             P(12, 17, shade(lip, 0.2))
+        elif mouth == "grin":                                    # open confident grin with fangs
+            for x in range(7, 14):
+                P(x, 17, lip)
+            P(7, 16, shade(lip, 0.1))
+            P(13, 16, shade(lip, 0.1))
+            for x in range(8, 13):
+                P(x, 18, hx("5a1f1f"))
+            P(8, 18, white)
+            P(12, 18, white)
+            for x in (9, 10, 11):
+                P(x, 19, shade(lip, 0.15))
         elif mouth == "smirk":
             for x in (8, 9, 10):
                 P(x, 18, lip)

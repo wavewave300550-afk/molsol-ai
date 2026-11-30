@@ -9,7 +9,7 @@ const issue = (m) => __issues.push(m);
 const finite = (v, what) => {
   if (!v || !Number.isFinite(v.x) || !Number.isFinite(v.y) || !Number.isFinite(v.z)) issue(`non-finite vector for ${what}: ${JSON.stringify(v)}`);
 };
-export const __stats = { particles: {}, sounds: {}, titles: 0, actionbars: 0, shakes: 0, fades: 0, damageEvents: 0, teleports: 0 };
+export const __stats = { particles: {}, sounds: {}, titles: 0, actionbars: 0, shakes: 0, fades: 0, damageEvents: 0, teleports: 0, burns: 0, dmgBy: {} };
 const bump = (o, k) => (o[k] = (o[k] ?? 0) + 1);
 
 // ------------------------------------------------------------------ enums
@@ -148,6 +148,7 @@ export class Entity {
     if (def && def.properties) for (const [k, p] of Object.entries(def.properties)) this.__props.set(k, p.default);
     world.__entities.set(this.id, this);
     this.nameTag = "";
+    this.isSneaking = false;
   }
   get isValid() { return this.__valid; }
   get location() { return { ...this.__loc }; }
@@ -222,6 +223,7 @@ export class Entity {
     if (!Number.isFinite(ev.damage) || ev.damage < 0) issue(`before-event left bad damage ${ev.damage}`);
     this.__health.currentValue -= ev.damage;
     __stats.damageEvents++;
+    { const t = src.damagingEntity?.typeId ?? "none"; __stats.dmgBy[t] = (__stats.dmgBy[t] ?? 0) + 1; }
     const dead = this.__health.currentValue <= 0;
     defer(() => world.afterEvents.entityHurt.fire({ hurtEntity: this, damage: ev.damage, damageSource: src }));
     if (dead) {
@@ -235,6 +237,12 @@ export class Entity {
     if (!h || !Number.isFinite(h.x) || !Number.isFinite(h.z) || !Number.isFinite(v) || "y" in h) issue(`bad knockback ${JSON.stringify(h)} ${v}`);
   }
   kill() { this.__check("kill"); return this.applyDamage(1e6, { cause: "selfDestruct" }); }
+  setOnFire(sec, useEffects = true) {
+    this.__check("setOnFire"); writable("setOnFire");
+    if (!Number.isFinite(sec) || sec < 0 || sec > 30) issue(`bad fire duration ${sec}`);
+    if (typeof useEffects !== "boolean") issue("setOnFire useEffects must be boolean");
+    this.__fire = sec * 20; __stats.burns++; return true;
+  }
   remove() {
     this.__check("remove"); writable("remove");
     this.__valid = false;

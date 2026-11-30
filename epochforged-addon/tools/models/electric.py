@@ -134,7 +134,7 @@ def build_chair() -> Model:
 
 # --------------------------------------------------------------------------- props (variant by property)
 
-PROP_VARIANTS = ("bulb", "gear", "cannonball", "bolt")
+PROP_VARIANTS = ("bulb", "gear", "cannonball", "bolt", "spear", "meteor")
 
 
 def build_prop_bulb() -> Model:
@@ -181,4 +181,42 @@ def build_prop_bolt() -> Model:
         b.add((-0.15, 1.5, 7.0), (0.3, 2.0, 3.2), m_solid("f1ead8", 0.04, 0), rotation=(0, 0, a),
               pivot=(0, 1.5, 8.5))
     b.loc("tail", (0, 1.5, 10))
+    return m
+
+
+def _fire(f):
+    t = f.v
+    if t < 0.5:
+        return mix(hx("fff3b0"), hx("ffa030"), t * 2)
+    return mix(hx("ffa030"), hx("d82a14"), (t - 0.5) * 2)
+
+
+def build_prop_spear() -> Model:
+    """Ember Lance: a spear of compressed fire with a white-hot core, pointing along -Z."""
+    m = Model("geometry.epf.prop_spear", seed=25)
+    m.bone("root", (0, 0, 0))
+    b = m.bone("spear", (0, 1.5, 0), "root", material="emissive", density=2)
+    b.add((-0.45, 1.05, -12.0), (0.9, 0.9, 22.0), _fire, glow=1.0)
+    b.add((-0.9, 0.6, -15.5), (1.8, 1.8, 4.0), m_solid("fff6c8", 0.03, 0), glow=1.0)
+    b.add((-0.6, 0.9, -17.5), (1.2, 1.2, 2.2), m_solid("ffd86a", 0.03, 0), glow=1.0)
+    for a in (0, 90):
+        b.add((-1.3, 1.35, 6.0), (2.6, 0.3, 5.0), _fire, glow=1.0, rotation=(0, 0, a), pivot=(0, 1.5, 8.5))
+    b.loc("tail", (0, 1.5, 10))
+    return m
+
+
+def build_prop_meteor() -> Model:
+    """Crimson Meteor: a cracked basalt core glowing from within."""
+    m = Model("geometry.epf.prop_meteor", seed=26)
+    m.bone("root", (0, 0, 0))
+    b = m.bone("rock", (0, 4, 0), "root", density=2)
+    rock = m_steel("3a2420", "1a0f0c")
+    b.add((-3.5, 0.5, -3.5), (7, 7, 7), rock)
+    b.add((-2.6, -0.2, -2.6), (5.2, 8.4, 5.2), rock)
+    b.add((-4.2, 1.4, -2.6), (8.4, 5.2, 5.2), rock)
+    core = m.bone("core", (0, 4, 0), "rock", material="emissive", density=2)
+    core.add((-3.6, 2.6, -3.0), (7.2, 0.6, 6.0), _fire, glow=1.0)
+    core.add((-0.4, 0.4, -3.6), (0.8, 7.2, 7.2), _fire, glow=1.0)
+    core.add((-2.0, 4.6, -3.62), (4.0, 0.5, 0.2), m_solid("ffcf5a", 0.04, 0), glow=1.0)
+    b.loc("core", (0, 4, 0))
     return m

@@ -8,7 +8,8 @@ from models import registry  # noqa: E402
 
 def main():
     boss, out, specs = sys.argv[1], sys.argv[2], sys.argv[3:]
-    mod = __import__(f"anims_{boss}")
+    mod = __import__({"red_dragon": "anims_dragon"}.get(boss, f"anims_{boss}"))
+    base = getattr(mod, "PREVIEW_BASE", {})
     acts = {a.name: a for a in mod.ACTIONS}
     fn, hidden, _ = registry.MODELS[boss]
     m = fn()
@@ -23,6 +24,9 @@ def main():
         an = acts[name].anim if name in acts else getattr(mod, "LOCO")[name]
         smp = an.sample(float(t))
         rot = {k: v for k, v in smp.items() if "." not in k}
+        for k, v in base.items():
+            r0 = rot.get(k, (0, 0, 0))
+            rot[k] = tuple(r0[i] + v[i] for i in range(3))
         rot["__hide__"] = set(hidden)
         render_preview([m], "/tmp/_p.png", yaw=yaw, pitch=8, size=300, extra_rot=rot)
         im = Image.open("/tmp/_p.png")

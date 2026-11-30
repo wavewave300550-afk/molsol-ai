@@ -283,3 +283,33 @@ pc.expr("ball", "rotation", [f"{T} * 540", f"{T} * 200", 0])
 pbo = reg("prop", "bolt", A("prop", "bolt", 1.0, loop=True))
 pbo.expr("bolt", "rotation", ["query.target_x_rotation", 0, f"{T} * 360"])
 STATES["prop"] = None   # variant-driven, see build.py
+
+# ============================================================================ Sovereign Coil (Lindwyrm ultimate)
+CO_DOWN = {"ring.p": (0, -14, 0)}
+a = reg("sovereign_coil", "rise", A("sovereign_coil", "rise", 1.2))
+a.key(0, CO_DOWN).key(1.0, {"ring.p": (0, 1.2, 0)}, "back").key(1.2, {}, "smooth")
+a.sound(0.0, "rise")
+hold = reg("sovereign_coil", "hold", A("sovereign_coil", "hold", 1.0, loop=True))
+hold.expr("ring", "position", [0, f"math.sin({T} * 200) * 0.3", 0])
+tight = reg("sovereign_coil", "tighten", A("sovereign_coil", "tighten", 1.0, loop=True))
+tight.expr("ring", "scale", ["1 - 0.45 * math.clamp(variable.st / 3, 0, 1)", 1, "1 - 0.45 * math.clamp(variable.st / 3, 0, 1)"])
+col = reg("sovereign_coil", "collapse", A("sovereign_coil", "collapse", 0.8))
+col.expr("ring", "scale", ["0.55 - 0.49 * math.clamp(variable.st / 0.6, 0, 1)", 1,
+                           "0.55 - 0.49 * math.clamp(variable.st / 0.6, 0, 1)"])
+sink = reg("sovereign_coil", "sink", A("sovereign_coil", "sink", 1.0))
+sink.expr("ring", "scale", [0.06, 1, 0.06])
+sink.expr("ring", "position", [0, "-math.clamp(variable.st / 0.9, 0, 1) * 14", 0])
+turn = reg("sovereign_coil", "turn", A("sovereign_coil", "turn", 1.0, loop=True))
+turn.expr("ring", "rotation", [0, f"{T} * 28", 0])
+STATES["sovereign_coil"] = {0: ["rise"], 1: ["hold"], 2: ["tighten"], 3: ["collapse"], 4: ["sink"]}
+TIMING["coil_rise"] = 1.2
+TIMING["coil_tighten"] = 3.0
+TIMING["coil_collapse"] = 0.6
+TIMING["coil_sink"] = 1.0
+
+# ============================================================================ new props
+psp = reg("prop", "spear", A("prop", "spear", 1.0, loop=True))
+psp.expr("spear", "rotation", ["query.target_x_rotation", 0, f"{T} * 540"])
+pme = reg("prop", "meteor", A("prop", "meteor", 1.0, loop=True))
+pme.expr("rock", "rotation", [f"{T} * 400", f"{T} * 250", 0])
+pme.expr("core", "scale", [f"1 + math.sin({T} * 900) * 0.06"])

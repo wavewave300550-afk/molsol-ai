@@ -108,6 +108,17 @@ async function runAct(b, act, max = 900, each, cdId, cd) {
   }
   return n;
 }
+/** Damage events dealt by entities of the given types (keeps one boss's checks blind to another's hits). */
+const dealt = (...types) => types.reduce((s, ty) => s + (__stats.dmgBy[ty] ?? 0), 0);
+const DRAGON_SRC = ["epf:red_dragon", "epf:prop"];
+const LIND_SRC = ["epf:lindwyrm", "epf:sovereign_coil"];
+/** Let a boss come back to its free state without the AI starting anything (forced tests stay deterministic). */
+async function settle(b, ticks = 20) {
+  b.cancelAct();
+  for (const ab of b.kit()) if (b.ready(ab.id)) b.cooldown(ab.id, ticks + 5);
+  b.cooldown("flourish", ticks + 5);
+  await tick(ticks, () => heal(p1, p2));
+}
 function setHp(b, frac) {
   const h = b.entity.getComponent("minecraft:health");
   h.currentValue = Math.max(1, h.effectiveMax * frac);
@@ -392,6 +403,9 @@ rb.destroy(); bosses.delete(resumed.id);
 world.afterEvents.entityLoad.fire({ entity: resumed });
 await tick(1);
 expect(bosses.get(resumed.id)?.state === "fight", "loaded bosses resume the fight without replaying the intro");
+bosses.get(resumed.id)?.destroy();
+bosses.delete(resumed.id);
+resumed.remove();
 
 // Edison defeat
 ed.cancelAct();
@@ -399,6 +413,225 @@ setHp(ed, 0.02);
 edisonEntity.applyDamage(30, { cause: "entityAttack", damagingEntity: p1 });
 await tick(A.EDISON.defeat.ticks + 12);
 expect(!edisonEntity.isValid, "Edison defeated and removed");
+
+// ================================================================== RED DRAGON
+heal(p1, p2);
+p1.__loc = { x: 100, y: 64, z: 6 };
+p2.__loc = { x: 104, y: 64, z: 9 };
+const dragonEntity = ow.spawnEntity("epf:red_dragon", { x: 100, y: 64, z: 0 });
+await tick(1);
+const rd = bosses.get(dragonEntity.id);
+expect(!!rd && rd.state === "intro", "Red Dragon adopted with his descending intro");
+await tick(A.RED_DRAGON.intro.ticks + 2);
+expect(rd.state === "fight", "Red Dragon intro finished");
+let maxY = 0;
+let minY = 999;
+const dmgD = dealt(...DRAGON_SRC);
+let ad = 0;
+await tick(1200, () => {
+  ad += 0.03;
+  p1.__loc = { x: dragonEntity.location.x + Math.cos(ad) * 4, y: 64, z: dragonEntity.location.z + Math.sin(ad) * 4 };
+  p2.__loc = { x: dragonEntity.location.x + Math.cos(ad + 3) * 9, y: 64, z: dragonEntity.location.z + Math.sin(ad + 3) * 9 };
+  heal(p1, p2);
+  if (!rd.act) { maxY = Math.max(maxY, dragonEntity.location.y); minY = Math.min(minY, dragonEntity.location.y); }
+});
+expect(maxY > 64.6, `Red Dragon hovers above the ground while moving freely (max y ${maxY.toFixed(2)})`);
+expect(minY >= 63.99, `Red Dragon never sinks into the ground (min y ${minY.toFixed(2)})`);
+expect(dealt(...DRAGON_SRC) > dmgD, "Red Dragon deals damage during a free fight");
+expect(new Set(animLog(dragonEntity)).size >= 5, "Red Dragon used several actions in free fight");
+const burnsBefore = __stats.burns;
+for (const phase of [1, 2, 3]) {
+  rd.setPhaseProp(phase);
+  for (const ab of rd.kit()) {
+    const [p0, p1_] = ab.phase ?? [1, 3];
+    if (phase < p0 || phase > p1_) continue;
+    await settle(rd);
+    heal(p1, p2);
+    { const f = rd.forward(); p1.__loc = { x: dragonEntity.location.x + f.x * 2.4, y: 64, z: dragonEntity.location.z + f.z * 2.4 }; }
+    p2.__loc = { x: dragonEntity.location.x - rd.forward().x * 2.5, y: 64, z: dragonEntity.location.z - rd.forward().z * 2.5 };
+    rd.target = p1;
+    const before = dealt(...DRAGON_SRC);
+    const n = await runAct(rd, ab.start(rd), 900, () => {
+      heal(p1, p2);
+    }, ab.id, ab.cd);
+    expect(n < 900, `Red Dragon ${ab.id} (phase ${phase}) completes (${n} ticks)`);
+    expect(!rd.act, `Red Dragon ${ab.id} leaves no running act`);
+    await tick(30, () => heal(p1, p2));
+    if (ab.id !== "cataclysm") expect(dealt(...DRAGON_SRC) > before, `Red Dragon ${ab.id} (phase ${phase}) hits players standing in its area`);
+    const snapshot = ow.getEntities({ type: "epf:prop" });
+    await tick(120, () => heal(p1, p2));
+    expect(snapshot.every((e) => !e.isValid), `no stray spears or meteors after ${ab.id}`);
+  }
+}
+expect(__stats.burns > burnsBefore, "fire attacks set players on fire");
+// lingering fire pillars keep burning players who stand in them
+rd.setPhaseProp(1);
+{
+  const bc = rd.kit().find((a) => a.id === "blazing_circle");
+  await settle(rd);
+  for (const ab of rd.kit()) rd.cooldown(ab.id, 400);
+  heal(p1, p2);
+  p1.__loc = { x: dragonEntity.location.x + 5, y: 64, z: dragonEntity.location.z };
+  rd.target = p1;
+  rd.cancelAct();
+  rd.start(bc.start(rd));
+  await tick(A.RED_DRAGON.circle_cast.ticks + 2, () => heal(p1, p2));
+  expect(rd.hazards.length > 0, "Blazing Circle leaves burning pillars behind");
+  const pillar = rd.hazards[0].at;
+  p1.__loc = { x: pillar.x, y: 64, z: pillar.z };
+  const hp0 = dealt(...DRAGON_SRC);
+  await tick(25);
+  expect(dealt(...DRAGON_SRC) > hp0, "standing in a fire pillar hurts");
+  p1.__loc = { x: dragonEntity.location.x + 12, y: 64, z: dragonEntity.location.z };
+  await tick(90, () => heal(p1, p2));
+  expect(rd.hazards.length === 0, "fire pillars burn out");
+}
+rd.cancelAct();
+setHp(rd, 0.31);
+dragonEntity.applyDamage(10, { cause: "entityAttack", damagingEntity: p1 });
+for (let k = 0; k < 320 && rd.phase !== 3; k++) await tick(1, () => heal(p1, p2));
+const sawD = new Set();
+await tick(400, () => { heal(p1, p2); sawD.add(dragonEntity.getProperty("epf:anim")); });
+expect(sawD.has(A.RED_DRAGON.ult_ascend.id) && sawD.has(A.RED_DRAGON.ult_cast.id) && sawD.has(A.RED_DRAGON.ult_dive.id),
+  "phase III opens with Scarlet Cataclysm (ascend, waves, dive)");
+rd.cancelAct();
+setHp(rd, 0.02);
+dragonEntity.applyDamage(30, { cause: "entityAttack", damagingEntity: p1 });
+await tick(A.RED_DRAGON.defeat.ticks + 12);
+expect(!dragonEntity.isValid, "Red Dragon defeated and removed");
+expect(countType("epf:prop") === 0, "no props left after the Red Dragon");
+
+// ================================================================== LINDWYRM
+heal(p1, p2);
+p1.__loc = { x: 140, y: 64, z: 6 };
+p2.__loc = { x: 144, y: 64, z: 9 };
+const lwEntity = ow.spawnEntity("epf:lindwyrm", { x: 140, y: 64, z: 0 });
+await tick(1);
+const lw = bosses.get(lwEntity.id);
+expect(!!lw && lw.state === "intro", "Lindwyrm adopted with his uncoiling intro");
+await tick(A.LINDWYRM.intro.ticks + 2);
+expect(lw.state === "fight", "Lindwyrm intro finished");
+const dmgL = dealt(...LIND_SRC);
+let al = 0;
+await tick(1200, () => {
+  al += 0.025;
+  p1.__loc = { x: lwEntity.location.x + Math.cos(al) * 3.5, y: 64, z: lwEntity.location.z + Math.sin(al) * 3.5 };
+  p2.__loc = { x: lwEntity.location.x + Math.cos(al + 3) * 7, y: 64, z: lwEntity.location.z + Math.sin(al + 3) * 7 };
+  heal(p1, p2);
+});
+expect(dealt(...LIND_SRC) > dmgL, "Lindwyrm deals damage during a free fight");
+expect(new Set(animLog(lwEntity)).size >= 5, "Lindwyrm used several actions in free fight");
+for (const phase of [1, 2, 3]) {
+  lw.setPhaseProp(phase);
+  for (const ab of lw.kit()) {
+    const [p0, p1_] = ab.phase ?? [1, 3];
+    if (phase < p0 || phase > p1_) continue;
+    if (ab.ready && !ab.ready(lw)) continue;
+    await settle(lw);
+    heal(p1, p2);
+    { const f = lw.forward(); p1.__loc = { x: lwEntity.location.x + f.x * 2.4, y: 64, z: lwEntity.location.z + f.z * 2.4 }; }
+    p2.__loc = { x: lwEntity.location.x - lw.forward().x * 3.5, y: 64, z: lwEntity.location.z - lw.forward().z * 3.5 };
+    lw.target = p1;
+    const before = dealt(...LIND_SRC);
+    let mashed = false;
+    const n = await runAct(lw, ab.start(lw), 900, () => {
+      heal(p1, p2);
+      if (ab.id === "constrict" && !mashed && lw.capture && lw.act?.name === "constrict_hold" && lw.act.t === 20) {
+        mashed = true;
+        for (let k = 0; k < 8; k++) world.afterEvents.playerButtonInput.fire({ player: p1, button: InputButton.Jump, newButtonState: ButtonState.Pressed });
+      }
+    }, ab.id, ab.cd);
+    expect(n < 900, `Lindwyrm ${ab.id} (phase ${phase}) completes (${n} ticks)`);
+    expect(!lw.act, `Lindwyrm ${ab.id} leaves no running act`);
+    if (ab.id !== "sovereign") expect(dealt(...LIND_SRC) > before, `Lindwyrm ${ab.id} (phase ${phase}) hits players in its area`);
+    if (ab.id === "constrict") {
+      expect(mashed, "constriction captured the player who stayed in the circle");
+      expect(!lw.capture, "mashing jump breaks the constriction");
+    }
+    if (ab.id === "sovereign") {
+      await tick(30);
+      expect(countType("epf:sovereign_coil") === 0, "the Sovereign Coil sinks away after the ultimate");
+    }
+    await tick(20, () => heal(p1, p2));
+  }
+}
+// tail scythe geometry: the front cone is safe, the area behind is swept, jumping clears it
+lw.setPhaseProp(1);
+await settle(lw);
+for (const ab of lw.kit()) lw.cooldown(ab.id, 2000);
+{
+  lw.cancelAct();
+  const f = lw.forward();
+  const fy = lw.yawDeg;
+  p1.__loc = { x: lwEntity.location.x + f.x * 3, y: 64, z: lwEntity.location.z + f.z * 3 };
+  p2.__loc = { x: lwEntity.location.x - f.x * 4, y: 64, z: lwEntity.location.z - f.z * 4 };
+  const h1 = p1.__health.currentValue = 20;
+  const h2 = p2.__health.currentValue = 20;
+  lw.target = undefined;
+  const sweepAct = lw.sweep("scythe_r", 70, 290);
+  lw.start(sweepAct);
+  lw.faceYaw(fy);
+  await tick(A.LINDWYRM.scythe_r.ticks + 2);
+  expect(p1.__health.currentValue === 20, "a player in front of the Lindwyrm is safe from the tail scythe");
+  expect(p2.__health.currentValue < 20, "a player behind the Lindwyrm is hit by the tail scythe");
+  heal(p1, p2);
+  lw.cancelAct();
+  p2.__loc = { x: lwEntity.location.x - f.x * 4, y: 65.2, z: lwEntity.location.z - f.z * 4 };
+  lw.start(lw.sweep("scythe_l", -70, -290));
+  lw.faceYaw(fy);
+  await tick(A.LINDWYRM.scythe_l.ticks + 2);
+  expect(p2.__health.currentValue === 20, "jumping over the tail scythe avoids it");
+  void h1; void h2;
+}
+// constriction: allies can free the captive by striking the Lindwyrm
+{
+  heal(p1, p2);
+  lw.setPhaseProp(1);
+  lw.cancelAct();
+  const f = lw.forward();
+  p1.__loc = { x: lwEntity.location.x + f.x * 3, y: 64, z: lwEntity.location.z + f.z * 3 };
+  lw.target = p1;
+  const ca = lw.kit().find((a) => a.id === "constrict");
+  let struck = false;
+  await runAct(lw, ca.start(lw), 400, () => {
+    heal(p1, p2);
+    if (lw.capture && !struck && lw.act?.name === "constrict_hold" && lw.act.t === 10) {
+      struck = true;
+      for (let k = 0; k < 4; k++) lwEntity.applyDamage(10, { cause: "entityAttack", damagingEntity: p2 });
+    }
+  });
+  expect(struck, "an ally struck the constricting Lindwyrm");
+  expect(!lw.capture, "ally damage loosens the coils and frees the captive");
+}
+// Royal Guard Breaker punishes shield-raising (sneaking) players
+{
+  heal(p1, p2);
+  lw.cancelAct();
+  const f = lw.forward();
+  p1.__loc = { x: lwEntity.location.x + f.x * 2.2, y: 64, z: lwEntity.location.z + f.z * 2.2 };
+  p1.isSneaking = true;
+  lw.target = p1;
+  const gb = lw.kit().find((a) => a.id === "guard_breaker");
+  lw.start(gb.start(lw));
+  lw.faceYaw(lw.yawDeg);
+  await tick(A.LINDWYRM.guard_palms.ticks, () => { heal(p1, p2); });
+  expect(!!p1.getEffect("weakness"), "guard breaker breaks a raised guard (weakness + slowness)");
+  p1.isSneaking = false;
+  await tick(60, () => heal(p1, p2));
+}
+lw.cancelAct();
+setHp(lw, 0.31);
+lwEntity.applyDamage(10, { cause: "entityAttack", damagingEntity: p1 });
+for (let k = 0; k < 320 && lw.phase !== 3; k++) await tick(1, () => heal(p1, p2));
+const sawL = new Set();
+await tick(500, () => { heal(p1, p2); sawL.add(lwEntity.getProperty("epf:anim")); });
+expect(sawL.has(A.LINDWYRM.ult_rise.id) && sawL.has(A.LINDWYRM.ult_final.id), "phase III opens with Sovereign Coil");
+lw.cancelAct();
+setHp(lw, 0.02);
+lwEntity.applyDamage(30, { cause: "entityAttack", damagingEntity: p1 });
+await tick(A.LINDWYRM.defeat.ticks + 12);
+expect(!lwEntity.isValid, "Lindwyrm defeated and removed");
+expect(countType("epf:sovereign_coil") === 0, "no coil left after the Lindwyrm");
 
 // accessibility switch
 system.afterEvents.scriptEventReceive.fire({ id: "epf:settings", message: "reduced_fx on", sourceEntity: p1 });
