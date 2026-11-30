@@ -2,6 +2,8 @@ import { type Object3D, Vector3 } from "three";
 import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
 import type { System } from "../core/System.ts";
+import { Health } from "../combat/Health.ts";
+import { damp } from "../utils/math.ts";
 import type { EnemyRegistry } from "./EnemyRegistry.ts";
 import type { EnemyModel, EnemySpecies } from "./types.ts";
 
@@ -21,6 +23,24 @@ export interface ActiveEnemy {
   /** Total distance walked, which drives the gait. */
   distance: number;
   reachedHouse: boolean;
+  /** Hidden hit points (never displayed). */
+  readonly health: Health;
+  /**
+   * Set by combat: the enemy may not walk past this X this frame (it has
+   * reached a plant). null when the way is clear.
+   */
+  stopX: number | null;
+  /** Set by combat while it is standing at a plant and eating it. */
+  eating: boolean;
+  /** 0 walking heading → 1 squared up to the plant it is eating. */
+  turn: number;
+}
+
+export interface EnemyDamageResult {
+  /** Damage actually taken (0 if it was already defeated). */
+  taken: number;
+  /** True if this damage defeated it. */
+  killed: boolean;
 }
 
 export interface EnemySystemOptions {
@@ -42,6 +62,8 @@ export interface EnemySystemOptions {
    */
   heading?: number;
   burst?: (at: Vector3) => void;
+  /** A defeated enemy hit the ground (dust, a thud). */
+  onDefeatLanded?: (at: Vector3, enemy: ActiveEnemy) => void;
   requestShadowUpdate?: () => void;
   random?: () => number;
 }
@@ -50,6 +72,8 @@ export interface EnemySystemOptions {
 const SHADOW_INTERVAL = 1 / 15;
 /** Model forward is +Z; this walks it towards -X, turned ~20° towards the camera (+Z). */
 export const DEFAULT_HEADING = -Math.PI / 2 + 0.35;
+/** While eating, enemies square up to the plant (just a hint of a turn so faces still read). */
+const EATING_HEADING = -Math.PI / 2 + 0.12;
 
 /**
  * Spawns enemies at the right side of the lawn and walks them down their
@@ -60,6 +84,8 @@ export const DEFAULT_HEADING = -Math.PI / 2 + 0.35;
  * - Each enemy stays exactly on its lane's centre line (Z never changes);
  *   any sway is in the animation, not the path.
  * - At the left boundary the enemy sinks away and is removed.
+ * - Combat sets `stopX`/`eating` (blocked by a plant) and calls `damage`;
+ *   defeated enemies play their defeat animation, then are removed.
  *
  * Species-agnostic: anything in the registry can be spawned.
  */
@@ -99,7 +125,12 @@ export class EnemySystem implements System {
       speed: species.speed * (1 + (this.random() * 2 - 1) * jitter),
       distance: this.random() * 3,
       reachedHouse: false,
+      health: new Health(species.combat.maxHealth),
+      stopX: null,
+      eating: false,
+      turn: 0,
     };
+    model.onDefeatLanded = (at) => this.o.onDefeatLanded?.(at, enemy);
     model.root.rotation.y = this.o.heading ?? DEFAULT_HEADING;
     model.root.scale.setScalar(species.fieldScale ?? 1);
     model.motion = this.motion;
@@ -118,6 +149,40 @@ export class EnemySystem implements System {
     return this.o.lanes.map((l) => this.spawn(speciesId, l.row)).filter((e): e is ActiveEnemy => !!e);
   }
 
+  get(id: number): ActiveEnemy | null {
+    return this.active.find((e) => e.id === id) ?? null;
+  }
+
+  /** Alive and in play (not defeated, not leaving at the house). */
+  isActive(enemy: ActiveEnemy): boolean {
+    return !enemy.health.dead && !enemy.reachedHouse && enemy.model.phase !== "gone";
+  }
+
+  /**
+   * Deals damage. Defeated or departing enemies take none (so a hit can never
+   * count twice). At zero health the enemy plays its defeat animation and is
+   * removed when it ends.
+   */
+  damage(id: number, amount: number): EnemyDamageResult {
+    const enemy = this.get(id);
+    if (!enemy || !this.isActive(enemy)) return { taken: 0, killed: false };
+    const taken = enemy.health.damage(amount);
+    if (taken <= 0) return { taken: 0, killed: false };
+    enemy.model.setHealth(enemy.health.fraction);
+    this.o.events.emit("enemy:damaged", { id, row: enemy.row, amount: taken });
+    if (enemy.health.dead) {
+      enemy.stopX = null;
+      enemy.eating = false;
+      enemy.model.setEating(false);
+      enemy.model.die();
+      this.o.requestShadowUpdate?.();
+      this.o.events.emit("enemy:died", { id, speciesId: enemy.species.id, row: enemy.row });
+      return { taken, killed: true };
+    }
+    enemy.model.hit();
+    return { taken, killed: false };
+  }
+
   remove(id: number): boolean {
     const i = this.active.findIndex((e) => e.id === id);
     if (i < 0) return false;
@@ -134,10 +199,15 @@ export class EnemySystem implements System {
 
   update(dt: number, elapsed: number): void {
     for (const enemy of [...this.active]) {
-      const step = enemy.speed * enemy.model.stride * dt;
+      let step = enemy.speed * enemy.model.stride * dt;
+      // Never walk through a plant, however long the frame.
+      if (enemy.stopX !== null) step = Math.max(0, Math.min(step, enemy.x - enemy.stopX));
       enemy.x -= step;
       enemy.distance += step;
-      if (!enemy.reachedHouse && enemy.x <= this.o.exitX) {
+      enemy.turn = damp(enemy.turn, enemy.eating ? 1 : 0, 5, dt);
+      const heading = this.o.heading ?? DEFAULT_HEADING;
+      enemy.model.root.rotation.y = heading + (EATING_HEADING - heading) * enemy.turn;
+      if (!enemy.reachedHouse && !enemy.health.dead && enemy.x <= this.o.exitX) {
         enemy.reachedHouse = true;
         enemy.model.sink();
         this.o.burst?.(new Vector3(enemy.x, this.o.groundHeight(enemy.x, enemy.z), enemy.z));

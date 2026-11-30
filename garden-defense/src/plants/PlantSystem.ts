@@ -2,6 +2,7 @@ import { Box3, type Object3D, type Raycaster, Vector3 } from "three";
 import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
 import type { System } from "../core/System.ts";
+import { Health } from "../combat/Health.ts";
 import type { CellCoord, GridLayout } from "../grid/GridLayout.ts";
 import type { GridModel, TileRecord } from "../grid/GridModel.ts";
 import type { PlantRegistry } from "./PlantRegistry.ts";
@@ -17,6 +18,8 @@ export interface PlacedPlant {
   readonly yaw: number;
   /** World-space pick volumes. */
   readonly hitBoxes: readonly Box3[];
+  /** Hidden hit points (never displayed). */
+  readonly health: Health;
 }
 
 export type PlantResult = { ok: true; plant: PlacedPlant } | { ok: false; reason: PlantRejection };
@@ -36,19 +39,24 @@ export interface PlantSystemOptions {
   requestShadowUpdate?: () => void;
 }
 
-/** How often swaying plants refresh their shadows, in seconds (big motions refresh every frame). */
+/** How often swaying plants refresh their shadows, in seconds. */
 const IDLE_SHADOW_INTERVAL = 1 / 12;
+/** Big motions (growing, recoil, flinching, wilting away) refresh up to this often. */
+const ACTIVE_SHADOW_INTERVAL = 1 / 30;
 
 /**
  * Owns the plants on the lawn: enforces one plant per tile, builds and places
  * models facing their lane's entrance, picks plants under the pointer, and
  * ticks their animation. Species-agnostic: anything in the registry works.
+ * Combat calls `damage`; a defeated plant plays its defeat animation and is
+ * then removed, which frees its tile for replanting.
  */
 export class PlantSystem implements System {
   private readonly o: PlantSystemOptions;
   private readonly placed: PlacedPlant[] = [];
   private nextId = 1;
   private shadowClock = 0;
+  private wasAnimating = false;
   /** 0 disables idle motion for every plant (reduced-motion preference). */
   motion = 1;
 
@@ -101,7 +109,8 @@ export class PlantSystem implements System {
     this.o.layer.add(model.root);
     model.root.updateMatrixWorld(true);
     const hitBoxes = species.hitVolumes.map((b) => b.clone().applyMatrix4(model.root.matrixWorld));
-    const plant: PlacedPlant = { id: this.nextId++, species, tile, model, yaw, hitBoxes };
+    const health = new Health(species.combat.maxHealth);
+    const plant: PlacedPlant = { id: this.nextId++, species, tile, model, yaw, hitBoxes, health };
     this.o.grid.place(cell, plant);
     this.placed.push(plant);
     if (options.animate !== false) {
@@ -115,7 +124,38 @@ export class PlantSystem implements System {
     return { ok: true, plant };
   }
 
-  /** Digs a plant up (future: selling, being eaten). */
+  byId(id: number): PlacedPlant | null {
+    return this.placed.find((p) => p.id === id) ?? null;
+  }
+
+  /** Standing and able to fight (not defeated). */
+  isAlive(plant: PlacedPlant): boolean {
+    return !plant.health.dead && this.placed.includes(plant);
+  }
+
+  /**
+   * Deals damage. A defeated plant takes none (no double counting). At zero
+   * health it plays its defeat animation; its tile frees up when that ends.
+   * Returns the damage actually taken.
+   */
+  damage(id: number, amount: number): number {
+    const plant = this.byId(id);
+    if (!plant || plant.health.dead) return 0;
+    const taken = plant.health.damage(amount);
+    if (taken <= 0) return 0;
+    plant.model.setHealth(plant.health.fraction);
+    this.o.events.emit("plant:damaged", { tile: plant.tile, speciesId: plant.species.id, amount: taken });
+    if (plant.health.dead) {
+      plant.model.die();
+      this.o.requestShadowUpdate?.();
+      this.o.events.emit("plant:died", { tile: plant.tile, speciesId: plant.species.id });
+    } else {
+      plant.model.hurt();
+    }
+    return taken;
+  }
+
+  /** Removes a plant and frees its tile (after a defeat animation; later: selling). */
   remove(cell: CellCoord): PlacedPlant | null {
     const plant = this.at(cell);
     if (!plant) return null;
@@ -129,7 +169,7 @@ export class PlantSystem implements System {
   /** Taps a plant: it wiggles and blinks. Returns false if the tile is empty. */
   poke(cell: CellCoord): boolean {
     const plant = this.at(cell);
-    if (!plant) return false;
+    if (!plant || plant.health.dead) return false;
     plant.model.poke();
     this.o.events.emit("plant:poked", { tile: plant.tile, speciesId: plant.species.id });
     return true;
@@ -155,20 +195,25 @@ export class PlantSystem implements System {
 
   update(dt: number, elapsed: number): void {
     let animating = false;
-    for (const plant of this.placed) {
+    for (const plant of [...this.placed]) {
       plant.model.motion = this.motion;
       plant.model.update(dt, elapsed);
       animating ||= plant.model.isAnimating;
+      // Defeat animation over: clear the tile so something new can grow there.
+      if (plant.model.finished) this.remove({ row: plant.tile.row, col: plant.tile.col });
     }
-    if (animating) {
+    if (animating && !this.wasAnimating) {
+      // A big motion just started: refresh now, then at the active rate.
+      this.shadowClock = 0;
       this.o.requestShadowUpdate?.();
-    } else if (this.placed.length > 0 && this.motion > 0) {
+    } else if (this.placed.length > 0 && (animating || this.motion > 0)) {
       this.shadowClock += dt;
-      if (this.shadowClock >= IDLE_SHADOW_INTERVAL) {
+      if (this.shadowClock >= (animating ? ACTIVE_SHADOW_INTERVAL : IDLE_SHADOW_INTERVAL)) {
         this.shadowClock = 0;
         this.o.requestShadowUpdate?.();
       }
     }
+    this.wasAnimating = animating;
   }
 
   dispose(): void {

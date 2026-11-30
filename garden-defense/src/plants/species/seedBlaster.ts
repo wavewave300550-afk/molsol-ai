@@ -7,11 +7,13 @@ import {
   ConeGeometry,
   CylinderGeometry,
   Group,
+  type Material,
   Matrix4,
   Mesh,
   type MeshToonMaterial,
   Object3D,
   Quaternion,
+  RingGeometry,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -19,7 +21,7 @@ import {
 import { blobGeometry, paintGradient, rockGeometry } from "../../geometry/organic.ts";
 import { PartBuilder } from "../../geometry/PartBuilder.ts";
 import { cartoon } from "../../render/materials.ts";
-import { easeOutBack, easeOutElastic, window01 } from "../../utils/easing.ts";
+import { easeInOutSine, easeOutBack, easeOutElastic, window01 } from "../../utils/easing.ts";
 import { smoothstep, valueNoise3 } from "../../utils/noise.ts";
 import { Random } from "../../utils/random.ts";
 import { blossomGeometry, budGeometry } from "../parts/blossom.ts";
@@ -33,9 +35,13 @@ import type { PlantMood, PlantSpecies } from "../types.ts";
  * SEED BLASTER: a squirting-cucumber (Ecballium elaterium) character.
  *
  * A plump, ribbed, bristly fruit with a puckered nozzle sits on a hairy,
- * springy stem and glares down its lane, ready (in a later phase) to blast
- * seeds at intruders. Heart-shaped, wavy grey-green leaves and small yellow
- * flowers grow from a fresh soil mound.
+ * springy stem and glares down its lane, blasting seeds at intruders: it
+ * swells, spits with a springy recoil, and settles back. Heart-shaped, wavy
+ * grey-green leaves and small yellow flowers grow from a fresh soil mound.
+ *
+ * Damage is never shown as numbers: bitten patches appear on the fruit, the
+ * leaves flatten and yellow, the stem sags and the eyes grow tired. Defeat is
+ * a cartoon deflate-and-flop into the soil.
  */
 
 const C = {
@@ -67,7 +73,19 @@ const C = {
   soilDark: 0x553621,
   soilLight: 0x93633f,
   crumb: 0x6f4a2f,
+  flesh: 0xf1f9d2,
+  fleshRim: 0xb6db7c,
 } as const;
+
+/**
+ * How the plant's colours turn as it is damaged. Toon materials multiply the
+ * vertex colours (which can only darken), so a warm glow is added on top to
+ * shift greens towards straw yellow instead of just making them murky.
+ */
+const WILT_TINT = { fruit: new Color(0xf2e6b0), foliage: new Color(0xf0c873), stem: new Color(0xe6d28e) } as const;
+const WILT_GLOW = { fruit: new Color(0x2a2408), foliage: new Color(0x3a2a04), stem: new Color(0x2c2408) } as const;
+const WHITE = new Color(0xffffff);
+const _flash = new Color();
 
 const FRUIT_LENGTH = 1.0;
 const FRUIT_RADIUS = 0.3;
@@ -174,6 +192,7 @@ function eyeCenters(): Vector3[] {
 
 interface SharedAssets {
   fruit: BufferGeometry;
+  bites: { geometry: BufferGeometry; ends: number[] };
   soil: BufferGeometry;
   foliage: BufferGeometry[];
   eyes: CartoonEyes; // template: geometries are shared by every instance
@@ -264,6 +283,75 @@ function buildFruitGeometry(scleras: BufferGeometry): BufferGeometry {
   return b.build();
 }
 
+/** Where bites show up on the fruit, in the order they appear (front first, facing the camera). */
+const BITES = [
+  { s: 0.86, theta: 1.2, size: 1 },
+  { s: 0.93, theta: 0.12, size: 0.9 },
+  { s: 0.73, theta: 1.95, size: 0.95 },
+  { s: 0.88, theta: -1.05, size: 0.9 },
+] as const;
+
+/**
+ * Bitten patches: pale flesh with scalloped tooth-mark edges and a couple of
+ * seeds, moulded onto the fruit's surface. All four live in one geometry, in
+ * order, so a plant reveals them one by one with its draw range.
+ * Returns the geometry and the index count after each bite.
+ */
+function buildBiteGeometry(): { geometry: BufferGeometry; ends: number[] } {
+  const b = new PartBuilder();
+  const ends: number[] = [];
+  let total = 0;
+  const flesh = new Color(C.flesh);
+  const rim = new Color(C.fleshRim);
+  BITES.forEach((bite, k) => {
+    const disc = new RingGeometry(0.001, 1, 28, 4);
+    const pos = disc.attributes.position!;
+    const colors = new Float32Array(pos.count * 3);
+    const c = new Color();
+    const across = profile(bite.s).r;
+    for (let i = 0; i < pos.count; i++) {
+      const u0 = pos.getX(i);
+      const v0 = pos.getY(i);
+      const rho = Math.hypot(u0, v0);
+      const phi = Math.atan2(v0, u0);
+      // Scalloped edge: the marks of a row of blunt teeth.
+      const edge = 1 + 0.16 * Math.pow(Math.abs(Math.cos(phi * 3.5 + k)), 2) - 0.08;
+      const u = u0 * edge;
+      const v = v0 * edge;
+      const sAt = bite.s + (u * 0.085 * bite.size) / FRUIT_LENGTH;
+      const thetaAt = bite.theta + (v * 0.075 * bite.size) / across;
+      const p = surface(sAt, thetaAt, true);
+      const n = surfaceNormal(sAt, thetaAt);
+      // A shallow dent: the centre sits a hair below the rim.
+      p.addScaledVector(n, 0.009 - 0.006 * (1 - rho * rho));
+      pos.setXYZ(i, p.x, p.y, p.z);
+      c.copy(flesh).lerp(rim, smoothstep(0.55, 1, rho));
+      colors.set([c.r, c.g, c.b], i * 3);
+    }
+    disc.setAttribute("color", new BufferAttribute(colors, 3));
+    disc.computeVertexNormals();
+    const part = new PartBuilder();
+    part.add(disc);
+    for (const [du, dv] of [
+      [-0.25, 0.2],
+      [0.3, -0.15],
+    ] as const) {
+      const sAt = bite.s + (du * 0.085 * bite.size) / FRUIT_LENGTH;
+      const thetaAt = bite.theta + (dv * 0.075 * bite.size) / across;
+      const at = surface(sAt, thetaAt, true);
+      const n = surfaceNormal(sAt, thetaAt);
+      const seed = new SphereGeometry(0.014, 8, 6);
+      seed.scale(1.6, 0.6, 1);
+      part.add(seed, { matrix: orient(n, at.addScaledVector(n, 0.006)).multiply(new Matrix4().makeRotationY(k + du * 3)), color: C.seed });
+    }
+    const geometry = part.build();
+    total += geometry.index!.count;
+    ends.push(total);
+    b.add(geometry);
+  });
+  return { geometry: b.build(), ends };
+}
+
 function buildSoilGeometry(): BufferGeometry {
   const rng = new Random(77);
   const b = new PartBuilder();
@@ -347,13 +435,21 @@ function buildFoliageGeometry(variant: number): BufferGeometry {
   return b.build();
 }
 
+/** Material recipes; a damaged plant makes its own copies so it can wilt alone. */
+const MATERIALS = {
+  fruit: () => cartoon({ vertexColors: true, rim: 0.38 }),
+  foliage: () => cartoon({ vertexColors: true, wind: "attribute", doubleSided: true, rim: 0.22 }),
+  stem: () => cartoon({ vertexColors: true, doubleSided: true, rim: 0.3 }),
+  soil: () => cartoon({ vertexColors: true, rim: 0.1 }),
+};
+
 function assets(): SharedAssets {
   if (shared) return shared;
   const materials = {
-    fruit: cartoon({ vertexColors: true, rim: 0.38 }),
-    foliage: cartoon({ vertexColors: true, wind: "attribute", doubleSided: true, rim: 0.22 }),
-    stem: cartoon({ vertexColors: true, doubleSided: true, rim: 0.3 }),
-    soil: cartoon({ vertexColors: true, rim: 0.1 }),
+    fruit: MATERIALS.fruit(),
+    foliage: MATERIALS.foliage(),
+    stem: MATERIALS.stem(),
+    soil: MATERIALS.soil(),
   };
   const eyes = new CartoonEyes(
     { centers: eyeCenters(), radius: EYE_RADIUS, faceAngle: FACE_ANGLE, lid: C.lid, lash: C.lash },
@@ -361,6 +457,7 @@ function assets(): SharedAssets {
   );
   shared = {
     fruit: buildFruitGeometry(eyes.scleraGeometry),
+    bites: buildBiteGeometry(),
     soil: buildSoilGeometry(),
     foliage: [0, 1, 2].map(buildFoliageGeometry),
     eyes,
@@ -455,7 +552,10 @@ const LOOKS: readonly Vector3[] = [
   new Vector3(0.8, 0.3, -0.45), // peek along the row
 ];
 
-const MOOD_OPENNESS: Record<PlantMood, number> = { idle: 0.86, happy: 0.5, focused: 0.6, surprised: 1 };
+const MOOD_OPENNESS: Record<PlantMood, number> = { idle: 0.86, happy: 0.5, focused: 0.62, surprised: 1, hurt: 0.12 };
+/** Roughly where the eyes are in model space, for aiming the gaze at a threat. */
+const HEAD = new Vector3(0.5, 1.12, 0);
+const _look = new Vector3();
 
 export class SeedBlasterModel extends PlantModelBase {
   private readonly soil: Mesh;
@@ -464,13 +564,20 @@ export class SeedBlasterModel extends PlantModelBase {
   private readonly fruitPivot = new Group();
   private readonly fruitBody = new Group();
   private readonly eyes: CartoonEyes;
+  private readonly bites: Mesh;
+  private readonly biteEnds: readonly number[];
   private readonly toFruit: Quaternion;
   private nextLook = 1.5;
   private eyesAwake = true;
+  private hurtFlash = 0;
+  /** Per-plant material copies, made the first time this plant is hurt. */
+  private own: { fruit: MeshToonMaterial; foliage: MeshToonMaterial; stem: MeshToonMaterial } | null = null;
 
   constructor(variant = Math.floor(Math.random() * 3)) {
     super();
     this.growDuration = GROW_SECONDS;
+    this.attackWindup = 0.2;
+    this.deathDuration = 1.4;
     const a = assets();
     this.root.name = "seed-blaster";
 
@@ -499,17 +606,27 @@ export class SeedBlasterModel extends PlantModelBase {
     fruit.name = "fruit";
     fruit.castShadow = true;
     fruit.receiveShadow = true;
+    // Bite patches share the fruit's buffers; each plant has its own draw range.
+    const biteGeometry = new BufferGeometry();
+    for (const [name, attribute] of Object.entries(a.bites.geometry.attributes)) biteGeometry.setAttribute(name, attribute);
+    biteGeometry.setIndex(a.bites.geometry.index);
+    biteGeometry.boundingSphere = a.bites.geometry.boundingSphere;
+    biteGeometry.setDrawRange(0, 0);
+    this.bites = new Mesh(biteGeometry, a.materials.fruit);
+    this.bites.name = "bites";
+    this.bites.visible = false;
+    this.biteEnds = a.bites.ends;
     this.eyes = CartoonEyes.from(a.eyes, a.materials.fruit);
     const muzzle = new Object3D();
     muzzle.name = "muzzle";
     muzzle.position.set(FRUIT_LENGTH + 0.03, profile(1).y, 0);
     this.muzzleMarker = muzzle;
-    inner.add(fruit, this.eyes.pupils, this.eyes.lidPivot, muzzle);
+    inner.add(fruit, this.bites, this.eyes.pupils, this.eyes.lidPivot, muzzle);
     this.fruitBody.add(inner);
     this.fruitPivot.add(this.fruitBody);
     this.stem.tip.add(this.fruitPivot);
 
-    this.root.add(this.soil, this.foliage, this.stem.mesh);
+    this.content.add(this.soil, this.foliage, this.stem.mesh);
     this.lookAt(LOOKS[0]!);
     this.settle();
   }
@@ -518,10 +635,36 @@ export class SeedBlasterModel extends PlantModelBase {
     this.eyes.lookAt(direction.clone().applyQuaternion(this.toFruit));
   }
 
+  override setHealth(fraction: number): void {
+    super.setHealth(fraction);
+    if (this.health < 1) this.ownMaterials();
+    // One bitten patch per fifth of health lost.
+    const bites = Math.min(this.biteEnds.length, Math.floor((1 - this.health) * 5 + 1e-6));
+    this.bites.visible = bites > 0;
+    this.bites.geometry.setDrawRange(0, bites > 0 ? this.biteEnds[bites - 1]! : 0);
+  }
+
   protected override onPoke(): void {
     this.eyes.blink();
     this.lookAt(LOOKS[2]!);
     this.nextLook = 1.6;
+  }
+
+  protected override onAlert(): void {
+    // Spotted something: a quick double take.
+    this.eyes.blink(true);
+  }
+
+  protected override onHurt(): void {
+    this.ownMaterials();
+    this.hurtFlash = 1;
+    this.eyes.blink();
+  }
+
+  protected override onDie(): void {
+    this.ownMaterials();
+    this.eyes.autoBlink = false;
+    this.hurtFlash = 1;
   }
 
   protected override onSettle(): void {
@@ -529,11 +672,36 @@ export class SeedBlasterModel extends PlantModelBase {
     this.eyes.settle();
   }
 
+  private ownMaterials(): void {
+    if (this.own) return;
+    const a = assets();
+    const own = { fruit: MATERIALS.fruit(), foliage: MATERIALS.foliage(), stem: MATERIALS.stem() };
+    const swap = new Map<Material, Material>([
+      [a.materials.fruit, own.fruit],
+      [a.materials.foliage, own.foliage],
+      [a.materials.stem, own.stem],
+    ]);
+    this.content.traverse((node) => {
+      const mesh = node as Mesh;
+      if (!mesh.isMesh) return;
+      const replacement = swap.get(mesh.material as Material);
+      if (replacement) mesh.material = replacement;
+    });
+    this.own = own;
+  }
+
   protected pose(f: PlantFrame): void {
     const g = f.growTime;
     const growing = Number.isFinite(g);
     const m = f.motion;
     const t = f.time;
+    const d = f.death;
+    // Defeat: a shocked shudder, a deflating flop, then it sinks into the soil.
+    const shock = d > 0 ? 1 - window01(d, 0.1, 0.25) : 0;
+    const collapse = easeInOutSine(window01(d, 0.12, 0.5));
+    const sink = Math.pow(window01(d, 0.6, 0.4), 2);
+    const shudder = d > 0 ? Math.sin(t * 55) * 0.06 * shock : 0;
+    const wilt = Math.max(f.wilt, collapse);
 
     // Planting timeline: soil heaps up, leaves unfurl, the stem springs up,
     // the fruit pops on with a squash, then the eyes open.
@@ -542,14 +710,17 @@ export class SeedBlasterModel extends PlantModelBase {
     const stemT = growing ? easeOutBack(window01(g, 0.28, 0.45), 1.8) : 1;
     const fruitT = growing ? easeOutElastic(window01(g, 0.5, 0.65), 0.9) : 1;
     this.soil.scale.set(Math.max(1e-3, soilT), Math.max(1e-3, soilT * (growing ? 1 + (1 - soilT) * 0.6 : 1)), Math.max(1e-3, soilT));
-    this.foliage.scale.setScalar(Math.max(1e-3, leafT));
-    this.foliage.rotation.y = (1 - leafT) * -0.9;
-    this.stem.bones[0]!.scale.setScalar(Math.max(1e-3, stemT));
+    // Wilting leaves flatten and spread; a bite shakes them.
+    const leafFlat = 1 - 0.38 * f.wilt - 0.5 * collapse;
+    this.foliage.scale.set(Math.max(1e-3, leafT * (1 + 0.07 * wilt)), Math.max(1e-3, leafT * leafFlat), Math.max(1e-3, leafT * (1 + 0.07 * wilt)));
+    this.foliage.rotation.y = (1 - leafT) * -0.9 + Math.sin(t * 31) * f.flinch * 0.12;
+    const stemS = Math.max(1e-3, stemT);
+    this.stem.bones[0]!.scale.set(stemS, stemS * (1 - 0.08 * f.wilt), stemS);
 
-    const awake = !growing || g > 0.92;
+    const awake = (!growing || g > 0.92) && d < 0.62;
     if (awake !== this.eyesAwake) {
       this.eyesAwake = awake;
-      this.eyes.autoBlink = awake;
+      this.eyes.autoBlink = awake && d === 0;
       if (awake) {
         this.eyes.blink(true);
         this.lookAt(LOOKS[2]!);
@@ -557,52 +728,94 @@ export class SeedBlasterModel extends PlantModelBase {
       }
     }
 
-    // Idle life: a springy sway down the stem, a slow breath in the fruit.
+    // Stem: idle sway, poke wobble, a ready lean when a threat is near, the
+    // shot's wind-up and recoil, flinches, a wilting sag and the final flop.
     const sway = (phase: number, amp: number) => Math.sin(t * 1.15 - phase) * amp * m;
+    const ready = f.alert ? -0.035 : 0;
+    const back = f.charge * 0.05 + f.recoil * 0.16 + f.flinch * 0.16;
     const bones = this.stem.bones;
-    bones[1]!.rotation.z = sway(0, 0.035) + f.wobble * 0.12;
-    bones[2]!.rotation.z = sway(0.6, 0.045) + f.wobble * 0.16;
-    bones[3]!.rotation.z = sway(1.2, 0.05) + f.wobble * 0.2;
-    bones[1]!.rotation.x = Math.sin(t * 0.8) * 0.03 * m + f.wobble * 0.08;
+    bones[1]!.rotation.z = sway(0, 0.035) + f.wobble * 0.12 + ready * 0.6 + back * 0.7 - 0.04 * f.wilt - 0.3 * collapse + shudder;
+    bones[2]!.rotation.z = sway(0.6, 0.045) + f.wobble * 0.16 + ready + back - 0.06 * f.wilt - 0.5 * collapse;
+    bones[3]!.rotation.z = sway(1.2, 0.05) + f.wobble * 0.2 + ready + back * 1.3 - 0.08 * f.wilt - 0.55 * collapse - shudder;
+    bones[1]!.rotation.x = Math.sin(t * 0.8) * 0.03 * m + f.wobble * 0.08 + 0.12 * collapse;
     bones[2]!.rotation.x = Math.sin(t * 0.8 - 0.7) * 0.035 * m;
-    bones[3]!.rotation.x = Math.sin(t * 0.8 - 1.4) * 0.04 * m - f.wobble * 0.1;
+    bones[3]!.rotation.x = Math.sin(t * 0.8 - 1.4) * 0.04 * m - f.wobble * 0.1 - 0.1 * collapse;
 
-    const breath = Math.sin(t * 1.9) * m;
+    // Fruit: breathing, squash, swelling before a shot, recoil, droop.
+    const breath = Math.sin(t * (1.9 - 0.5 * f.wilt)) * m * (1 - 0.5 * f.wilt);
     const squash = f.squash * 0.07;
     const pop = Math.max(1e-3, fruitT);
+    const swell = f.charge * 0.16;
+    const deflate = 1 - 0.38 * collapse + Math.sin(t * 24) * 0.04 * collapse * (1 - sink);
     this.fruitBody.scale.set(
-      pop * (1 + 0.02 * breath - squash),
-      pop * (1 - 0.015 * breath + squash * 0.8),
-      pop * (1 + 0.025 * breath + squash * 0.8),
+      pop * deflate * (1 + 0.02 * breath - squash - f.charge * 0.1),
+      pop * deflate * (1 - 0.015 * breath + squash * 0.8 + swell),
+      pop * deflate * (1 + 0.025 * breath + squash * 0.8 + swell),
     );
-    this.fruitPivot.rotation.z = FRUIT_PITCH + 0.03 * breath + f.wobble * 0.06;
+    this.fruitPivot.rotation.z =
+      FRUIT_PITCH + 0.03 * breath + f.wobble * 0.06 + f.charge * 0.1 + f.recoil * 0.32 + f.flinch * 0.2 - 0.3 * f.wilt - 0.75 * collapse;
+    this.fruitPivot.rotation.y = FRUIT_YAW + f.flinch * 0.22 + shudder;
 
-    // Eyes: mood sets the lids, a timer wanders the gaze.
-    this.eyes.baseOpenness = awake ? MOOD_OPENNESS[f.mood] : 0;
-    if (awake && m > 0) {
+    // Sinking away at the end of the defeat animation.
+    this.content.position.y = -0.55 * sink;
+    this.content.scale.setScalar(Math.max(1e-3, 1 - 0.65 * sink));
+
+    // Colour: fade towards straw as it wilts, with a pale flash when bitten.
+    this.hurtFlash = Math.max(0, this.hurtFlash - f.dt * 6);
+    if (this.own) {
+      this.own.fruit.color.copy(WHITE).lerp(WILT_TINT.fruit, wilt);
+      this.own.foliage.color.copy(WHITE).lerp(WILT_TINT.foliage, wilt);
+      this.own.stem.color.copy(WHITE).lerp(WILT_TINT.stem, wilt);
+      const flash = this.hurtFlash * this.hurtFlash * 0.3;
+      this.own.fruit.emissive.copy(WILT_GLOW.fruit).multiplyScalar(wilt * 1.2).add(_flash.setRGB(flash, flash * 0.85, flash * 0.8));
+      this.own.foliage.emissive.copy(WILT_GLOW.foliage).multiplyScalar(wilt * 1.6).add(_flash.setRGB(flash * 0.5, flash * 0.45, flash * 0.3));
+      this.own.stem.emissive.copy(WILT_GLOW.stem).multiplyScalar(wilt * 1.2);
+    }
+
+    // Eyes: mood sets the lids; tired when wilting; tracking a threat when one is near.
+    const tired = 1 - 0.35 * f.wilt;
+    const deathLids = d > 0 ? (1 - collapse) * (1 + shock * 0.15) : 1;
+    this.eyes.baseOpenness = awake ? Math.min(1, MOOD_OPENNESS[f.mood] * (f.mood === "surprised" ? 1 : tired) * deathLids) : 0;
+    const threat = this.threat;
+    if (awake && threat && d === 0) {
+      this.lookAt(_look.copy(threat).sub(HEAD));
+      this.nextLook = 0.8;
+    } else if (awake && m > 0 && d === 0) {
       this.nextLook -= f.dt;
       if (this.nextLook <= 0) {
         const r = Math.random();
-        this.lookAt(LOOKS[Math.floor(r * LOOKS.length)]!);
+        const look = LOOKS[Math.floor(r * LOOKS.length)]!;
+        // A wilting plant keeps its eyes down.
+        this.lookAt(_look.copy(look).add(new Vector3(0, -0.7 * f.wilt, 0)));
         this.nextLook = 2.2 + Math.random() * 3.5;
       }
     }
-    this.eyes.update(f.dt, m);
+    this.eyes.update(f.dt, Math.max(m, f.alert ? 1 : 0));
   }
 
   dispose(): void {
     this.root.removeFromParent();
     this.stem.mesh.skeleton.dispose();
     this.eyes.pupils.removeFromParent();
+    this.bites.geometry.dispose();
+    if (this.own) {
+      this.own.fruit.dispose();
+      this.own.foliage.dispose();
+      this.own.stem.dispose();
+    }
   }
 }
 
 export const SEED_BLASTER: PlantSpecies = {
   id: "seed-blaster",
   name: "Seed Blaster",
-  blurb: "A bristly squirting cucumber that keeps its nozzle trained on the gate.",
+  blurb: "A bristly squirting cucumber that spits seeds at anything coming down its row.",
   createModel: () => new SeedBlasterModel(),
   fieldScale: 1.25,
+  combat: {
+    maxHealth: 100,
+    attack: { damage: 20, interval: 1.5, projectileSpeed: 11 },
+  },
   hitVolumes: [new Box3(new Vector3(-0.2, 0.65, -0.38), new Vector3(1.2, 1.6, 0.38)), new Box3(new Vector3(-0.5, 0, -0.5), new Vector3(0.5, 0.7, 0.5))],
   portrait: {
     camera: new Vector3(2.0, 1.75, 3.0),

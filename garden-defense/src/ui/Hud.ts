@@ -9,6 +9,17 @@ const SPROUT_ICON = `
   <path d="M16 14.5c0-6 4.5-9.5 11.5-9.5 0 6.8-4.6 10-11.5 9.5z" fill="#9be86d" stroke="#3f9e3f" stroke-width="2" stroke-linejoin="round"/>
 </svg>`;
 
+const SOUND_ON = `
+<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+</svg>`;
+const SOUND_OFF = `
+<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+  <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+</svg>`;
+
 /**
  * Lightweight DOM overlay: title badge and a tile read-out. It only listens to
  * game events, so it can be swapped for a richer UI (seed tray, resources,
@@ -22,6 +33,8 @@ export interface HudOptions {
   speciesName?: (speciesId: string) => string;
   /** Whether a seed in hand could go on this tile. */
   canPlant?: (speciesId: string, tile: TileRecord) => boolean;
+  /** Sound on/off switch in the title badge (M on a keyboard). */
+  sound?: { muted: () => boolean; setMuted: (muted: boolean) => void };
 }
 
 export class Hud {
@@ -37,6 +50,7 @@ export class Hud {
   private armed: string | null = null;
   private toastTimer = 0;
   private readonly unsubscribe: (() => void)[] = [];
+  private readonly soundButton: HTMLButtonElement | null = null;
 
   constructor(parent: HTMLElement, events: EventBus<GameEvents>, options: HudOptions = {}) {
     this.options = options;
@@ -46,6 +60,7 @@ export class Hud {
       <div class="badge title-badge">
         <span class="badge-icon">${SPROUT_ICON}</span>
         <span class="title-text">Sprout Siege</span>
+        ${options.sound ? `<button type="button" class="sound-toggle"></button>` : ""}
       </div>
       <div class="badge tag-badge">Garden prototype</div>
       <div class="readout" role="status" aria-live="polite">
@@ -64,6 +79,26 @@ export class Hud {
     this.readoutValue = this.root.querySelector(".readout-value")!;
     this.hint = this.root.querySelector(".hint")!;
     this.toast = this.root.querySelector(".toast")!;
+    this.soundButton = this.root.querySelector<HTMLButtonElement>(".sound-toggle");
+    if (this.soundButton && options.sound) {
+      const sound = options.sound;
+      const toggle = () => {
+        sound.setMuted(!sound.muted());
+        this.renderSound();
+      };
+      this.soundButton.addEventListener("click", (e) => {
+        e.stopPropagation();
+        toggle();
+      });
+      const onKey = (e: KeyboardEvent) => {
+        if (e.code !== "KeyM" || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        toggle();
+      };
+      window.addEventListener("keydown", onKey);
+      this.unsubscribe.push(() => window.removeEventListener("keydown", onKey));
+      this.renderSound();
+    }
 
     this.unsubscribe.push(
       events.on("tile:hover", ({ tile }) => {
@@ -131,6 +166,18 @@ export class Hud {
     this.unsubscribe.forEach((off) => off());
     window.clearTimeout(this.toastTimer);
     this.root.remove();
+  }
+
+  private renderSound(): void {
+    const button = this.soundButton;
+    const sound = this.options.sound;
+    if (!button || !sound) return;
+    const muted = sound.muted();
+    button.innerHTML = muted ? SOUND_OFF : SOUND_ON;
+    button.setAttribute("aria-pressed", String(!muted));
+    button.setAttribute("aria-label", muted ? "Sound off (M)" : "Sound on (M)");
+    button.title = muted ? "Sound off · M to toggle" : "Sound on · M to toggle";
+    button.dataset.muted = String(muted);
   }
 
   private name(speciesId: string): string {

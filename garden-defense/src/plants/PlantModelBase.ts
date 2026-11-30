@@ -1,5 +1,6 @@
-import { Group, type Object3D, Vector3 } from "three";
+import { Group, Matrix4, type Object3D, Vector3 } from "three";
 import { Spring } from "../utils/easing.ts";
+import { damp } from "../utils/math.ts";
 import type { PlantModel, PlantMood } from "./types.ts";
 
 /** Everything a species needs to pose its rig for one frame. */
@@ -16,25 +17,58 @@ export interface PlantFrame {
   mood: PlantMood;
   /** Idle motion strength (0 for reduced motion). */
   motion: number;
+  /** True while an enemy is in range. */
+  alert: boolean;
+  /** 0..1 build-up before a shot (cheeks swelling); 0 when not attacking. */
+  charge: number;
+  /** Recoil spring after a shot (positive = pushed back). */
+  recoil: number;
+  /** Flinch spring after being hurt (positive = recoiling away). */
+  flinch: number;
+  /** Smoothed damage, 0 healthy → 1 nearly gone: wilting, droop, colour loss. */
+  wilt: number;
+  /** Defeat animation progress, 0..1 (0 while alive). */
+  death: number;
 }
+
+const _inverse = new Matrix4();
 
 /**
  * Shared behaviour for plant characters: the growth timeline, poke reactions,
- * mood timers and the springs that give everything a cartoon bounce.
- * Species subclass it and implement `pose()` to drive their own rig.
+ * mood timers, the combat timeline (alert → wind-up → release → recoil,
+ * flinching, wilting, defeat) and the springs that give everything a cartoon
+ * bounce. Species subclass it and implement `pose()` to drive their own rig.
  */
 export abstract class PlantModelBase implements PlantModel {
   readonly root = new Group();
+  /** Everything visible; species add their parts here (it sinks on defeat). */
+  protected readonly content = new Group();
   motion = 1;
   /** How long the planting sequence lasts, in seconds. */
   protected growDuration = 1.2;
+  /** Wind-up before a projectile leaves, in seconds. */
+  protected attackWindup = 0.2;
+  /** How long the defeat animation lasts, in seconds. */
+  protected deathDuration = 1.4;
   private growTime = Number.POSITIVE_INFINITY;
   private readonly squash = new Spring(210, 10);
   private readonly wobble = new Spring(70, 5.5);
+  private readonly recoilSpring = new Spring(150, 9);
+  private readonly flinchSpring = new Spring(120, 8);
   private mood: PlantMood = "idle";
   private moodTimer = 0;
   private readonly offset = Math.random() * 100;
   protected muzzleMarker: Object3D | null = null;
+  private alertTarget: Vector3 | null = null;
+  private attackTime = -1;
+  private healthValue = 1;
+  private wiltLevel = 0;
+  private deathTime = -1;
+
+  constructor() {
+    this.content.name = "content";
+    this.root.add(this.content);
+  }
 
   playPlanting(): void {
     this.growTime = 0;
@@ -42,6 +76,7 @@ export abstract class PlantModelBase implements PlantModel {
   }
 
   poke(): void {
+    if (this.dying) return;
     this.squash.impulse(5);
     this.wobble.impulse(Math.random() < 0.5 ? -2.4 : 2.4);
     this.setMood("happy", 1.4);
@@ -54,14 +89,82 @@ export abstract class PlantModelBase implements PlantModel {
   }
 
   get isAnimating(): boolean {
-    return this.growTime < this.growDuration + 0.4 || !this.squash.resting || !this.wobble.resting;
+    return this.growTime < this.growDuration + 0.4 || !this.squash.resting || !this.wobble.resting || this.dying;
+  }
+
+  get ready(): boolean {
+    return !this.dying && this.growTime >= this.growDuration;
+  }
+
+  get dying(): boolean {
+    return this.deathTime >= 0;
+  }
+
+  get finished(): boolean {
+    return this.deathTime >= this.deathDuration;
+  }
+
+  /** True between `attack()` and the moment the projectile leaves. */
+  get winding(): boolean {
+    return this.attackTime >= 0 && this.attackTime < this.attackWindup;
+  }
+
+  setAlert(target: Vector3 | null): void {
+    if (this.dying) return;
+    if (!target) {
+      this.alertTarget = null;
+      return;
+    }
+    if (!this.alertTarget) {
+      this.alertTarget = new Vector3();
+      this.onAlert();
+    }
+    // Keep the threat in the model's own space so species can look at it.
+    this.root.updateMatrixWorld();
+    this.alertTarget.copy(target).applyMatrix4(_inverse.copy(this.root.matrixWorld).invert());
+  }
+
+  attack(): number {
+    if (this.dying) return 0;
+    this.attackTime = 0;
+    return this.attackWindup;
+  }
+
+  hurt(): void {
+    if (this.dying) return;
+    this.flinchSpring.impulse(7);
+    this.squash.impulse(4);
+    this.wobble.impulse(Math.random() < 0.5 ? -1.6 : 1.6);
+    this.setMood("hurt", 0.45);
+    this.onHurt();
+  }
+
+  setHealth(fraction: number): void {
+    this.healthValue = Math.max(0, Math.min(1, fraction));
+  }
+
+  /** Current health fraction (1 full). */
+  protected get health(): number {
+    return this.healthValue;
+  }
+
+  die(): void {
+    if (this.dying) return;
+    this.deathTime = 0;
+    this.alertTarget = null;
+    this.attackTime = -1;
+    this.setMood("surprised", this.deathDuration);
+    this.onDie();
   }
 
   settle(): void {
     this.growTime = Number.POSITIVE_INFINITY;
     this.squash.value = this.squash.velocity = 0;
     this.wobble.value = this.wobble.velocity = 0;
-    this.pose({ dt: 0, time: 0, growTime: Number.POSITIVE_INFINITY, squash: 0, wobble: 0, mood: this.mood, motion: 0 });
+    this.recoilSpring.value = this.recoilSpring.velocity = 0;
+    this.flinchSpring.value = this.flinchSpring.velocity = 0;
+    this.wiltLevel = 1 - this.healthValue;
+    this.pose(this.frame(0, 0, 0));
     this.onSettle();
   }
 
@@ -74,15 +177,49 @@ export abstract class PlantModelBase implements PlantModel {
       this.moodTimer -= dt;
       if (this.moodTimer <= 0) this.mood = "idle";
     }
-    this.pose({
+    if (this.mood === "idle" && this.alertTarget) this.mood = "focused";
+    if (this.mood === "focused" && !this.alertTarget && this.moodTimer <= 0) this.mood = "idle";
+
+    if (this.attackTime >= 0) {
+      const before = this.attackTime;
+      this.attackTime += dt;
+      if (before < this.attackWindup && this.attackTime >= this.attackWindup) {
+        // Release: the nozzle stretches out, then the whole plant kicks back.
+        this.squash.impulse(-6);
+        this.recoilSpring.impulse(9);
+        this.onRelease();
+      }
+      if (this.attackTime > this.attackWindup + 0.8) this.attackTime = -1;
+    }
+    if (this.deathTime >= 0) this.deathTime = Math.min(this.deathDuration, this.deathTime + dt);
+    // Damage shows gradually, and wilting deepens a little after each bite.
+    this.wiltLevel = damp(this.wiltLevel, 1 - this.healthValue, 2.2, dt);
+    this.pose(this.frame(dt, elapsed + this.offset, this.motion));
+  }
+
+  private frame(dt: number, time: number, motion: number): PlantFrame {
+    const t = this.attackTime;
+    const charge = t >= 0 && t < this.attackWindup ? Math.sin((t / this.attackWindup) * Math.PI * 0.5) : 0;
+    return {
       dt,
-      time: elapsed + this.offset,
+      time,
       growTime: this.growTime,
-      squash: this.squash.update(dt),
-      wobble: this.wobble.update(dt),
+      squash: dt > 0 ? this.squash.update(dt) : this.squash.value,
+      wobble: dt > 0 ? this.wobble.update(dt) : this.wobble.value,
       mood: this.mood,
-      motion: this.motion,
-    });
+      motion,
+      alert: !!this.alertTarget,
+      charge,
+      recoil: dt > 0 ? this.recoilSpring.update(dt) : this.recoilSpring.value,
+      flinch: dt > 0 ? this.flinchSpring.update(dt) : this.flinchSpring.value,
+      wilt: this.wiltLevel,
+      death: this.deathTime >= 0 ? this.deathTime / this.deathDuration : 0,
+    };
+  }
+
+  /** The threat's position in model space, or null. */
+  protected get threat(): Vector3 | null {
+    return this.alertTarget;
   }
 
   getMuzzle(position: Vector3, direction: Vector3): boolean {
@@ -99,4 +236,8 @@ export abstract class PlantModelBase implements PlantModel {
   protected abstract pose(frame: PlantFrame): void;
   protected onPoke(): void {}
   protected onSettle(): void {}
+  protected onAlert(): void {}
+  protected onRelease(): void {}
+  protected onHurt(): void {}
+  protected onDie(): void {}
 }

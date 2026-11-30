@@ -7,10 +7,12 @@ const stats = (model: SeedBlasterModel) => {
   let tris = 0;
   let meshes = 0;
   model.root.traverse((o) => {
-    if ((o as Mesh).isMesh) {
+    // Only what is drawn counts (bite patches stay hidden until the plant is bitten).
+    if ((o as Mesh).isMesh && o.visible) {
       meshes++;
       const g = (o as Mesh).geometry;
-      tris += (g.index ? g.index.count : g.attributes.position!.count) / 3;
+      const count = g.index ? g.index.count : g.attributes.position!.count;
+      tris += Math.min(count, g.drawRange.count) / 3;
     }
   });
   return { tris, meshes };
@@ -20,7 +22,7 @@ test("Seed Blaster builds a detailed but affordable rig", () => {
   const model = new SeedBlasterModel(0);
   const { tris, meshes } = stats(model);
   console.log(`seed blaster: ${meshes} meshes, ${Math.round(tris)} triangles`);
-  assert.ok(meshes <= 6, "six draw calls or fewer per plant");
+  assert.ok(meshes <= 6, "six draw calls or fewer per healthy plant");
   assert.ok(tris > 4000, "not a primitive placeholder");
   assert.ok(tris < 14000, "light enough to fill the lawn");
   const names = new Set<string>();
@@ -70,12 +72,21 @@ test("planting animates, settles, and never produces NaN transforms", () => {
 test("plants share geometry, so a full lawn does not duplicate buffers", () => {
   const a = new SeedBlasterModel(0);
   const b = new SeedBlasterModel(0);
-  const geos = (m: SeedBlasterModel) => {
+  // Every mesh shares its vertex buffers (bite patches wrap the shared buffers
+  // in a per-plant geometry so each plant can reveal its own bites).
+  const buffers = (m: SeedBlasterModel) => {
     const list: unknown[] = [];
-    m.root.traverse((o) => (o as Mesh).isMesh && list.push((o as Mesh).geometry));
+    m.root.traverse((o) => {
+      if (!(o as Mesh).isMesh) return;
+      const g = (o as Mesh).geometry;
+      list.push(g.attributes.position, g.index);
+    });
     return list;
   };
-  assert.deepEqual(geos(a), geos(b));
+  const left = buffers(a);
+  const right = buffers(b);
+  assert.equal(left.length, right.length);
+  left.forEach((buffer, i) => assert.equal(buffer, right[i]));
 });
 
 test("the species definition is complete", () => {

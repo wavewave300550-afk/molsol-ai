@@ -1,9 +1,13 @@
 import "./style.css";
+import { AudioEngine } from "./audio/AudioEngine.ts";
+import { CombatSystem } from "./combat/CombatSystem.ts";
+import { ProjectileSystem } from "./combat/ProjectileSystem.ts";
 import { GRID_CONFIG } from "./config.ts";
 import { Game } from "./core/Game.ts";
 import { checkFieldClearance } from "./debug/fieldClearance.ts";
 import { EnemySystem } from "./enemies/EnemySystem.ts";
 import { createEnemyRegistry } from "./enemies/index.ts";
+import { CombatEffects } from "./effects/CombatEffects.ts";
 import { SoilBurst } from "./effects/SoilBurst.ts";
 import { GridInteraction } from "./grid/GridInteraction.ts";
 import { GridLayout } from "./grid/GridLayout.ts";
@@ -96,24 +100,76 @@ function boot(container: HTMLElement) {
     if (x > bounds.maxX) return layout.surfaceY * (1 - smoothstep(bounds.maxX, bounds.maxX + CURB_OUTER, x));
     return layout.surfaceY * smoothstep(bounds.minX - CURB_OUTER, bounds.minX, x);
   };
-  const enemies = game.addSystem(
-    new EnemySystem({
-      registry: enemyRegistry,
-      layer: game.layers.enemies,
-      events: game.events,
-      lanes: environment.lanes.map((l) => ({ row: l.row, z: l.z })),
-      spawnX: bounds.maxX + 2.2,
-      exitX: bounds.minX - 1,
-      groundHeight,
-      burst: (at) => soil.burst(at, 16, 0.85),
-      requestShadowUpdate: () => game.requestShadowUpdate(),
-    }),
-  );
+  // Combat: particles and sounds, seeds in flight, and the rules of the fight.
+  const effects = new CombatEffects();
+  game.layers.effects.add(effects.root);
+  const audio = new AudioEngine();
+  const MUTE_KEY = "sprout-siege:muted";
+  try {
+    audio.setMuted(window.localStorage.getItem(MUTE_KEY) === "1");
+  } catch {
+    /* storage unavailable: sound stays on */
+  }
+  const spawnX = bounds.maxX + 2.2;
+  const enemies = new EnemySystem({
+    registry: enemyRegistry,
+    layer: game.layers.enemies,
+    events: game.events,
+    lanes: environment.lanes.map((l) => ({ row: l.row, z: l.z })),
+    spawnX,
+    exitX: bounds.minX - 1,
+    groundHeight,
+    burst: (at) => soil.burst(at, 16, 0.85),
+    onDefeatLanded: (at) => {
+      effects.dustPoof(at, at.y + 0.02, 1.1);
+      game.requestShadowUpdate();
+    },
+    requestShadowUpdate: () => game.requestShadowUpdate(),
+  });
+  const laneZ = (row: number) => environment.lanes.find((l) => l.row === row)?.z ?? layout.laneZ(row);
+  let combat: CombatSystem | null = null;
+  const projectiles = new ProjectileSystem({
+    layer: game.layers.projectiles,
+    // Seeds that miss fly on past the lawn and are cleared well before the fence.
+    exitX: spawnX + 1.2,
+    groundHeight,
+    resolveHit: (p, from, to) => combat?.resolveHit(p, from, to) ?? false,
+    trail: (at) => effects.trail(at),
+  });
+  combat = new CombatSystem({
+    plants,
+    enemies,
+    projectiles,
+    events: game.events,
+    rangeMaxX: spawnX + 0.5,
+    laneZ,
+    groundHeight,
+    effects,
+    audio,
+  });
+  // Order matters: combat decides who stops and who fires, then enemies move,
+  // then seeds fly and hit, then particles update.
+  game.addSystem(combat);
+  game.addSystem(enemies);
+  game.addSystem(projectiles);
+  game.addSystem(effects);
 
   const hud = new Hud(container, game.events, {
     describeTile: (tile) => plants.at(tile)?.species.name ?? null,
     speciesName: (id) => registry.get(id)?.name ?? id,
     canPlant: (id, tile) => plants.check(id, tile) === null,
+    sound: {
+      muted: () => audio.muted,
+      setMuted: (muted) => {
+        audio.setMuted(muted);
+        if (!muted) audio.unlock();
+        try {
+          window.localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
+        } catch {
+          /* not persisted */
+        }
+      },
+    },
   });
   const tray = new SeedTray(registry.list(), (id) => placement.toggle(id), game.events);
   hud.mount(tray.root);
@@ -194,6 +250,10 @@ function boot(container: HTMLElement) {
     enemies,
     enemyRegistry,
     devPanel,
+    combat,
+    projectiles,
+    effects,
+    audio,
     checkClearance,
     /** Renders a species portrait at any size/angle (handy for art review). */
     portrait: (id: string, size = 512, orbit = 0) => renderPortrait(registry.require(id), { size, orbit }),

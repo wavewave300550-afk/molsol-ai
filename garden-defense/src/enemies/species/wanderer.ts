@@ -9,8 +9,10 @@ import {
   CatmullRomCurve3,
   Euler,
   ExtrudeGeometry,
+  Group,
   LatheGeometry,
   Matrix4,
+  Mesh,
   type MeshToonMaterial,
   Quaternion,
   Shape,
@@ -24,8 +26,10 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { type RigTemplate, RigBuilder, instantiateRig } from "../../characters/RigBuilder.ts";
 import { SpringJoint } from "../../characters/SpringJoint.ts";
 import { blobGeometry, paintGradient } from "../../geometry/organic.ts";
+import { type PartOptions, PartBuilder } from "../../geometry/PartBuilder.ts";
 import { onEllipsoid, paintBy, placeAlong, raggedRing, taperedCapsule } from "../../geometry/primitives.ts";
 import { cartoon } from "../../render/materials.ts";
+import { easeInOutSine, window01 } from "../../utils/easing.ts";
 import { damp } from "../../utils/math.ts";
 import { smoothstep, valueNoise3 } from "../../utils/noise.ts";
 import { type EnemyFrame, EnemyModelBase } from "../EnemyModelBase.ts";
@@ -41,6 +45,11 @@ import type { EnemySpecies } from "../types.ts";
  *
  * The whole body is one skinned mesh (one draw call); secondary motion on the
  * tie, ear, hair and cloth flaps comes from spring joints.
+ *
+ * In battle it plants its feet and chomps, flinches when seeds smack into it
+ * and comes apart at the seams as it takes damage (the tie, then the hair and
+ * sleeve rag, then the slipper fly off; it slumps and fades). Defeat: dizzy
+ * stars, a backwards flop, and it sinks into the lawn. No gore, ever.
  */
 
 const C = {
@@ -124,8 +133,26 @@ function torsoWeights(p: Vector3): [string, string, number] {
   return ["spine", "chest", smoothstep(0.4, 0.72, t)];
 }
 
-function buildRig(): RigTemplate {
+/** Clothing that can fly off in battle, keyed by the bone that carries it. */
+type LooseKey = "tie" | "hair" | "sleeveRag" | "footR";
+const LOOSE_KEYS: readonly LooseKey[] = ["tie", "hair", "sleeveRag", "footR"];
+
+interface WandererAssets {
+  rig: RigTemplate;
+  /** Stand-alone copies of each loose part, centred on its bone's pivot. */
+  loose: Record<LooseKey, BufferGeometry>;
+}
+
+function buildRig(): WandererAssets {
   const r = new RigBuilder();
+  const loose = new Map<LooseKey, PartBuilder>();
+  /** Adds a part to the rig, and a copy to the stand-alone piece that can be shed. */
+  const shed = (geometry: BufferGeometry, bone: LooseKey, options: PartOptions = {}) => {
+    let builder = loose.get(bone);
+    if (!builder) loose.set(bone, (builder = new PartBuilder()));
+    builder.add(geometry.clone(), options);
+    r.add(geometry, bone, options);
+  };
 
   // --- Skeleton ------------------------------------------------------------------
   const bigEye = onEllipsoid(HEAD_C, HEAD_R, v(0.42, 0.2, 0.89));
@@ -269,7 +296,7 @@ function buildRig(): RigTemplate {
   ] as const) {
     const base = crown.clone().add(v(dx, -0.02, dz));
     const curve = new CubicBezierCurve3(base, base.clone().add(v(lean * 0.5, 0.1, 0)), base.clone().add(v(lean, 0.2, curl * 0.5)), base.clone().add(v(lean + curl, 0.22, curl)));
-    r.add(new TubeGeometry(curve, 8, 0.016, 5), "hair", { color: C.hair });
+    shed(new TubeGeometry(curve, 8, 0.016, 5), "hair", { color: C.hair });
   }
 
   // Stitched forehead scar.
@@ -396,7 +423,7 @@ function buildRig(): RigTemplate {
     out[2] = k.b;
   });
   tieGeo.rotateX(0.18).rotateZ(0.08).translate(0, 1.55, 0.39);
-  r.add(tieGeo, "tie");
+  shed(tieGeo, "tie");
 
   // Belt and buckle.
   const belt = new TorusGeometry(0.29, 0.035, 8, 32).rotateX(Math.PI / 2).scale(1.12, 1, 0.86).translate(0, 1.0, 0);
@@ -448,10 +475,10 @@ function buildRig(): RigTemplate {
       out[1] = k.g;
       out[2] = k.b;
     });
-  r.add(fuzz(blobGeometry({ detail: 2, seed: 28, roughness: 0.12 }).clone().applyMatrix4(new Matrix4().compose(v(-0.17, 0.075, 0.1), new Quaternion(), v(0.13, 0.085, 0.21))), C.slipper, C.slipperLight), "footR");
-  r.add(new RoundedBoxGeometry(0.22, 0.03, 0.4, 2, 0.012).translate(-0.17, 0.015, 0.1), "footR", { color: C.slipperLight });
-  r.add(new TorusGeometry(0.085, 0.026, 6, 18).rotateX(Math.PI / 2).translate(-0.17, 0.14, 0), "footR", { color: C.slipperLight });
-  r.add(fuzz(blobGeometry({ detail: 1, seed: 29, roughness: 0.3 }).clone().applyMatrix4(new Matrix4().compose(v(-0.17, 0.165, 0.22), new Quaternion(), v(0.068, 0.062, 0.068))), C.pompom, 0xffe6f0), "footR");
+  shed(fuzz(blobGeometry({ detail: 2, seed: 28, roughness: 0.12 }).clone().applyMatrix4(new Matrix4().compose(v(-0.17, 0.075, 0.1), new Quaternion(), v(0.13, 0.085, 0.21))), C.slipper, C.slipperLight), "footR");
+  shed(new RoundedBoxGeometry(0.22, 0.03, 0.4, 2, 0.012).translate(-0.17, 0.015, 0.1), "footR", { color: C.slipperLight });
+  shed(new TorusGeometry(0.085, 0.026, 6, 18).rotateX(Math.PI / 2).translate(-0.17, 0.14, 0), "footR", { color: C.slipperLight });
+  shed(fuzz(blobGeometry({ detail: 1, seed: 29, roughness: 0.3 }).clone().applyMatrix4(new Matrix4().compose(v(-0.17, 0.165, 0.22), new Quaternion(), v(0.068, 0.062, 0.068))), C.pompom, 0xffe6f0), "footR");
 
   // --- Arms ------------------------------------------------------------------------
   // Left: long sleeve ending in a ragged cuff.
@@ -466,7 +493,7 @@ function buildRig(): RigTemplate {
   r.add(taperedCapsule(v(-0.33, 1.56, 0.12), v(-0.395, 1.32, 0.185), 0.098, 0.092), "upperArmR", { color: C.shirt });
   r.add(placeAlong(raggedRing(0.094, 0.07, 6, 0.65, 18, 7), v(-0.395, 1.33, 0.185), v(0.065, 0.24, -0.065)), "upperArmR", { color: C.shirtStripe });
   r.add(taperedCapsule(v(-0.38, 1.38, 0.17), v(-0.43, 1.17, 0.22), 0.074, 0.07), "upperArmR", { color: C.skin });
-  r.add(new ConeGeometry(0.06, 0.2, 4).scale(1, 1, 0.3).rotateZ(Math.PI + 0.2).translate(-0.42, 1.22, 0.2), "sleeveRag", { color: C.shirt });
+  shed(new ConeGeometry(0.06, 0.2, 4).scale(1, 1, 0.3).rotateZ(Math.PI + 0.2).translate(-0.42, 1.22, 0.2), "sleeveRag", { color: C.shirt });
   r.add(sphere(v(-0.43, 1.17, 0.22), 0.07), "forearmR", { color: C.skin });
   r.add(taperedCapsule(v(-0.43, 1.17, 0.22), v(-0.47, 0.84, 0.31), 0.068, 0.058), "forearmR", { color: C.skin });
   const scarA = v(-0.46, 1.08, 0.3);
@@ -491,19 +518,68 @@ function buildRig(): RigTemplate {
     r.add(taperedCapsule(w.clone().add(v(-side * 0.06, -0.08, 0.05)), w.clone().add(v(-side * 0.075, -0.15, 0.11)), 0.025, 0.021, 8, 3), bone, { color: C.skin });
   }
 
-  return r.build();
+  const pieces = {} as Record<LooseKey, BufferGeometry>;
+  for (const key of LOOSE_KEYS) {
+    const pivot = r.pivot(key);
+    pieces[key] = loose.get(key)!.build().translate(-pivot.x, -pivot.y, -pivot.z);
+  }
+  return { rig: r.build(), loose: pieces };
+}
+
+/** A five-pointed cartoon star for the dizzy halo. */
+function starGeometry(size: number): BufferGeometry {
+  const shape = new Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    const rr = (i % 2 === 0 ? 1 : 0.46) * size;
+    if (i === 0) shape.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    else shape.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  shape.closePath();
+  const g = new ExtrudeGeometry(shape, { depth: size * 0.3, bevelEnabled: true, bevelThickness: size * 0.12, bevelSize: size * 0.12, bevelSegments: 1 });
+  g.translate(0, 0, -size * 0.15);
+  const b = new PartBuilder();
+  b.add(g, { color: 0xffd84a });
+  return b.build();
 }
 
 // --- Model -----------------------------------------------------------------------
 
-let template: RigTemplate | null = null;
-let material: MeshToonMaterial | null = null;
+let assets: WandererAssets | null = null;
+let looseMaterial: MeshToonMaterial | null = null;
+let stars: BufferGeometry | null = null;
 
 const BLINK_TIME = 0.17;
+const WHITE = new Color(0xffffff);
+/** Colour multiplier the zombie fades towards as it is worn down (dusty, washed out). */
+const WORN_TINT = new Color(0xc9c2b0);
+/** Health fractions at which each piece of clothing gives up. */
+const SHED_AT: readonly [number, LooseKey[]][] = [
+  [0.75, ["tie"]],
+  [0.5, ["hair", "sleeveRag"]],
+  [0.25, ["footR"]],
+];
+
+/** A piece of clothing tumbling to the lawn after being knocked loose. */
+interface Debris {
+  mesh: Mesh;
+  velocity: Vector3;
+  spin: Vector3;
+  floor: number;
+  age: number;
+  bounced: boolean;
+}
+
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+const _m = new Matrix4();
+const _p = new Vector3();
+const _q = new Quaternion();
+const _s = new Vector3();
 
 export class WandererModel extends EnemyModelBase {
   private readonly bones: Readonly<Record<string, Bone>>;
   private readonly springs: Record<"tie" | "earBig" | "hair" | "shirtFront" | "shirtBack" | "sleeveRag" | "head", SpringJoint>;
+  private readonly material: MeshToonMaterial;
   private readonly hipsY: number;
   private readonly pupilRest: Vector3;
   private readonly look = new Vector3();
@@ -515,13 +591,22 @@ export class WandererModel extends EnemyModelBase {
   private chewT = -1;
   private yaw = 0;
   private yawTarget = 0;
+  private lastBite = -1;
+  private readonly shedParts = new Set<LooseKey>();
+  private readonly debris: Debris[] = [];
+  private halo: Group | null = null;
+  private landed = false;
 
   constructor() {
     super();
     this.strideLength = 1.15;
-    template ??= buildRig();
-    material ??= cartoon({ vertexColors: true, doubleSided: true, rim: 0.34 });
-    const rig = instantiateRig(template, material);
+    this.biteImpact = 0.32;
+    this.biteDuration = 0.95;
+    this.deathDuration = 2.2;
+    assets ??= buildRig();
+    // Each zombie has its own material so it can flash and fade alone (same shader program).
+    this.material = cartoon({ vertexColors: true, doubleSided: true, rim: 0.34 });
+    const rig = instantiateRig(assets.rig, this.material);
     rig.mesh.name = "wanderer";
     rig.mesh.castShadow = true;
     rig.mesh.receiveShadow = true;
@@ -542,10 +627,118 @@ export class WandererModel extends EnemyModelBase {
     };
   }
 
+  /** Which clothing pieces have come off so far. */
+  get lostClothing(): readonly LooseKey[] {
+    return [...this.shedParts];
+  }
+
   dispose(): void {
     this.root.removeFromParent();
     const mesh = this.body.children[0] as { skeleton?: { dispose(): void } } | undefined;
     mesh?.skeleton?.dispose();
+    for (const piece of this.debris) piece.mesh.removeFromParent();
+    this.debris.length = 0;
+    this.material.dispose();
+  }
+
+  protected override onHit(): void {
+    this.springs.head.kick(-5, (Math.random() * 2 - 1) * 3);
+    this.springs.tie.kick(-5, (Math.random() * 2 - 1) * 4);
+    this.springs.earBig.kick(3, -5);
+    this.springs.hair.kick(-4, 2);
+    this.blinkT = 0;
+  }
+
+  protected override onHealthChanged(now: number, before: number): void {
+    for (const [threshold, keys] of SHED_AT) {
+      if (before > threshold && now <= threshold) keys.forEach((k) => this.shedPiece(k));
+    }
+  }
+
+  protected override onDie(): void {
+    if (!stars) stars = starGeometry(0.075);
+    looseMaterial ??= cartoon({ vertexColors: true, doubleSided: true, rim: 0.34 });
+    const halo = new Group();
+    halo.name = "dizzy-stars";
+    halo.position.set(0, 0.98, 0.12);
+    for (let i = 0; i < 3; i++) {
+      const star = new Mesh(stars, looseMaterial);
+      const a = (i / 3) * Math.PI * 2;
+      star.position.set(Math.cos(a) * 0.36, Math.sin(i * 2.1) * 0.04, Math.sin(a) * 0.36);
+      halo.add(star);
+    }
+    this.bones.head!.add(halo);
+    this.halo = halo;
+    this.landed = false;
+  }
+
+  /** Knocks a piece of clothing loose: it vanishes from the body and tumbles to the ground. */
+  private shedPiece(key: LooseKey): void {
+    if (this.shedParts.has(key) || !assets) return;
+    this.shedParts.add(key);
+    const bone = this.bones[key]!;
+    looseMaterial ??= cartoon({ vertexColors: true, doubleSided: true, rim: 0.34 });
+    const mesh = new Mesh(assets.loose[key], looseMaterial);
+    mesh.name = `lost-${key}`;
+    mesh.castShadow = true;
+    this.root.updateMatrixWorld(true);
+    _m.copy(bone.matrixWorld);
+    const world = this.root.parent ?? this.root;
+    if (world !== this.root) _m.premultiply(new Matrix4().copy(world.matrixWorld).invert());
+    else _m.premultiply(new Matrix4().copy(this.root.matrixWorld).invert());
+    _m.decompose(_p, _q, _s);
+    mesh.position.copy(_p);
+    mesh.quaternion.copy(_q);
+    mesh.scale.copy(_s);
+    world.add(mesh);
+    bone.scale.setScalar(1e-4);
+    // Knocked away from the plants (the shots come from -X), up and out.
+    const floor = world === this.root ? 0.02 : this.root.position.y + 0.03;
+    this.debris.push({
+      mesh,
+      velocity: new Vector3(1.2 + Math.random() * 1.2, 2.6 + Math.random() * 1.2, (Math.random() * 2 - 1) * 0.9),
+      spin: new Vector3((Math.random() * 2 - 1) * 9, (Math.random() * 2 - 1) * 6, (Math.random() * 2 - 1) * 9),
+      floor,
+      age: 0,
+      bounced: false,
+    });
+  }
+
+  private updateDebris(dt: number): void {
+    for (let i = this.debris.length - 1; i >= 0; i--) {
+      const d = this.debris[i]!;
+      d.age += dt;
+      const resting = d.bounced && d.velocity.lengthSq() < 0.05;
+      if (!resting) {
+        d.velocity.y -= 9.5 * dt;
+        d.mesh.position.addScaledVector(d.velocity, dt);
+        d.mesh.rotation.x += d.spin.x * dt;
+        d.mesh.rotation.y += d.spin.y * dt;
+        d.mesh.rotation.z += d.spin.z * dt;
+        if (d.mesh.position.y < d.floor) {
+          d.mesh.position.y = d.floor;
+          if (!d.bounced) {
+            d.bounced = true;
+            d.velocity.set(d.velocity.x * 0.35, Math.abs(d.velocity.y) * 0.3, d.velocity.z * 0.35);
+            d.spin.multiplyScalar(0.3);
+          } else {
+            d.velocity.set(0, 0, 0);
+          }
+        }
+      }
+      // Lie on the lawn for a moment, then shrink away.
+      const fade = window01(d.age, 1.6, 0.45);
+      if (fade > 0) d.mesh.scale.setScalar(Math.max(1e-3, (1 - fade) * this.root.scale.x));
+      if (fade >= 1) {
+        d.mesh.removeFromParent();
+        this.debris.splice(i, 1);
+      }
+    }
+  }
+
+  override update(dt: number, elapsed: number, distance: number): void {
+    super.update(dt, elapsed, distance);
+    this.updateDebris(dt);
   }
 
   protected pose(f: EnemyFrame): void {
@@ -554,6 +747,10 @@ export class WandererModel extends EnemyModelBase {
     const e = f.emerge;
     const m = f.motion;
     const t = f.time;
+    const E = f.eat;
+    const fl = f.flinch;
+    const wear = f.wear;
+    const d = f.death;
     // A lopsided rhythm: the heavy boot step lingers, the slipper step hurries.
     const g = f.gait + 0.28 * Math.sin(f.gait);
     const sL = Math.sin(g);
@@ -561,55 +758,110 @@ export class WandererModel extends EnemyModelBase {
     const sR = -sL;
     const cR = -cL;
 
-    // Legs (negative X rotation swings a hanging limb forward).
-    b.thighL!.rotation.set(-0.44 * sL * w - 0.05, 0, 0.05);
-    b.shinL!.rotation.x = (0.9 * Math.max(0, cL) * w + 0.14) * (1 - e * 0.5);
+    // One bite: rear back with the jaw dropping, CHOMP (when damage lands), then chew and tug.
+    const bt = f.biteTime;
+    const open = bt < 0 ? 0 : smoothstep(0, 0.26, bt) * (1 - smoothstep(0.28, 0.34, bt));
+    const lunge = bt < 0 ? 0 : smoothstep(0.22, 0.32, bt) * (1 - smoothstep(0.42, 0.9, bt));
+    const chew = bt > 0.34 ? Math.abs(Math.sin((bt - 0.34) * Math.PI * 4.5)) * 0.16 * Math.max(0, 1 - (bt - 0.34) / 0.56) : 0;
+    const tug = bt > 0.33 && bt < 0.75 ? Math.sin((bt - 0.33) * 40) * 0.13 * (1 - (bt - 0.33) / 0.42) : 0;
+    if (this.lastBite >= 0 && this.lastBite < this.biteImpact && bt >= this.biteImpact) {
+      this.springs.head.kick(2.5, 0);
+      this.springs.tie.kick(4, 2);
+      this.springs.earBig.kick(-3, 3);
+    }
+    this.lastBite = bt;
+
+    // Defeat: dizzy wobble, a backwards topple with a bounce, then it sinks away.
+    const stun = d > 0 ? 1 - window01(d, 0.1, 0.1) : 0;
+    const fallP = window01(d, 0.13, 0.25);
+    const fall = fallP * fallP;
+    const bounceT = window01(d, 0.38, 0.16);
+    const bounce = d >= 0.38 ? Math.sin(bounceT * Math.PI) * (1 - bounceT * 0.5) : 0;
+    const sinkP = easeInOutSine(window01(d, 0.6, 0.4));
+    const ko = d > 0 ? 1 : 0;
+    if (d >= 0.38 && !this.landed) {
+      this.landed = true;
+      this.springs.head.kick(-6, 4);
+      this.springs.tie.kick(-6, 5);
+      this.springs.earBig.kick(5, 6);
+      this.onDefeatLanded?.(this.root.getWorldPosition(new Vector3()));
+    }
+    this.body.rotation.x = d > 0 ? -1.42 * fall + 0.14 * bounce : 0;
+    this.body.rotation.z = d > 0 ? Math.sin(t * 8) * 0.13 * stun * (1 - fall) : 0;
+    this.body.position.y = d > 0 ? -0.95 * sinkP : this.body.position.y;
+    // A seed hit knocks it back a step; a bite lunges the whole body forward.
+    this.body.position.z = -0.12 * fl + 0.14 * lunge - 0.05 * open;
+
+    // Legs (negative X rotation swings a hanging limb forward). Feeding: a braced stance.
+    const kick = fall * (1 - 0.55 * bounceT);
+    b.thighL!.rotation.set(-0.44 * sL * w - 0.05 - 0.62 * E - 0.85 * kick, 0, 0.05 + 0.1 * E);
+    b.shinL!.rotation.x = (0.9 * Math.max(0, cL) * w + 0.14) * (1 - e * 0.5) + 0.98 * E + 0.45 * stun * ko;
     b.footL!.rotation.x = -(b.thighL!.rotation.x + b.shinL!.rotation.x) * 0.7 + 0.18 * Math.max(0, -cL) * w;
-    b.thighR!.rotation.set(-0.3 * sR * w - 0.03, 0, -0.06);
-    b.shinR!.rotation.x = 0.45 * Math.max(0, cR) * w + 0.12;
+    b.thighR!.rotation.set(-0.3 * sR * w - 0.03 - 0.5 * E - 0.6 * kick, 0, -0.06 - 0.08 * E);
+    b.shinR!.rotation.x = 0.45 * Math.max(0, cR) * w + 0.12 + 1.0 * E + 0.5 * stun * ko;
     b.footR!.rotation.x = -(b.thighR!.rotation.x + b.shinR!.rotation.x) * 0.85;
 
-    // Hips: bob twice a step, dip on the heavy boot, roll and twist.
-    b.hips!.position.y = this.hipsY - 0.06 * w + 0.05 * w * Math.abs(cL) - 0.035 * w * Math.max(0, sL);
-    b.hips!.rotation.set(0.04 * w, 0.12 * sL * w, 0.1 * sL * w);
+    // Hips: bob twice a step, dip on the heavy boot, roll and twist; crouch to eat.
+    b.hips!.position.y = this.hipsY - 0.06 * w + 0.05 * w * Math.abs(cL) - 0.035 * w * Math.max(0, sL) - 0.18 * E - 0.08 * stun * ko;
+    b.hips!.rotation.set(0.04 * w + 0.12 * E, 0.12 * sL * w, 0.1 * sL * w);
 
-    // Spine and chest: hunched, counter-twisting, listing to one side.
-    b.spine!.rotation.set(0.08 + 0.05 * w + 0.03 * Math.sin(2 * g - 0.6) * w, -0.09 * sL * w, -0.03);
-    b.chest!.rotation.set(0.06 + 0.04 * Math.sin(2 * g - 0.9) * w - e * 0.15, -0.11 * sL * w, 0.06 - 0.07 * sL * w);
+    // Spine and chest: hunched, counter-twisting, listing to one side; leaning in to bite.
+    const slump = 0.1 * wear;
+    b.spine!.rotation.set(
+      0.08 + 0.05 * w + 0.03 * Math.sin(2 * g - 0.6) * w + 0.08 * E + 0.03 * lunge - 0.1 * fl + slump * (1 - 0.5 * E) - 0.25 * kick,
+      -0.09 * sL * w,
+      -0.03 - 0.04 * wear,
+    );
+    b.chest!.rotation.set(
+      0.06 + 0.04 * Math.sin(2 * g - 0.9) * w - e * 0.15 + 0.02 * E - 0.1 * open + 0.02 * lunge - 0.3 * fl + slump * 0.6 * (1 - 0.5 * E),
+      -0.11 * sL * w + tug * 0.3,
+      0.06 - 0.07 * sL * w,
+    );
 
-    // Arms: dangling, swinging opposite the legs, elbows and wrists trailing.
+    // Arms: dangling and swinging while walking; reaching out to grab while eating;
+    // flailing up when hit; thrown up in the air when it topples.
     const reach = (rest: number, up: number) => rest + (up - rest) * e;
-    b.upperArmL!.rotation.set(reach(-0.2 + 0.42 * sL * w + 0.03 * Math.sin(t * 1.3) * m, -2.5), 0, reach(0.15, 0.35));
-    b.forearmL!.rotation.x = reach(-0.32 - 0.24 * Math.sin(g - 0.7) * w, -0.3);
-    b.handL!.rotation.x = -0.15 + 0.2 * Math.sin(g - 1.3) * w;
-    b.upperArmR!.rotation.set(reach(-0.32 + 0.55 * sR * w + 0.04 * Math.sin(t * 1.1 + 1) * m, -2.7), 0, reach(-0.17, -0.4));
-    b.forearmR!.rotation.x = reach(-0.48 + 0.3 * Math.sin(g - 0.7) * w, -0.2);
-    b.handR!.rotation.x = -0.2 - 0.22 * Math.sin(g - 1.3) * w;
+    const grab = -1.15 - 0.3 * open + 0.35 * lunge;
+    const flail = -0.45 * fl - 2.1 * kick;
+    const armL = lerp(-0.2 + 0.42 * sL * w + 0.03 * Math.sin(t * 1.3) * m, grab + 0.04 * Math.sin(t * 2.1) * m, E) + flail + 0.12 * wear;
+    const armR = lerp(-0.32 + 0.55 * sR * w + 0.04 * Math.sin(t * 1.1 + 1) * m, grab - 0.08 + 0.04 * Math.sin(t * 1.9 + 1) * m, E) + flail * 0.9 + 0.1 * wear;
+    b.upperArmL!.rotation.set(reach(armL, -2.5), 0, reach(lerp(0.15, -0.12, E) + 0.25 * kick, 0.35));
+    b.forearmL!.rotation.x = reach(lerp(-0.32 - 0.24 * Math.sin(g - 0.7) * w, -0.55 + 0.25 * lunge, E), -0.3);
+    b.handL!.rotation.x = -0.15 + 0.2 * Math.sin(g - 1.3) * w - 0.35 * E;
+    b.upperArmR!.rotation.set(reach(armR, -2.7), 0, reach(lerp(-0.17, 0.12, E) - 0.25 * kick, -0.4));
+    b.forearmR!.rotation.x = reach(lerp(-0.48 + 0.3 * Math.sin(g - 0.7) * w, -0.6 + 0.25 * lunge, E), -0.2);
+    b.handR!.rotation.x = -0.2 - 0.22 * Math.sin(g - 1.3) * w - 0.35 * E;
 
     // Head: heavy, lolling, wobbling a beat behind the body; looks around now and then.
-    b.neck!.rotation.x = 0.1 + 0.05 * Math.sin(2 * g - 1.2) * w - e * 0.2;
-    if (m > 0) {
+    // While eating it stares at its meal; when defeated it lolls to one side.
+    b.neck!.rotation.x = 0.1 + 0.05 * Math.sin(2 * g - 1.2) * w - e * 0.2 - 0.16 * E - 0.22 * open - 0.04 * lunge - 0.35 * fl + 0.1 * wear * (1 - E);
+    if (m > 0 && E < 0.5 && ko === 0) {
       this.nextLook -= f.dt;
       if (this.nextLook <= 0) {
         this.yawTarget = (Math.random() * 2 - 1) * 0.4;
         this.lookTarget.set((Math.random() * 2 - 1) * 0.022, (Math.random() * 2 - 1) * 0.012, 0);
         this.nextLook = 1.8 + Math.random() * 3;
       }
+    } else if (ko) {
+      this.yawTarget = 0.55 * fall;
+      // Dizzy: the pupils roll round and round.
+      this.lookTarget.set(Math.cos(t * 11) * 0.022 * (1 - bounceT), Math.sin(t * 11) * 0.014 * (1 - bounceT), 0);
     } else {
       this.yawTarget = 0;
-      this.lookTarget.set(0, 0, 0);
+      this.lookTarget.set(0, E > 0.5 ? -0.012 : 0, 0);
     }
-    this.yaw = damp(this.yaw, this.yawTarget, 2.5, f.dt);
-    b.head!.rotation.y = this.yaw;
+    this.yaw = damp(this.yaw, this.yawTarget, ko ? 5 : 2.5, f.dt);
+    b.head!.rotation.y = this.yaw + tug;
     this.springs.head.update(
       f.dt,
-      -0.04 + 0.09 * Math.sin(2 * g - 1.6) * w + e * -0.25,
-      0.1 + 0.17 * Math.sin(g * 0.5 + 0.4) * w + 0.08 * Math.sin(t * 0.6) * m,
+      -0.04 + 0.09 * Math.sin(2 * g - 1.6) * w + e * -0.25 - 0.08 * E + 0.12 * wear * (1 - 0.6 * E),
+      0.1 + 0.17 * Math.sin(g * 0.5 + 0.4) * w + 0.08 * Math.sin(t * 0.6) * m + 0.25 * kick,
     );
 
-    // Eyes: blink (the small eye a beat late) and wander.
+    // Eyes: blink (the small eye a beat late) and wander; squeezed shut when hit,
+    // heavier lids as it wears down, out cold once it lands.
     this.nextBlink -= f.dt;
-    if (this.nextBlink <= 0) {
+    if (this.nextBlink <= 0 && ko === 0) {
       this.blinkT = 0;
       this.nextBlink = 2 + Math.random() * 3.5;
     }
@@ -621,32 +873,50 @@ export class WandererModel extends EnemyModelBase {
       smallClosed = Math.sin(Math.min(1, Math.max(0, (this.blinkT - 0.07) / BLINK_TIME)) * Math.PI);
       if (this.blinkT > BLINK_TIME + 0.08) this.blinkT = -1;
     }
-    const wide = e * 0.25; // eyes pop while clawing out of the ground
-    b.lidBig!.rotation.x = -1.2 - wide + (0.25 + 1.2 + wide) * bigClosed;
-    b.lidSmall!.rotation.x = -0.58 - wide * 0.5 + (0.25 + 0.58) * smallClosed;
-    this.look.set(damp(this.look.x, this.lookTarget.x, 6, f.dt), damp(this.look.y, this.lookTarget.y, 6, f.dt), 0);
+    const squeeze = Math.min(1, Math.max(0, fl * 1.6));
+    const out = bounceT;
+    bigClosed = Math.max(bigClosed, squeeze * 0.8, out);
+    smallClosed = Math.max(smallClosed, squeeze * 0.6, out);
+    const wide = e * 0.25 + 0.25 * stun * ko + 0.15 * open; // eyes pop while clawing out, biting or reeling
+    const bigOpen = -1.2 - wide + 0.38 * wear;
+    const smallOpen = -0.58 - wide * 0.5 + 0.22 * wear;
+    b.lidBig!.rotation.x = bigOpen + (0.25 - bigOpen) * bigClosed;
+    b.lidSmall!.rotation.x = smallOpen + (0.25 - smallOpen) * smallClosed;
+    this.look.set(damp(this.look.x, this.lookTarget.x, ko ? 20 : 6, f.dt), damp(this.look.y, this.lookTarget.y, ko ? 20 : 6, f.dt), 0);
     b.pupils!.position.copy(this.pupilRest).add(this.look);
 
-    // Jaw: slack, with a mumbling chew every few seconds.
+    // Jaw: slack, with a mumbling chew every few seconds; gaping and chomping when it bites.
     this.nextChew -= f.dt;
-    if (this.nextChew <= 0) {
+    if (this.nextChew <= 0 && E < 0.5) {
       this.chewT = 0;
       this.nextChew = 2.4 + Math.random() * 3.5;
     }
-    let chew = 0;
+    let mumble = 0;
     if (this.chewT >= 0) {
       this.chewT += f.dt;
       const p = this.chewT / 0.95;
-      chew = Math.abs(Math.sin(p * Math.PI * 3)) * 0.3 * (1 - p * 0.4);
+      mumble = Math.abs(Math.sin(p * Math.PI * 3)) * 0.3 * (1 - p * 0.4);
       if (p >= 1) this.chewT = -1;
     }
-    b.jaw!.rotation.x = 0.07 + chew + 0.025 * Math.sin(t * 1.7) * m + e * 0.35;
+    b.jaw!.rotation.x = 0.07 + mumble * (1 - E) + 0.025 * Math.sin(t * 1.7) * m + e * 0.35 + 0.75 * open + chew + 0.06 * E + 0.18 * fl + 0.1 * wear + 0.45 * ko * fallP;
+
+    // Dizzy stars circle the head, then fade as it sinks.
+    if (this.halo) {
+      this.halo.rotation.y = t * 4.5;
+      this.halo.scale.setScalar(Math.max(1e-3, 1 - sinkP) * (0.9 + 0.1 * Math.sin(t * 9)));
+      for (const star of this.halo.children) star.rotation.set(0, -this.halo.rotation.y, t * 3);
+    }
+
+    // Colour: a pale flash on every hit, and a dusty fade as it wears down.
+    const flash = f.hitFlash * f.hitFlash * 0.3;
+    this.material.color.copy(WHITE).lerp(WORN_TINT, wear * 0.55);
+    this.material.emissive.setRGB(flash + 0.05 * wear, flash + 0.05 * wear, flash * 0.9 + 0.04 * wear);
 
     // Secondary motion: tie, floppy ear, hair, shirt tails and the sleeve rag.
-    this.springs.tie.update(f.dt, -0.12 + 0.28 * Math.sin(g - 1.0) * w - e * 0.3, 0.3 * Math.sin(g + 0.4) * w);
-    this.springs.earBig.update(f.dt, 0.12 * Math.sin(2 * g) * w, -0.3 * Math.sin(2 * g - 1.1) * w - 0.05);
+    this.springs.tie.update(f.dt, -0.12 + 0.28 * Math.sin(g - 1.0) * w - e * 0.3 - 0.35 * E, 0.3 * Math.sin(g + 0.4) * w + tug);
+    this.springs.earBig.update(f.dt, 0.12 * Math.sin(2 * g) * w, -0.3 * Math.sin(2 * g - 1.1) * w - 0.05 - 0.2 * wear);
     this.springs.hair.update(f.dt, 0.22 * Math.sin(2 * g - 1.5) * w, 0.16 * Math.sin(g) * w);
-    this.springs.shirtFront.update(f.dt, 0.25 * Math.sin(2 * g - 0.9) * w, 0.1 * sL * w);
+    this.springs.shirtFront.update(f.dt, 0.25 * Math.sin(2 * g - 0.9) * w - 0.2 * E, 0.1 * sL * w);
     this.springs.shirtBack.update(f.dt, -0.22 * Math.sin(2 * g - 0.7) * w, -0.1 * sL * w);
     this.springs.sleeveRag.update(f.dt, 0.4 * Math.sin(g - 1.6) * w, 0.15 * Math.sin(g) * w);
   }
@@ -660,6 +930,13 @@ export const WANDERER: EnemySpecies = {
   speedJitter: 0.08,
   fieldScale: 1.15,
   createModel: () => new WandererModel(),
+  combat: {
+    maxHealth: 200,
+    bite: { damage: 20, interval: 1 },
+    // Stands just in front of a Seed Blaster's nozzle; the chomp lands on its tip.
+    reach: 2.75,
+    body: { front: 0.5, back: 0.35, height: 2.6 },
+  },
   hitVolumes: [new Box3(new Vector3(-0.45, 0, -0.35), new Vector3(0.45, 2.7, 0.9))],
   portrait: {
     camera: new Vector3(2.2, 2.3, 5.4),

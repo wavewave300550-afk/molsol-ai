@@ -10,11 +10,11 @@ export class SceneLayers {
   readonly environment = new Group();
   /** The lawn grid tiles. */
   readonly field = new Group();
-  /** Future plants/defenders standing on tiles. */
+  /** Plants/defenders standing on tiles. */
   readonly defenders = new Group();
-  /** Future enemies walking down the lanes. */
+  /** Enemies walking down the lanes. */
   readonly enemies = new Group();
-  /** Future projectiles. */
+  /** Seeds in flight. */
   readonly projectiles = new Group();
   /** Particles and one-shot visual effects. */
   readonly effects = new Group();

@@ -10,9 +10,93 @@ branding).
   planting.
 - **Phase 3:** the first zombie, **The Wanderer**, walking down the lanes
   (spawned with temporary test buttons).
+- **Phase 4:** combat. Seed Blasters shoot seeds down their lane; Wanderers
+  stop at plants and eat them; both sides react, deteriorate and get defeated.
 
-There is still no combat, damage, projectiles, resource costs or waves:
-zombies walk past plants without interacting.
+There are still no resource costs or enemy waves (zombies come from the
+temporary test buttons), and only one plant and one zombie type.
+
+## Combat
+
+| | Health | Attack | Cadence |
+|---|---|---|---|
+| Seed Blaster | 100 | seed, 20 damage, flies 11 units/s | every 1.5 s |
+| The Wanderer | 200 | bite, 20 damage | every 1 s |
+
+So ten seeds defeat a Wanderer, and five bites defeat a Seed Blaster.
+
+**Health is never shown.** There are no health bars, numbers or damage
+pop-ups anywhere. All health and damage are computed internally
+(`combat/Health.ts`). Damage shows on the characters:
+
+- **Seed Blaster:**
+  - bitten patches (pale flesh with tooth marks) appear on the fruit, one per
+    fifth of health lost;
+  - leaves flatten and turn straw-yellow; the stem sags;
+  - the fruit droops and loses its colour; the eyes get tired and look down;
+  - every bite makes it flinch: a pale flash, squeezed eyes, the fruit
+    pulling away, leaves shaking and leaf confetti.
+- **The Wanderer:**
+  - clothing comes off in stages, tumbling to the lawn: the tie at 75%
+    health, the hair and sleeve rag at 50%, the fuzzy slipper at 25%;
+  - it slumps and fades; its lids grow heavy and its jaw sags;
+  - every seed hit makes it flinch: a flash, a knock back, its head snapping
+    back and its tie and ear flapping.
+
+**Seed Blaster:**
+- Targets only zombies ahead of it, in its own lane, once they are out of
+  the ground. Its eyes lock on to the nearest one.
+- To fire, it swells (cheeks puffing, nozzle pulled back) for 0.2 s, then
+  spits a glossy seed with a juice streak behind it.
+- The shot comes with a springy recoil down the stem, juice spray and a puff
+  at the nozzle.
+- With nothing in its lane it relaxes back to idle.
+- It doesn't fight until it has finished sprouting.
+
+**The Wanderer:**
+- When it reaches a plant it squares up, crouches on bent knees and reaches
+  out.
+- Each bite: it rears back with its jaw dropping, lunges, and its jaws clamp
+  onto the nozzle. Damage lands at exactly that instant (0.32 s into the
+  bite), and only if the same plant is still standing there. Then it chews
+  and tugs.
+- When the plant falls, it walks on.
+
+**Defeat:**
+- The Seed Blaster shudders, deflates, flops over its stem and sinks into its
+  soil in a shower of leaves (1.4 s). Then its tile is free to plant again.
+- The Wanderer gets dizzy stars, topples backwards with its legs kicking up,
+  lands in a puff of dust, and sinks into the lawn (2.2 s).
+- No blood or gore anywhere: only juice, seeds, leaves, dust, cartoon stars
+  and loose clothing.
+
+**Sound:**
+- Every sound is synthesised with Web Audio (no audio files): a wet "pthoo"
+  shot, a "thwock" impact, a crunchy double-chomp bite, a sad wobbly
+  plant-defeat whistle, and a groan-and-flop for a defeated zombie.
+- Sound wakes on the first tap, as mobile browsers require.
+- Repeats are rate-limited and voices capped, so a five-lane volley doesn't
+  turn to noise.
+- The speaker button in the title badge (or **M**) mutes it; the choice is
+  remembered.
+
+**Rules and robustness** (`combat/CombatSystem.ts`, `combat/ProjectileSystem.ts`):
+- **Lanes:** seeds only consider enemies in their own lane.
+- **Collision is swept:** each step tests the whole stretch a seed travelled,
+  so seeds never tunnel through a target, even at 4 fps. Each seed sweeps
+  from the plant itself, so an enemy right on top of the plant is still hit.
+- **No double counting:** a seed is spent on its first hit. A defeated enemy
+  or plant takes no more damage. A bite that was in progress when its plant
+  fell (or its zombie was defeated) does nothing.
+- **Cleanup:** seeds that miss are removed before they reach the fence. After
+  its defeat animation a character is removed, and so is any clothing it
+  dropped.
+- **Frame-rate independence:** every cooldown carries its overshoot between
+  frames. Movement is clamped at the eating spot, so no zombie can step
+  through a plant during a long frame. Tests check that a duel plays out the
+  same at 12, 30, 60 and 144 fps.
+- **Five lanes at once:** all five lanes fight simultaneously and
+  independently; tests run a full five-lane brawl.
 
 ## The Wanderer
 
@@ -212,6 +296,17 @@ Node 22.18+ is needed (the tests run TypeScript directly with `node --test`).
     frame, measured in a desktop browser.
   - If older iPhones struggle with a full lawn, the next step is instancing
     the plant parts.
+- **Combat:**
+  - all seeds in flight are one instanced mesh, plus one for their juice
+    streaks and one for their ground shadows;
+  - particles (juice, shell chips, stars, leaf confetti, dust) are four
+    instanced pools plus a few puffs;
+  - characters get their own material copy only when they need to flash or
+    fade (same shader program, no extra draw calls);
+  - plants refresh shadows at most 30 times a second while recoiling.
+  - In a worst-case brawl (45 plants, 15 zombies, 40 seeds in the air), all
+    game logic takes about 0.5 ms per frame; the combat rules themselves take
+    about 0.11 ms.
 - **Zombies:**
   - one skinned draw call each, with shared geometry;
   - shadows refresh 15 times a second while zombies walk;
@@ -260,25 +355,34 @@ src/
     Scenery.ts           Fences, hedge, trees, beds, wild side, grass
     Wind.ts / Butterflies.ts / ChimneySmoke.ts   Ambient life
     props/               House, gate, fence, foliage, flowers, grass, garden objects
+  combat/
+    Health.ts            Hidden hit points (clamped, never negative, no damage after defeat)
+    CombatSystem.ts      Targeting, firing cadence, blocking, bite timing, hit resolution
+    ProjectileSystem.ts  Instanced seeds, swept lane-only collision, removal
+  audio/
+    AudioEngine.ts       Web Audio: unlock on first gesture, rate limits, mute
+    sfx.ts               Synthesised shoot / impact / bite / defeat sounds
   plants/
-    types.ts             PlantSpecies / PlantModel contracts
+    types.ts             PlantSpecies / PlantModel contracts (incl. combat stats and hooks)
     PlantRegistry.ts     Species catalogue (index.ts registers Seed Blaster)
     PlantSystem.ts       One plant per tile, facing, picking, poking, shadows, events
     PlantPlacement.ts    Arm a seed → ghost preview → tap to plant / refuse
-    PlantModelBase.ts    Shared growth timeline, poke springs, moods
+    PlantModelBase.ts    Growth, pokes, moods, alert → wind-up → recoil, flinch, wilt, defeat
     portrait.ts          Renders a species to a PNG for its seed card
     parts/               Reusable: leaf generator, blossom, FlexStem (skinned), CartoonEyes
-    species/seedBlaster.ts  The Seed Blaster model, rig and animation
+    species/seedBlaster.ts  The Seed Blaster model, rig, animation, bite patches, wilting
   enemies/
     types.ts             EnemySpecies / EnemyModel contracts
     EnemyRegistry.ts     Enemy catalogue (index.ts registers the Wanderer)
-    EnemySystem.ts       Spawn, lane movement, step-up, removal, events, shadows
-    EnemyModelBase.ts    Rise → walk → sink lifecycle with blended transitions
-    species/wanderer.ts  The Wanderer's model, rig and animation
+    EnemySystem.ts       Spawn, lane movement, stopping at plants, damage, defeat, removal
+    EnemyModelBase.ts    Rise → walk ⇄ eat → sink / defeat, bites, flinches, wear
+    species/wanderer.ts  The Wanderer's model, rig, animation, shed clothing, dizzy stars
   characters/
     RigBuilder.ts        Builds a whole character as one skinned mesh
     SpringJoint.ts       Secondary motion for dangling parts
   effects/SoilBurst.ts   Instanced soil clods and dust puffs
+  effects/ParticlePool.ts  Fixed-size instanced particle pool (one draw call)
+  effects/CombatEffects.ts Muzzle spray, seed trails, impacts, leaf confetti, dust poofs
   geometry/PartBuilder.ts  Merges coloured parts (with sway/skin data) into one mesh
   geometry/primitives.ts   Tapered capsules, ragged cuffs, ellipsoid placement
   render/portrait.ts     Offscreen renders for cards and art review
@@ -286,26 +390,35 @@ src/
   ui/                    HUD (event-driven), seed tray, safe-area probe
 tests/                   Grid maths, tile records, baking, ribbons, clearance, events,
                          Seed Blaster model, plant system rules, Wanderer model,
-                         enemy movement (centring, frame-rate independence, removal)
+                         enemy movement (centring, frame-rate independence, removal),
+                         combat (hit counts, lanes, sweeps, bite timing, tile freeing,
+                         no double damage, five lanes, 12–144 fps, defeat cleanup)
 ```
 
 ## Where the next phases plug in
 
 - **New plant species:** subclass `PlantModelBase`, build it from the parts
   in `plants/parts`, describe it with a `PlantSpecies` (name, `createModel`,
-  hit volumes, portrait framing), then register it in `plants/index.ts`. It
-  automatically gets a seed card, portrait, ghost preview, planting, facing,
-  picking and poking.
-- **Shooting:** `plant.model.getMuzzle(position, direction)` gives the world
-  position and aim of the nozzle. `plants.plants` lists every plant with its
-  tile.
+  hit volumes, portrait framing, `combat` stats), then register it in
+  `plants/index.ts`. It automatically gets a seed card, portrait, ghost
+  preview, planting, facing, picking and poking. It also gets combat:
+  targeting and firing if it has an `attack`, and being eaten, flinching,
+  wilting and defeat through the base class hooks (`onRelease`, `onHurt`,
+  `onDie`, and the `charge`, `recoil`, `flinch`, `wilt` and `death` frame
+  values).
 - **New zombie types:** subclass `EnemyModelBase` and build the body with
   `RigBuilder` (one skinned mesh) and `SpringJoint`. Then describe it with an
-  `EnemySpecies` (speed, scale, hit volumes) and register it in
-  `enemies/index.ts`. `EnemySystem` spawns, walks and removes it.
-- **Combat:** `enemies.enemies` lists every walker with its lane (`row`) and
-  `x`. Each species has `hitVolumes` for targeting. Plants already expose
-  their muzzle.
+  `EnemySpecies` (speed, scale, hit volumes, and `combat`: health, bite, reach
+  and body extent) and register it in `enemies/index.ts`. `EnemySystem`
+  spawns, walks, stops, damages and removes it. The base class blends the
+  eating stance, times bites and flinches, and runs the defeat timeline.
+- **Combat events:**
+  - `plant:attack`, `plant:damaged`, `plant:died`;
+  - `enemy:bite`, `enemy:damaged`, `enemy:died`;
+  - `projectile:hit`.
+
+  They carry lanes and ids, never anything meant for display. `combat.stats`
+  keeps running totals for debugging.
 - **Costs and cooldowns:** gate `PlantPlacement.arm()` and decorate the cards
   in `ui/SeedTray.ts`. `plant:placed` / `plant:rejected` events already carry
   the tile and species.
@@ -322,6 +435,7 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
   clear of itself.
 
 `window.sproutSiege` exposes the game, layout, model, plants, placement,
-registry, enemies, environment and `checkClearance()` for console debugging,
+registry, enemies, combat, projectiles, effects, audio, environment and
+`checkClearance()` for console debugging,
 plus two close-up renderers for art review: `portrait(id, size, orbit)` and
 `enemyPortrait(id, size, orbit, gait)`.

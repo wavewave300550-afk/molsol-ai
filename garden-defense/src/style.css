@@ -653,3 +653,50 @@ body {
     justify-self: center;
   }
 }
+
+/* Sound switch tucked into the title badge. */
+.sound-toggle {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -2px -10px -2px 2px;
+  padding: 0;
+  border: 2px solid var(--chip-border);
+  border-radius: 50%;
+  background: #f4fbe9;
+  color: #3f7d37;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.sound-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+.sound-toggle[data-muted="true"] {
+  color: #9a8f7c;
+  background: #f3efe6;
+}
+.sound-toggle:hover {
+  background: #e9fbd9;
+}
+.sound-toggle:active {
+  transform: scale(0.9);
+}
+.sound-toggle:focus-visible {
+  outline: 3px solid #7fd65a;
+  outline-offset: 2px;
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .sound-toggle {
+    width: 28px;
+    height: 28px;
+    margin: -2px -8px -2px 0;
+  }
+  .sound-toggle svg {
+    width: 16px;
+    height: 16px;
+  }
+}
