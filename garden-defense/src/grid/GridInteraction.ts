@@ -43,6 +43,11 @@ export class GridInteraction {
   private hoveredCell: CellCoord | null = null;
   private selectedCell: CellCoord | null = null;
   private readonly picker: TilePicker;
+  /**
+   * Gets first say on every tap/activation. Return true to consume it (e.g.
+   * planting a seed) so it does not also change the selection.
+   */
+  tapHandler: ((cell: CellCoord | null, source: GameEvents["tile:select"]["source"]) => boolean) | null = null;
   private readonly abort = new AbortController();
 
   private readonly options: GridInteractionOptions;
@@ -51,10 +56,21 @@ export class GridInteraction {
     this.options = options;
     this.picker = new TilePicker(options.element, options.camera, options.layout, {
       onHover: (cell) => this.hover(cell),
-      onTap: (cell) => this.select(cell, "pointer"),
+      onTap: (cell) => this.activate(cell, "pointer"),
     });
     const target = options.keyboardTarget ?? window;
     target.addEventListener("keydown", this.onKey as EventListener, { signal: this.abort.signal });
+  }
+
+  /** Lets other systems pick things standing on tiles before the tile plane. */
+  setObjectPicker(picker: TilePicker["objectPicker"]): void {
+    this.picker.objectPicker = picker;
+  }
+
+  /** A tap or Enter on a cell: offered to the tap handler, otherwise selects it. */
+  activate(cell: CellCoord | null, source: GameEvents["tile:select"]["source"]): void {
+    if (this.tapHandler?.(cell, source)) return;
+    this.select(cell, source);
   }
 
   get hovered(): CellCoord | null {
@@ -116,9 +132,9 @@ export class GridInteraction {
       this.moveSelection(step[0], step[1]);
     } else if (e.code === "Escape") {
       this.select(null, "keyboard");
-    } else if ((e.code === "Enter" || e.code === "Space") && this.hoveredCell) {
+    } else if ((e.code === "Enter" || e.code === "Space") && (this.selectedCell || this.hoveredCell)) {
       e.preventDefault();
-      this.select(this.hoveredCell, "keyboard");
+      this.activate(this.selectedCell ?? this.hoveredCell, "keyboard");
     }
   };
 }

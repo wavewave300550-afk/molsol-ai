@@ -107,6 +107,11 @@ export class TileMarkers implements System {
     this.hovered = cell;
   }
 
+  /** Tints the hover frame: neutral white, green for "you can plant here", red for "taken". */
+  setHoverTone(tone: "neutral" | "valid" | "invalid"): void {
+    this.hoverMaterial.color.set(tone === "valid" ? 0xb6ff8a : tone === "invalid" ? 0xff7a6b : PALETTE.hoverRing);
+  }
+
   setSelected(cell: CellCoord | null): void {
     const changed = !sameCell(cell, this.selected);
     this.selected = cell;

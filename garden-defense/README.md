@@ -1,10 +1,64 @@
-# Sprout Siege: backyard environment prototype
+# Sprout Siege
 
-First development phase of an original, lane-based garden defense game in
-cartoon 3D. This phase covers **only the environment and the interactive
-planting grid**. There are no plants, enemies, combat, projectiles,
-resources, waves or upgrades yet. All art is original and generated in code
-(no imported models, textures or branding).
+An original, lane-based garden defense game in cartoon 3D, built in phases.
+All art is original and generated in code (no imported models, textures or
+branding).
+
+- **Phase 1:** the backyard environment and the interactive 5×9 planting
+  grid.
+- **Phase 2:** the first plant, **Seed Blaster**, plus the seed card and
+  planting.
+
+There are still no enemies, combat, projectiles, resource costs or waves.
+
+## Seed Blaster
+
+A character inspired by the squirting cucumber (_Ecballium elaterium_), which
+in nature flings its seeds out of a pressurised fruit.
+
+- **Fruit:** a plump, ribbed, gently curved cucumber body angled down the lane
+  towards the enemy gate. It has a puckered nozzle with seeds peeking out, a
+  star-shaped calyx where the stem holds it, rosy cheeks, determined brows,
+  and fine pale bristles swept back along the skin.
+- **Eyes:** big, expressive cartoon eyes with glossy two-tone pupils and
+  highlights, and upper lids that blink (sometimes twice), squint when happy
+  and stay shut while it grows. Its gaze wanders between the lane, the player
+  and the sky.
+- **Stem:** a hairy, springy stem, skinned to a 4-bone chain, so it bends
+  smoothly and carries the fruit as it sways. A small leaf and a yellow flower
+  grow on it.
+- **Leaves and flowers:** large heart-based leaves with wavy edges, a pale
+  midrib, side veins and darker margins, plus small five-petal yellow flowers
+  and a bud. They move in the wind on the GPU.
+- **Soil:** a fresh soil mound with crumbs.
+
+Animation:
+
+- **Idle:** breathing in the fruit, a phase-shifted sway down the stem, blinks
+  and glances.
+- **Planting (1.25 s):** soil heaps up and clods and dust burst out, the leaves
+  unfurl with a twist, the stem springs up, the fruit pops on with a
+  squash-and-stretch, and the eyes open with a double blink and a happy squint.
+- **Poke:** tapping a plant makes it wobble, blink and look at you.
+
+Cost per plant: 6 draw calls and about 11k triangles. All plants share the
+same geometry and materials; per plant there are only bones, pivots and a few
+meshes.
+
+### Planting
+
+- **Pick a seed:** tap or click the **Seed Blaster** card, or press `1`. The
+  card shows a rendered portrait of the plant. On desktop it sits in the top
+  tray; on phones in landscape it sits in a column down the left edge, over
+  the house, never over the lawn.
+- **Preview:** a translucent, true-colour preview follows the pointer over
+  empty tiles. The hover frame turns green ("Plant here") or red ("Taken").
+- **Plant:** tap, click or press Enter on an empty tile. The plant always
+  faces its lane's enemy entrance.
+- **Taken tile:** you can't plant on a tile that already has a plant. The tile
+  shakes, flashes and says so.
+- **Cancel:** tap the card again, tap outside the lawn, or press Esc.
+- **After planting:** the card goes back down, ready for the next pick.
 
 ## What's in the scene
 
@@ -81,14 +135,27 @@ Node 22.18+ is needed (the tests run TypeScript directly with `node --test`).
   with a per-vertex `sway` weight so foliage can still move. The 45 tiles are
   a single instanced mesh. An idle frame costs about 21 draw calls.
 - **Shadows:** the shadow map is redrawn only on frames where a shadow caster
-  moves (a tile lifting or hopping), not every frame.
+  moves (a tile lifting or hopping, a plant growing or wobbling), not every
+  frame. Idle plants refresh it 12 times a second. Plant leaves skip the
+  shadow pass; the soil mound grounds them.
+- **Plants:**
+  - every Seed Blaster shares one set of geometry and materials;
+  - the stem bends on the GPU through skinning;
+  - leaves and flowers sway through the wind shader;
+  - animating 45 plants costs about 0.08 ms of JavaScript per frame;
+  - a full lawn (45 plants) draws about 290 calls and 815k triangles per
+    frame, measured in a desktop browser.
+  - If older iPhones struggle with a full lawn, the next step is instancing
+    the plant parts.
 - **Resolution:** the pixel ratio is capped at 2 (iPhones report 3). An
   adaptive governor lowers it in 0.25 steps if frames run slow, and raises it
   again when there is headroom.
 - **Framing:** camera margins are measured from the live HUD panels and the
   device's safe areas (notch, home indicator), so no tile ends up under UI.
-  On short landscape screens the HUD collapses into one top row. Portrait
-  phones frame just the lawn and suggest rotating.
+  On short landscape screens the HUD collapses into one top row and the seed
+  cards move to a column on the left; side panels may cover scenery but the
+  camera keeps the lawn clear of them. Portrait phones frame just the lawn
+  and suggest rotating.
 - **Input:** touch uses pointer events with a tap-vs-drag threshold.
   `touch-action: none` keeps the page from scrolling or zooming.
 
@@ -122,16 +189,36 @@ src/
     Scenery.ts           Fences, hedge, trees, beds, wild side, grass
     Wind.ts / Butterflies.ts / ChimneySmoke.ts   Ambient life
     props/               House, gate, fence, foliage, flowers, grass, garden objects
+  plants/
+    types.ts             PlantSpecies / PlantModel contracts
+    PlantRegistry.ts     Species catalogue (index.ts registers Seed Blaster)
+    PlantSystem.ts       One plant per tile, facing, picking, poking, shadows, events
+    PlantPlacement.ts    Arm a seed → ghost preview → tap to plant / refuse
+    PlantModelBase.ts    Shared growth timeline, poke springs, moods
+    portrait.ts          Renders a species to a PNG for its seed card
+    parts/               Reusable: leaf generator, blossom, FlexStem (skinned), CartoonEyes
+    species/seedBlaster.ts  The Seed Blaster model, rig and animation
+  effects/SoilBurst.ts   Instanced soil clods and dust puffs
+  geometry/PartBuilder.ts  Merges coloured parts (with sway/skin data) into one mesh
   debug/fieldClearance.ts  Proves decorations never cover a tile
-  ui/                    HUD (event-driven) and safe-area probe
-tests/                   Grid maths, tile records, baking, ribbons, clearance, events
+  ui/                    HUD (event-driven), seed tray, safe-area probe
+tests/                   Grid maths, tile records, baking, ribbons, clearance, events,
+                         Seed Blaster model, plant system rules
 ```
 
 ## Where the next phases plug in
 
-- **Plants:** on `tile:select`, check `model.canPlant(cell)`, then
-  `model.place(cell, plant)`. Put the mesh in `game.layers.defenders` at
-  `tile.center`.
+- **New plant species:** subclass `PlantModelBase`, build it from the parts
+  in `plants/parts`, describe it with a `PlantSpecies` (name, `createModel`,
+  hit volumes, portrait framing), then register it in `plants/index.ts`. It
+  automatically gets a seed card, portrait, ghost preview, planting, facing,
+  picking and poking.
+- **Shooting:** `plant.model.getMuzzle(position, direction)` gives the world
+  position and aim of the nozzle. `plants.plants` lists every plant with its
+  tile.
+- **Costs and cooldowns:** gate `PlantPlacement.arm()` and decorate the cards
+  in `ui/SeedTray.ts`. `plant:placed` / `plant:rejected` events already carry
+  the tile and species.
 - **Enemies:** each lane has a route in `environment.lanes[row]`. Its `path`
   runs from the road, through the gate, along the edge walk, into the lane
   and on to the house. Add enemy meshes to `game.layers.enemies`.
@@ -144,5 +231,6 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
   automatically, so a seed tray added to it will push the camera framing
   clear of itself.
 
-`window.sproutSiege` exposes the game, layout, model, view, interaction,
-environment and `checkClearance()` for console debugging.
+`window.sproutSiege` exposes the game, layout, model, plants, placement,
+registry, environment, `checkClearance()` and `portrait(id, size, orbit)`
+(renders a species close-up for art review) for console debugging.

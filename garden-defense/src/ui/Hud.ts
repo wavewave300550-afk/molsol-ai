@@ -15,16 +15,31 @@ const SPROUT_ICON = `
  * wave timer) without touching the 3D code. On short landscape phones it
  * switches to a compact single top row so the lawn gets the full height.
  */
+export interface HudOptions {
+  /** Names what stands on a tile (e.g. "Seed Blaster"), or null if it is empty. */
+  describeTile?: (tile: TileRecord) => string | null;
+  /** Display name for a species id. */
+  speciesName?: (speciesId: string) => string;
+  /** Whether a seed in hand could go on this tile. */
+  canPlant?: (speciesId: string, tile: TileRecord) => boolean;
+}
+
 export class Hud {
   readonly root: HTMLElement;
   private readonly readout: HTMLElement;
   private readonly readoutLabel: HTMLElement;
   private readonly readoutValue: HTMLElement;
+  private readonly hint: HTMLElement;
+  private readonly toast: HTMLElement;
+  private readonly options: HudOptions;
   private hovered: TileRecord | null = null;
   private selected: TileRecord | null = null;
+  private armed: string | null = null;
+  private toastTimer = 0;
   private readonly unsubscribe: (() => void)[] = [];
 
-  constructor(parent: HTMLElement, events: EventBus<GameEvents>) {
+  constructor(parent: HTMLElement, events: EventBus<GameEvents>, options: HudOptions = {}) {
+    this.options = options;
     this.root = document.createElement("div");
     this.root.className = "hud";
     this.root.innerHTML = `
@@ -37,8 +52,9 @@ export class Hud {
         <span class="readout-label"></span>
         <span class="readout-value"></span>
       </div>
-      <div class="hint">Click or tap a tile to select it · Arrow keys move · Esc clears</div>
-      <div class="rotate-hint">Turn your phone sideways for a bigger garden</div>`;
+      <div class="hint"></div>
+      <div class="rotate-hint">Turn your phone sideways for a bigger garden</div>
+      <div class="toast" role="status" aria-live="polite" data-transient></div>`;
     const vignette = document.createElement("div");
     vignette.className = "vignette";
     parent.appendChild(vignette);
@@ -46,6 +62,8 @@ export class Hud {
     this.readout = this.root.querySelector(".readout")!;
     this.readoutLabel = this.root.querySelector(".readout-label")!;
     this.readoutValue = this.root.querySelector(".readout-value")!;
+    this.hint = this.root.querySelector(".hint")!;
+    this.toast = this.root.querySelector(".toast")!;
 
     this.unsubscribe.push(
       events.on("tile:hover", ({ tile }) => {
@@ -56,43 +74,103 @@ export class Hud {
         this.selected = tile;
         this.render();
       }),
+      events.on("seed:armed", ({ speciesId }) => {
+        this.armed = speciesId;
+        this.render();
+      }),
+      events.on("plant:placed", ({ tile, speciesId }) => {
+        this.show(`${this.name(speciesId)} planted in row ${tile.row + 1}, column ${tile.col + 1}`, "good");
+        this.render();
+      }),
+      events.on("plant:rejected", ({ reason }) => {
+        this.show(reason === "occupied" ? "That tile already has a plant" : "Nothing can grow there", "warn");
+      }),
     );
     this.render();
   }
 
   /**
-   * Screen space (CSS px) the HUD covers along the top and bottom edges,
-   * measured from the visible panels so the camera can keep tiles clear of it.
+   * Screen space (CSS px) the HUD covers along each edge, measured from the
+   * visible panels so the camera can keep tiles clear of it. Panels hugging
+   * the top or bottom count as bands; panels in the middle of a side (like a
+   * seed column) count for that side.
    */
-  reservedSpace(): { top: number; bottom: number } {
+  reservedSpace(): { top: number; bottom: number; left: number; right: number } {
     const host = this.root.getBoundingClientRect();
     let top = 0;
     let bottom = 0;
+    let left = 0;
+    let right = 0;
     for (const el of Array.from(this.root.children) as HTMLElement[]) {
+      if (el.hasAttribute("data-transient")) continue;
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
-      if (r.top + r.height / 2 < host.top + host.height / 2) top = Math.max(top, r.bottom - host.top);
-      else bottom = Math.max(bottom, host.bottom - r.top);
+      const cy = (r.top + r.bottom) / 2 - host.top;
+      const cx = (r.left + r.right) / 2 - host.left;
+      const tall = r.height > host.height * 0.3;
+      if (!tall && cy < host.height * 0.3) top = Math.max(top, r.bottom - host.top);
+      else if (!tall && cy > host.height * 0.7) bottom = Math.max(bottom, host.bottom - r.top);
+      else if (cx < host.width / 2) left = Math.max(left, r.right - host.left);
+      else right = Math.max(right, host.right - r.left);
     }
-    return { top, bottom };
+    return { top, bottom, left, right };
+  }
+
+  /** Adds a panel (e.g. the seed tray) to the HUD grid. */
+  mount(panel: HTMLElement): void {
+    this.root.insertBefore(panel, this.readout);
   }
 
   dispose(): void {
     this.unsubscribe.forEach((off) => off());
+    window.clearTimeout(this.toastTimer);
     this.root.remove();
   }
 
+  private name(speciesId: string): string {
+    return this.options.speciesName?.(speciesId) ?? speciesId;
+  }
+
+  private show(message: string, tone: "good" | "warn"): void {
+    this.toast.textContent = message;
+    this.toast.dataset.tone = tone;
+    this.toast.classList.remove("toast-show");
+    void this.toast.offsetWidth; // restart the entrance animation
+    this.toast.classList.add("toast-show");
+    window.clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => this.toast.classList.remove("toast-show"), 1900);
+  }
+
   private render(): void {
+    const where = (t: TileRecord) => `Row ${t.row + 1} · Column ${t.col + 1}`;
+    if (this.armed) {
+      const name = this.name(this.armed);
+      const tile = this.hovered;
+      this.hint.textContent = "Tap an empty tile to plant · Tap the card again or press Esc to cancel";
+      if (!tile) {
+        this.readout.dataset.mode = "planting";
+        this.readoutLabel.textContent = "Planting";
+        this.readoutValue.textContent = `${name} · pick an empty tile`;
+        return;
+      }
+      const ok = this.options.canPlant?.(this.armed, tile) ?? true;
+      this.readout.dataset.mode = ok ? "planting" : "blocked";
+      this.readoutLabel.textContent = ok ? "Plant here" : "Taken";
+      this.readoutValue.textContent = where(tile);
+      return;
+    }
+    this.hint.textContent = "Pick a seed card (or press 1), then tap a tile · Arrow keys move · Esc cancels";
     // Hover wins while pointing, so the player can compare with the selection.
     const tile = this.hovered ?? this.selected;
     const mode = this.hovered ? "hover" : this.selected ? "selected" : "idle";
     this.readout.dataset.mode = mode;
     if (!tile) {
       this.readoutLabel.textContent = "Garden";
-      this.readoutValue.textContent = "Pick a tile";
+      this.readoutValue.textContent = "Pick a seed, then a tile";
       return;
     }
+    const occupant = this.options.describeTile?.(tile);
     this.readoutLabel.textContent = mode === "hover" ? "Tile" : "Selected";
-    this.readoutValue.textContent = `Row ${tile.row + 1} · Column ${tile.col + 1}`;
+    this.readoutValue.textContent = occupant ? `${where(tile)} · ${occupant}` : where(tile);
   }
 }

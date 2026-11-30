@@ -60,11 +60,12 @@ body {
   grid-template-columns: auto 1fr auto;
   grid-template-rows: auto 1fr auto auto auto;
   grid-template-areas:
-    "title . tag"
+    "title tray tag"
     ". . ."
     "rotate rotate rotate"
     "readout readout readout"
     "hint hint hint";
+  column-gap: 12px;
   row-gap: 8px;
   padding-top: max(14px, env(safe-area-inset-top, 0px));
   padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
@@ -199,14 +200,32 @@ body {
   .tag-badge {
     display: none;
   }
+  .hud {
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      "title tray"
+      ". ."
+      "rotate rotate"
+      "readout readout"
+      "hint hint";
+  }
+  .seed-tray {
+    justify-self: end;
+  }
 }
 
 /* Short landscape screens (phones): one compact top row, nothing at the bottom. */
 @media (max-height: 520px) and (orientation: landscape) {
   .hud {
+    grid-template-columns: auto 1fr auto;
     grid-template-rows: auto 1fr;
-    grid-template-areas: "title . readout";
+    grid-template-areas:
+      "title . readout"
+      "tray . .";
     padding-top: max(8px, env(safe-area-inset-top, 0px));
+  }
+  .toast {
+    top: 46%;
   }
   .tag-badge,
   .hint {
@@ -252,6 +271,240 @@ body {
   }
 }
 
+/* ---------- Seed tray ---------- */
+
+.seed-tray {
+  grid-area: tray;
+  justify-self: center;
+  align-self: start;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  background: rgba(255, 251, 238, 0.82);
+  border: 2px solid rgba(255, 255, 255, 0.95);
+  border-radius: 18px;
+  box-shadow: var(--chip-shadow);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.seed-card {
+  position: relative;
+  width: 84px;
+  height: 104px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 3px solid #ffffff;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf3, #ffefc8);
+  box-shadow:
+    0 3px 0 rgba(150, 100, 30, 0.28),
+    0 6px 14px rgba(40, 60, 20, 0.18);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1),
+    box-shadow 160ms ease,
+    border-color 160ms ease;
+}
+
+.seed-card-art {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 36%, #f7fff0 0%, #d7f4c3 52%, #a8dd8c 100%);
+}
+
+.seed-card-art::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 17%;
+  background: linear-gradient(#92633f, #6c4428);
+}
+
+.seed-card-art img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.seed-card-loading {
+  position: absolute;
+  inset: 22% 26% 26%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  animation: card-loading 1s ease-in-out infinite alternate;
+}
+
+@keyframes card-loading {
+  to {
+    opacity: 0.3;
+    transform: scale(0.9);
+  }
+}
+
+.seed-card-name {
+  padding: 3px 4px 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  border-top: 2px solid #fff3cf;
+}
+
+.seed-card-key {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+@media (hover: hover) {
+  .seed-card:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.seed-card:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+.seed-card:focus-visible {
+  outline: 3px solid #2f8fd8;
+  outline-offset: 2px;
+}
+
+.seed-card[aria-pressed="true"] {
+  border-color: #ffc832;
+  transform: translateY(-4px) scale(1.04);
+  box-shadow:
+    0 0 0 3px rgba(255, 200, 50, 0.5),
+    0 10px 20px rgba(80, 60, 10, 0.28);
+  animation: card-armed 1.2s ease-in-out infinite;
+}
+
+@keyframes card-armed {
+  50% {
+    box-shadow:
+      0 0 0 6px rgba(255, 200, 50, 0.32),
+      0 10px 20px rgba(80, 60, 10, 0.28);
+  }
+}
+
+.seed-card-planted {
+  animation: card-planted 520ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+@keyframes card-planted {
+  40% {
+    transform: scale(1.1) rotate(-3deg);
+  }
+}
+
+/* ---------- Toast ---------- */
+
+.toast {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: var(--chip);
+  border: 2px solid #ffffff;
+  box-shadow: var(--chip-shadow);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 8px) scale(0.96);
+  pointer-events: none;
+}
+
+.toast[data-tone="good"] {
+  background: #effbe1;
+  border-color: #c9f0a8;
+}
+
+.toast[data-tone="warn"] {
+  background: #fff0ea;
+  border-color: #ffc6b4;
+  color: #8a3420;
+}
+
+.toast-show {
+  animation: toast 1.9s ease forwards;
+}
+
+@keyframes toast {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.96);
+  }
+  12%,
+  80% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -6px) scale(0.98);
+  }
+}
+
+.readout[data-mode="planting"] {
+  background: #eefbe2;
+  border-color: #c4ef9f;
+}
+
+.readout[data-mode="planting"] .readout-label {
+  color: #3c8a2a;
+}
+
+.readout[data-mode="blocked"] {
+  background: #fff0ea;
+  border-color: #ffc6b4;
+}
+
+.readout[data-mode="blocked"] .readout-label {
+  color: #b2442a;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seed-card,
+  .seed-card[aria-pressed="true"],
+  .seed-card-planted,
+  .toast-show {
+    animation: none;
+    transition: none;
+  }
+  .toast-show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 .fallback {
   display: grid;
   place-items: center;
@@ -259,4 +512,30 @@ body {
   padding: 24px;
   text-align: center;
   font-size: 18px;
+}
+
+/* Phone landscape: seeds become a column down the left edge (over the house,
+   never the lawn), leaving the full height for the garden. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .seed-tray {
+    flex-direction: column;
+    justify-self: start;
+    align-self: start;
+    margin-top: 6px;
+    padding: 4px;
+    border-radius: 14px;
+  }
+  .seed-card {
+    width: 62px;
+    height: 78px;
+    border-radius: 11px;
+    border-width: 2px;
+  }
+  .seed-card-name {
+    font-size: 9.5px;
+    padding: 2px 2px 3px;
+  }
+  .seed-card-key {
+    display: none;
+  }
 }

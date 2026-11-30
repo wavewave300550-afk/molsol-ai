@@ -1,13 +1,22 @@
 import type { CellCoord } from "../grid/GridLayout.ts";
 import type { TileRecord } from "../grid/GridModel.ts";
+import type { PlantRejection } from "../plants/types.ts";
 
 /**
  * Every event the game can emit. Add new entries here as systems arrive
- * (e.g. "plant:placed", "enemy:spawned", "wave:started").
+ * (e.g. "enemy:spawned", "wave:started").
  */
 export interface GameEvents {
   /** The tile under the pointer changed. `null` when the pointer leaves the field. */
   "tile:hover": { cell: CellCoord | null; tile: TileRecord | null };
   /** A tile was chosen by click, tap or keyboard. `null` clears the selection. */
   "tile:select": { cell: CellCoord | null; tile: TileRecord | null; source: "pointer" | "keyboard" };
+  /** A seed card was picked up (ready to plant) or put down (`null`). */
+  "seed:armed": { speciesId: string | null };
+  /** A plant was put in the ground. */
+  "plant:placed": { tile: TileRecord; speciesId: string };
+  /** Planting was refused, e.g. because the tile is taken. */
+  "plant:rejected": { tile: TileRecord | null; speciesId: string; reason: PlantRejection };
+  /** The player tapped a planted plant. */
+  "plant:poked": { tile: TileRecord; speciesId: string };
 }

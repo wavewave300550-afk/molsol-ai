@@ -2,15 +2,21 @@ import "./style.css";
 import { GRID_CONFIG } from "./config.ts";
 import { Game } from "./core/Game.ts";
 import { checkFieldClearance } from "./debug/fieldClearance.ts";
+import { SoilBurst } from "./effects/SoilBurst.ts";
 import { GridInteraction } from "./grid/GridInteraction.ts";
 import { GridLayout } from "./grid/GridLayout.ts";
 import { GridModel } from "./grid/GridModel.ts";
 import { GridView } from "./grid/GridView.ts";
 import { TileMarkers } from "./grid/TileMarkers.ts";
 import { TileRipple } from "./grid/TileRipple.ts";
+import { createPlantRegistry } from "./plants/index.ts";
+import { PlantPlacement } from "./plants/PlantPlacement.ts";
+import { type PlacedPlant, PlantSystem } from "./plants/PlantSystem.ts";
+import { renderPortrait } from "./plants/portrait.ts";
 import { isWebGLAvailable } from "./render/createRenderer.ts";
 import { Hud } from "./ui/Hud.ts";
 import { readSafeArea } from "./ui/safeArea.ts";
+import { SeedTray } from "./ui/SeedTray.ts";
 import { createEnvironment } from "./world/Environment.ts";
 
 function boot(container: HTMLElement) {
@@ -20,8 +26,9 @@ function boot(container: HTMLElement) {
     tileSize: GRID_CONFIG.tileSize,
     surfaceY: GRID_CONFIG.bedHeight + GRID_CONFIG.tileHeight,
   });
-  // Tile records (row, column, world position) and occupancy for future plants.
-  const model = new GridModel(layout);
+  // Tile records (row, column, world position) and which plant stands on each.
+  const model = new GridModel<PlacedPlant>(layout);
+  const registry = createPlantRegistry();
 
   const game = new Game(container);
 
@@ -46,7 +53,42 @@ function boot(container: HTMLElement) {
     element: game.renderer.domElement,
     camera: game.rig.camera,
   });
-  const hud = new Hud(container, game.events);
+  // Plants: soil effect, the plant system, and the planting flow.
+  const soil = game.addSystem(new SoilBurst());
+  game.layers.effects.add(soil.root);
+  const plants = game.addSystem(
+    new PlantSystem({
+      layout,
+      grid: model,
+      registry,
+      layer: game.layers.defenders,
+      events: game.events,
+      lanes: environment.lanes,
+      burst: (at) => soil.burst(at),
+      requestShadowUpdate: () => game.requestShadowUpdate(),
+    }),
+  );
+  const placement = game.addSystem(
+    new PlantPlacement({
+      plants,
+      registry,
+      interaction,
+      view,
+      markers,
+      events: game.events,
+      layout,
+      layer: game.layers.overlay,
+    }),
+  );
+
+  const hud = new Hud(container, game.events, {
+    describeTile: (tile) => plants.at(tile)?.species.name ?? null,
+    speciesName: (id) => registry.get(id)?.name ?? id,
+    canPlant: (id, tile) => plants.check(id, tile) === null,
+  });
+  const tray = new SeedTray(registry.list(), (id) => placement.toggle(id), game.events);
+  hud.mount(tray.root);
+  game.events.on("plant:placed", ({ speciesId }) => tray.celebrate(speciesId));
 
   // Keep every tile clear of the HUD panels and of notches / home indicators.
   game.setInsetProvider(() => {
@@ -57,6 +99,9 @@ function boot(container: HTMLElement) {
       bottom: Math.max(ui.bottom, safe.bottom) + 8,
       left: safe.left + 14,
       right: safe.right + 14,
+      // Side panels may cover scenery, never the lawn.
+      coreLeft: Math.max(ui.left, safe.left) + 10,
+      coreRight: Math.max(ui.right, safe.right) + 10,
     };
   });
   game.rig.setFocus(environment.focusPoints, environment.coreFocusPoints);
@@ -71,11 +116,23 @@ function boot(container: HTMLElement) {
     environment.butterflies.enabled = !still;
     environment.smoke.enabled = !still;
     markers.animate = !still;
+    plants.motion = still ? 0 : 1;
   };
   applyMotionPreference();
   motionQuery.addEventListener("change", applyMotionPreference);
 
   game.start();
+
+  // Seed card portraits are rendered once the garden is on screen.
+  window.setTimeout(() => {
+    for (const species of registry.list()) {
+      try {
+        tray.setPortrait(species.id, renderPortrait(species, { size: 256 }));
+      } catch (error) {
+        console.warn(`Could not render the ${species.name} portrait`, error);
+      }
+    }
+  }, 60);
 
   const checkClearance = () => checkFieldClearance(game.rig.camera, layout, environment.obstacles);
   if (import.meta.env.DEV) {
@@ -84,7 +141,23 @@ function boot(container: HTMLElement) {
   }
 
   // Handy for poking at the scene from the browser console (and for tests).
-  const handle = { game, layout, model, view, markers, interaction, hud, environment, checkClearance };
+  const handle = {
+    game,
+    layout,
+    model,
+    view,
+    markers,
+    interaction,
+    hud,
+    environment,
+    registry,
+    plants,
+    placement,
+    tray,
+    checkClearance,
+    /** Renders a species portrait at any size/angle (handy for art review). */
+    portrait: (id: string, size = 512, orbit = 0) => renderPortrait(registry.require(id), { size, orbit }),
+  };
   (window as unknown as { sproutSiege: typeof handle }).sproutSiege = handle;
   return handle;
 }

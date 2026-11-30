@@ -1,7 +1,18 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import { CAMERA_CONFIG } from "../config.ts";
 
-export type Margins = { top: number; bottom: number; left: number; right: number };
+export type Margins = {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  /**
+   * Side panels (e.g. a seed column) that may cover scenery but never the
+   * field: the core focus must stay clear of these. Pixels; optional.
+   */
+  coreLeft?: number;
+  coreRight?: number;
+};
 
 const NO_MARGIN: Margins = { top: 0, bottom: 0, left: 0, right: 0 };
 
@@ -25,6 +36,7 @@ export class CameraRig {
   private readonly marginPx: Margins;
   /** Margins converted to normalised device units for the current viewport. */
   private margins: Margins = NO_MARGIN;
+  private coreSides = { left: 0, right: 0 };
   readonly target = new Vector3();
   distance = 40;
 
@@ -58,21 +70,35 @@ export class CameraRig {
     const nx = (v: number) => Math.min(0.4, (v * 2) / width);
     const ny = (v: number) => Math.min(0.4, (v * 2) / height);
     this.margins = { top: ny(px.top), bottom: ny(px.bottom), left: nx(px.left), right: nx(px.right) };
+    this.coreSides = { left: Math.min(0.45, ((px.coreLeft ?? 0) * 2) / width), right: Math.min(0.45, ((px.coreRight ?? 0) * 2) / width) };
     this.fit();
   }
 
   /** Re-solve framing for the current aspect ratio. */
   fit(): void {
     if (this.focus.length === 0) return;
-    if (this.core.length > 0 && this.camera.aspect < this.coreOnlyBelowAspect) {
-      this.fitPoints(this.core);
-      return;
-    }
-    this.fitPoints(this.focus);
+    let points: readonly Vector3[] = this.focus;
+    if (this.core.length > 0 && this.camera.aspect < this.coreOnlyBelowAspect) points = this.core;
+    this.fitPoints(points);
     if (this.core.length === 0) return;
-    const core = this.projectedBounds(this.core);
-    const availW = 2 - this.margins.left - this.margins.right;
-    if (core.maxX - core.minX < availW * this.minCoreShare) this.fitPoints(this.core);
+    if (points === this.focus) {
+      const core = this.projectedBounds(this.core);
+      const availW = 2 - this.margins.left - this.margins.right;
+      if (core.maxX - core.minX < availW * this.minCoreShare) {
+        points = this.core;
+        this.fitPoints(points);
+      }
+    }
+    // Keep the field out from under side panels; scenery may slide beneath them.
+    const b = this.projectedBounds(this.core);
+    if (b.minX < -1 + this.coreSides.left || b.maxX > 1 - this.coreSides.right) {
+      this.margins = {
+        ...this.margins,
+        left: Math.max(this.margins.left, this.coreSides.left),
+        right: Math.max(this.margins.right, this.coreSides.right),
+      };
+      this.fitPoints(points);
+    }
   }
 
   /** Smallest share of the usable width the core (field) may shrink to. */

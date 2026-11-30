@@ -19,6 +19,8 @@ interface TileState {
   lane: number;
   /** 1 right after a tap, decays to 0: drives the hop-and-squash animation. */
   pop: number;
+  /** 1 right after a refused action, decays to 0: a quick side-to-side shake. */
+  shake: number;
 }
 
 export interface GridViewOptions {
@@ -27,10 +29,12 @@ export interface GridViewOptions {
 }
 
 const POP_DURATION = 0.42;
+const SHAKE_DURATION = 0.45;
 const SETTLED = 0.002;
 const _color = new Color();
 const _hover = new Color(PALETTE.tileHover);
 const _selected = new Color(PALETTE.tileSelected);
+const _refused = new Color(0xff8a70);
 const _m = new Matrix4();
 const _p = new Vector3();
 const _s = new Vector3();
@@ -94,7 +98,7 @@ export class GridView implements System {
     this.baseY = GRID_CONFIG.bedHeight + GRID_CONFIG.tileHeight / 2;
     for (const cell of layout.cells()) {
       const baseColor = new Color((cell.row + cell.col) % 2 === 0 ? PALETTE.tileLight : PALETTE.tileDark);
-      this.states.push({ cell, baseColor, hover: 0, select: 0, lane: 0, pop: 0 });
+      this.states.push({ cell, baseColor, hover: 0, select: 0, lane: 0, pop: 0, shake: 0 });
     }
     this.root.add(this.mesh);
     this.update(0, 0);
@@ -118,6 +122,13 @@ export class GridView implements System {
     this.dirty = true;
   }
 
+  /** A quick "no" shake with a warm flash, e.g. when a tile is already taken. */
+  shake(cell: CellCoord): void {
+    const state = this.state(cell);
+    if (state) state.shake = 1;
+    this.dirty = true;
+  }
+
   /** Current (animated) height of a tile's top face. */
   surfaceY(cell: CellCoord): number {
     const s = this.state(cell);
@@ -134,11 +145,12 @@ export class GridView implements System {
       const inLane = !!this.hovered && this.hovered.row === s.cell.row && !isHover;
       const liftBefore = Math.max(s.hover, s.select);
       const laneBefore = s.lane;
-      const popBefore = s.pop;
+      const popBefore = s.pop + s.shake;
       s.hover = settle(damp(s.hover, isHover ? 1 : 0, rate, dt), isHover ? 1 : 0);
       s.select = settle(damp(s.select, isSelected ? 1 : 0, rate, dt), isSelected ? 1 : 0);
       s.lane = settle(damp(s.lane, inLane ? 1 : 0, rate * 0.7, dt), inLane ? 1 : 0);
       s.pop = Math.max(0, s.pop - dt / POP_DURATION);
+      s.shake = Math.max(0, s.shake - dt / SHAKE_DURATION);
       // Height changes move shadows; colour-only changes do not.
       if (popBefore > 0 || Math.max(s.hover, s.select) !== liftBefore) moving = true;
       if (s.lane !== laneBefore || isSelected || s.select > 0) changed = true;
@@ -151,7 +163,8 @@ export class GridView implements System {
     this.states.forEach((s, i) => {
       // Hop and squash: up, stretch, land, settle.
       const stretch = s.pop > 0 ? Math.sin((1 - s.pop) * Math.PI * 2) * 0.16 * s.pop : 0;
-      _p.set(this.layout.columnX(s.cell.col), this.tileY(s), this.layout.laneZ(s.cell.row));
+      const shakeX = s.shake > 0 ? Math.sin(s.shake * Math.PI * 7) * 0.09 * s.shake : 0;
+      _p.set(this.layout.columnX(s.cell.col) + shakeX, this.tileY(s), this.layout.laneZ(s.cell.row));
       _s.set(1 - stretch * 0.4, 1 + stretch, 1 - stretch * 0.4);
       this.mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
 
@@ -159,7 +172,8 @@ export class GridView implements System {
         .copy(s.baseColor)
         .lerp(_hover, s.lane * 0.14)
         .lerp(_hover, s.hover * 0.45)
-        .lerp(_selected, s.select * (0.42 + glow));
+        .lerp(_selected, s.select * (0.42 + glow))
+        .lerp(_refused, s.shake * 0.5);
       this.mesh.setColorAt(i, _color);
     });
     this.mesh.instanceMatrix.needsUpdate = true;

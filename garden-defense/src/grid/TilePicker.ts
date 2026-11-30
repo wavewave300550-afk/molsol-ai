@@ -23,6 +23,11 @@ export class TilePicker {
   private readonly hit = new Vector3();
   private readonly plane: Plane;
   private press: { id: number; x: number; y: number; moved: boolean } | null = null;
+  /**
+   * Optional picker for things standing on tiles (plants). It is asked first,
+   * so tapping a plant's head picks that plant's tile, not the tile behind it.
+   */
+  objectPicker: ((raycaster: Raycaster) => CellCoord | null) | null = null;
   private readonly abort = new AbortController();
 
   private readonly element: HTMLElement;
@@ -50,6 +55,8 @@ export class TilePicker {
     if (rect.width === 0 || rect.height === 0) return null;
     this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(this.ndc, this.camera);
+    const object = this.objectPicker?.(this.raycaster);
+    if (object) return object;
     if (!this.raycaster.ray.intersectPlane(this.plane, this.hit)) return null;
     return this.layout.worldToCell(this.hit.x, this.hit.z);
   }
