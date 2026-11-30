@@ -42,6 +42,15 @@ function boot(container: HTMLElement) {
   });
   const hud = new Hud(container, game.events);
 
+  // Respect the system "reduce motion" setting: keep scenery and markers still.
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const applyMotionPreference = () => {
+    environment.motion.enabled = !motionQuery.matches;
+    markers.animate = !motionQuery.matches;
+  };
+  applyMotionPreference();
+  motionQuery.addEventListener("change", applyMotionPreference);
+
   game.rig.setFocus(environment.focusPoints, environment.coreFocusPoints);
   game.start();
 

@@ -18,6 +18,8 @@ interface Sway {
  */
 export class AmbientMotion implements System {
   private readonly items: Sway[] = [];
+  /** When false, scenery holds still (e.g. the player prefers reduced motion). */
+  enabled = true;
 
   sway(object: Object3D, amplitude = 0.05, speed = 1.4, phase = Math.random() * Math.PI * 2): void {
     // Animated objects must stay separate meshes, so keep them out of static batching.
@@ -39,8 +41,9 @@ export class AmbientMotion implements System {
   update(_dt: number, elapsed: number): void {
     for (const s of this.items) {
       const t = elapsed * s.speed + s.phase;
-      s.object.rotation.z = s.baseZ + Math.sin(t) * s.amplitude;
-      s.object.rotation.x = s.baseX + Math.cos(t * 0.77) * s.amplitude * 0.6;
+      const amplitude = this.enabled ? s.amplitude : 0;
+      s.object.rotation.z = s.baseZ + Math.sin(t) * amplitude;
+      s.object.rotation.x = s.baseX + Math.cos(t * 0.77) * amplitude * 0.6;
     }
   }
 }

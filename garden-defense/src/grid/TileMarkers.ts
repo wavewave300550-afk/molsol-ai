@@ -42,6 +42,8 @@ export class TileMarkers implements System {
   private selectAlpha = 0;
   private selectScale = 1;
   private hoverVisibleLastFrame = false;
+  /** When false the markers stop bobbing and pulsing (reduced-motion preference). */
+  animate = true;
 
   private readonly layout: GridLayout;
   private readonly view: GridView;
@@ -118,7 +120,8 @@ export class TileMarkers implements System {
         p.set(damp(p.x, _target.x, 26, dt), damp(p.y, _target.y, 26, dt), damp(p.z, _target.z, 26, dt));
       }
     }
-    const pulse = 1 + Math.sin(elapsed * 5) * 0.025;
+    const t = this.animate ? elapsed : 0;
+    const pulse = 1 + Math.sin(t * 5) * 0.025;
     this.hoverRing.scale.setScalar((0.9 + 0.1 * this.hoverAlpha) * pulse);
     this.hoverMaterial.opacity = 0.92 * this.hoverAlpha;
     this.hoverRing.visible = this.hoverAlpha > 0.01;
@@ -134,8 +137,8 @@ export class TileMarkers implements System {
       this.selection.position.set(_target.x, this.view.surfaceY(this.selected), _target.z);
     }
     const half = (this.layout.tileSize - GRID_CONFIG.tileGap) / 2;
-    const spread = half + 0.02 + Math.sin(elapsed * 4.2) * 0.045;
-    const lift = 0.16 + Math.sin(elapsed * 3.1) * 0.05;
+    const spread = half + 0.02 + Math.sin(t * 4.2) * 0.045;
+    const lift = 0.16 + Math.sin(t * 3.1) * 0.05;
     for (const bracket of this.brackets) bracket.position.set(-spread, lift, spread);
     this.selection.scale.setScalar(this.selectScale);
   }
