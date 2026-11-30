@@ -193,6 +193,14 @@ for p, d in rp_json.items():
     desc = ce["description"]
     ident = desc["identifier"]
     client[ident] = desc
+    # nodes the client-entity schema requires to have at least one child when present
+    for k in ("animations", "animation_controllers", "geometry", "particle_effects", "particle_emitters",
+              "sound_effects", "render_controllers", "textures", "materials"):
+        if k in desc:
+            check(len(desc[k]) > 0, f"{ident}: description.{k} is empty (Node has too few children)")
+    for k in ("animate", "initialize", "pre_animation", "variables"):
+        if k in desc.get("scripts", {}):
+            check(len(desc["scripts"][k]) > 0, f"{ident}: scripts.{k} is empty (Node has too few children)")
     gids = list(desc.get("geometry", {}).values())
     bones, locs = set(), set()
     for gid in gids:

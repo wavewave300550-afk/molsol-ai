@@ -299,6 +299,14 @@ STATE_INIT = ["variable.sprev = -1;", "variable.sstart = 0;", "variable.st = 0;"
 def client_entity(identifier, desc_extra):
     d = {"identifier": identifier, "materials": {"default": "entity_alphatest", "emissive": "entity_emissive"}}
     d.update(desc_extra)
+    # Bedrock rejects empty maps/lists here ("Node has too few children"), e.g. a machine without sounds
+    for k in [k for k, v in d.items() if isinstance(v, (dict, list)) and not v]:
+        del d[k]
+    scripts = d.get("scripts", {})
+    for k in [k for k, v in scripts.items() if isinstance(v, (dict, list)) and not v]:
+        del scripts[k]
+    if "scripts" in d and not scripts:
+        del d["scripts"]
     return {"format_version": "1.10.0", "minecraft:client_entity": {"description": d}}
 
 
