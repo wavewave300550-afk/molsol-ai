@@ -1,0 +1,24 @@
+{
+ "resource_pack_name": "elemental_arts",
+ "texture_name": "atlas.items",
+ "texture_data": {
+  "elemarts_codex": {
+   "textures": "textures/items/elemarts/codex"
+  },
+  "elemarts_earth_boulder_cannon": {
+   "textures": "textures/items/elemarts/earth_boulder_cannon"
+  },
+  "elemarts_earth_tectonic_rupture": {
+   "textures": "textures/items/elemarts/earth_tectonic_rupture"
+  },
+  "elemarts_earth_lithic_armor": {
+   "textures": "textures/items/elemarts/earth_lithic_armor"
+  },
+  "elemarts_earth_earthen_grasp": {
+   "textures": "textures/items/elemarts/earth_earthen_grasp"
+  },
+  "elemarts_earth_continental_collapse": {
+   "textures": "textures/items/elemarts/earth_continental_collapse"
+  }
+ }
+}

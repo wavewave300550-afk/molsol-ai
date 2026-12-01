@@ -1,0 +1,330 @@
+{
+ "format_version": "1.20.20",
+ "sound_definitions": {
+  "elemarts.earth.boulder.form": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 16.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/boulder_form",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.boulder.launch": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/boulder_launch",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.boulder.impact": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 48.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/boulder_impact1",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    },
+    {
+     "name": "sounds/elemarts/boulder_impact2",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    },
+    {
+     "name": "sounds/elemarts/boulder_impact3",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.rupture.crack": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 32.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/rupture_crack",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.rupture.spike": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 32.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/rupture_spike1",
+     "volume": 0.9,
+     "load_on_low_memory": true
+    },
+    {
+     "name": "sounds/elemarts/rupture_spike2",
+     "volume": 0.9,
+     "load_on_low_memory": true
+    },
+    {
+     "name": "sounds/elemarts/rupture_spike3",
+     "volume": 0.9,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.rupture.rumble": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 32.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/rupture_rumble",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.armor.assemble": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/armor_assemble",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.armor.hit": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/armor_hit",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.armor.shatter": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 32.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/armor_shatter",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.grasp.emerge": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 40.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/grasp_emerge",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.grasp.clench": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 32.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/grasp_clench",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.grasp.crush": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/grasp_crush",
+     "volume": 0.8,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.grasp.slam": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 56.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/grasp_slam",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.meteor.fall": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 64.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/meteor_fall",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.meteor.impact": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 72.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/meteor_impact1",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    },
+    {
+     "name": "sounds/elemarts/meteor_impact2",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.ult.charge": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 64.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ult_charge",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.ult.fault": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 64.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ult_fault",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.ult.uplift": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 72.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ult_uplift",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.ult.collapse": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 96.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ult_collapse",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.earth.ult.aftershock": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 64.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ult_aftershock",
+     "volume": 0.9,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.ui.open": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 8.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ui_open",
+     "volume": 0.7,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.ui.unlock": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 16.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ui_unlock",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.ui.evolve": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 16.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ui_evolve",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.ui.deny": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 8.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ui_deny",
+     "volume": 0.8,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.ui.ult_ready": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 8.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/ult_ready",
+     "volume": 0.8,
+     "load_on_low_memory": true
+    }
+   ]
+  }
+ }
+}

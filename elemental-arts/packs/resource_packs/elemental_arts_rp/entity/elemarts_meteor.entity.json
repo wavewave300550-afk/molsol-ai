@@ -1,0 +1,40 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:meteor",
+   "materials": {
+    "default": "entity_emissive_alpha"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/earth_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.meteor"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.meteor",
+    "form": "animation.elemarts.meteor.form",
+    "fly": "animation.elemarts.meteor.fly",
+    "impact": "animation.elemarts.meteor.impact"
+   },
+   "scripts": {
+    "animate": [
+     "ctrl"
+    ],
+    "pre_animation": [
+     "v.flare = 0.12 + math.sin(q.life_time * 900) * 0.08;"
+    ]
+   },
+   "render_controllers": [
+    "controller.render.elemarts.earth_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true,
+   "particle_effects": {
+    "trail_fire": "elemarts:meteor_trail_fire",
+    "trail_smoke": "elemarts:meteor_trail_smoke"
+   }
+  }
+ }
+}

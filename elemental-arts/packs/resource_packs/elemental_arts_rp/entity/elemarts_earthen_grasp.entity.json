@@ -1,0 +1,44 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:earthen_grasp",
+   "materials": {
+    "default": "entity_emissive_alpha"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/earth_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.earthen_grasp"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.grasp",
+    "emerge": "animation.elemarts.grasp.emerge",
+    "idle": "animation.elemarts.grasp.idle",
+    "clench": "animation.elemarts.grasp.clench",
+    "fist": "animation.elemarts.grasp.fist",
+    "crush": "animation.elemarts.grasp.crush",
+    "slam": "animation.elemarts.grasp.slam",
+    "sink": "animation.elemarts.grasp.sink"
+   },
+   "scripts": {
+    "animate": [
+     "ctrl"
+    ],
+    "pre_animation": [
+     "v.flare = q.property('elemarts:phase') == 1 ? 0.14 + math.sin(q.life_time * 720) * 0.1 : (q.property('elemarts:phase') == 2 ? 0.3 : 0.0);"
+    ],
+    "scale": "1.5"
+   },
+   "render_controllers": [
+    "controller.render.elemarts.earth_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true,
+   "particle_effects": {
+    "dust": "elemarts:grasp_dust"
+   }
+  }
+ }
+}

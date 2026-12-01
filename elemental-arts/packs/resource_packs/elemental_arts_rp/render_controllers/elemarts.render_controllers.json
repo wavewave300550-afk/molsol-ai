@@ -1,0 +1,22 @@
+{
+ "format_version": "1.10.0",
+ "render_controllers": {
+  "controller.render.elemarts.earth_fx": {
+   "geometry": "Geometry.default",
+   "materials": [
+    {
+     "*": "Material.default"
+    }
+   ],
+   "textures": [
+    "Texture.default"
+   ],
+   "overlay_color": {
+    "r": 1.0,
+    "g": 0.56,
+    "b": 0.16,
+    "a": "v.flare"
+   }
+  }
+ }
+}

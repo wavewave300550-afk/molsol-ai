@@ -1,0 +1,257 @@
+{
+ "format_version": "1.10.0",
+ "animation_controllers": {
+  "controller.animation.elemarts.boulder": {
+   "initial_state": "form",
+   "states": {
+    "form": {
+     "animations": [
+      "form"
+     ],
+     "transitions": [
+      {
+       "fly": "q.property('elemarts:phase') == 1"
+      },
+      {
+       "impact": "q.property('elemarts:phase') == 2"
+      }
+     ],
+     "blend_transition": 0.08
+    },
+    "fly": {
+     "animations": [
+      "fly"
+     ],
+     "transitions": [
+      {
+       "impact": "q.property('elemarts:phase') == 2"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "trail_dust",
+       "locator": "center"
+      },
+      {
+       "effect": "trail_pebbles",
+       "locator": "center"
+      }
+     ],
+     "blend_transition": 0.08
+    },
+    "impact": {
+     "animations": [
+      "impact"
+     ],
+     "blend_transition": 0.08
+    }
+   }
+  },
+  "controller.animation.elemarts.meteor": {
+   "initial_state": "fall",
+   "states": {
+    "fall": {
+     "animations": [
+      "form",
+      "fly"
+     ],
+     "transitions": [
+      {
+       "impact": "q.property('elemarts:phase') == 2"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "trail_fire",
+       "locator": "center"
+      },
+      {
+       "effect": "trail_smoke",
+       "locator": "center"
+      }
+     ]
+    },
+    "impact": {
+     "animations": [
+      "impact"
+     ],
+     "blend_transition": 0.08
+    }
+   }
+  },
+  "controller.animation.elemarts.rupture": {
+   "initial_state": "erupt",
+   "states": {
+    "erupt": {
+     "animations": [
+      "erupt"
+     ],
+     "transitions": [
+      {
+       "retract": "q.property('elemarts:phase') == 1"
+      }
+     ]
+    },
+    "retract": {
+     "animations": [
+      "retract"
+     ],
+     "blend_transition": 0.05
+    }
+   }
+  },
+  "controller.animation.elemarts.grasp": {
+   "initial_state": "open",
+   "states": {
+    "open": {
+     "animations": [
+      "emerge",
+      "idle"
+     ],
+     "transitions": [
+      {
+       "clench": "q.property('elemarts:phase') == 1"
+      },
+      {
+       "slam": "q.property('elemarts:phase') == 2"
+      },
+      {
+       "sink": "q.property('elemarts:phase') == 3"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "dust",
+       "locator": "base"
+      }
+     ]
+    },
+    "clench": {
+     "animations": [
+      "clench",
+      "crush"
+     ],
+     "transitions": [
+      {
+       "slam": "q.property('elemarts:phase') == 2"
+      },
+      {
+       "sink": "q.property('elemarts:phase') == 3"
+      }
+     ],
+     "blend_transition": 0.05
+    },
+    "slam": {
+     "animations": [
+      "fist",
+      "slam"
+     ],
+     "transitions": [
+      {
+       "sink": "q.property('elemarts:phase') == 3"
+      }
+     ],
+     "blend_transition": 0.05
+    },
+    "sink": {
+     "animations": [
+      "fist",
+      "sink"
+     ],
+     "particle_effects": [
+      {
+       "effect": "dust",
+       "locator": "base"
+      }
+     ],
+     "blend_transition": 0.05
+    }
+   }
+  },
+  "controller.animation.elemarts.armor": {
+   "initial_state": "active",
+   "states": {
+    "active": {
+     "animations": [
+      "assemble",
+      "idle",
+      "integrity"
+     ],
+     "transitions": [
+      {
+       "shatter": "q.property('elemarts:phase') == 2"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "aura",
+       "locator": "chest"
+      }
+     ]
+    },
+    "shatter": {
+     "animations": [
+      "shatter"
+     ],
+     "blend_transition": 0.04
+    }
+   }
+  },
+  "controller.animation.elemarts.fissure": {
+   "initial_state": "open",
+   "states": {
+    "open": {
+     "animations": [
+      "open"
+     ],
+     "transitions": [
+      {
+       "close": "q.property('elemarts:phase') == 1"
+      }
+     ]
+    },
+    "close": {
+     "animations": [
+      "close"
+     ],
+     "blend_transition": 0.05
+    }
+   }
+  },
+  "controller.animation.elemarts.plate": {
+   "initial_state": "thrust",
+   "states": {
+    "thrust": {
+     "animations": [
+      "thrust"
+     ],
+     "transitions": [
+      {
+       "hover": "q.property('elemarts:phase') == 1"
+      },
+      {
+       "collapse": "q.property('elemarts:phase') == 2"
+      }
+     ]
+    },
+    "hover": {
+     "animations": [
+      "hover"
+     ],
+     "transitions": [
+      {
+       "collapse": "q.property('elemarts:phase') == 2"
+      }
+     ],
+     "blend_transition": 0.15
+    },
+    "collapse": {
+     "animations": [
+      "collapse"
+     ],
+     "blend_transition": 0.06
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,40 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:boulder",
+   "materials": {
+    "default": "entity_emissive_alpha"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/earth_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.boulder"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.boulder",
+    "form": "animation.elemarts.boulder.form",
+    "fly": "animation.elemarts.boulder.fly",
+    "impact": "animation.elemarts.boulder.impact"
+   },
+   "scripts": {
+    "animate": [
+     "ctrl"
+    ],
+    "pre_animation": [
+     "v.flare = 0.0;"
+    ]
+   },
+   "render_controllers": [
+    "controller.render.elemarts.earth_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true,
+   "particle_effects": {
+    "trail_dust": "elemarts:boulder_trail_dust",
+    "trail_pebbles": "elemarts:boulder_trail_pebbles"
+   }
+  }
+ }
+}

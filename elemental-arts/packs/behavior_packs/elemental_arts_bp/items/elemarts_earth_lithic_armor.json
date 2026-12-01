@@ -1,0 +1,29 @@
+{
+ "format_version": "1.21.60",
+ "minecraft:item": {
+  "description": {
+   "identifier": "elemarts:earth_lithic_armor",
+   "menu_category": {
+    "category": "equipment"
+   }
+  },
+  "components": {
+   "minecraft:icon": {
+    "textures": {
+     "default": "elemarts_earth_lithic_armor"
+    }
+   },
+   "minecraft:max_stack_size": 1,
+   "minecraft:rarity": {
+    "value": "rare"
+   },
+   "minecraft:can_destroy_in_creative": false,
+   "minecraft:allow_off_hand": false,
+   "minecraft:hand_equipped": true,
+   "minecraft:cooldown": {
+    "category": "elemarts_earth_3",
+    "duration": 0.25
+   }
+  }
+ }
+}

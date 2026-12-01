@@ -1,0 +1,16 @@
+## Elemental Arts
+pack.name=Elemental Arts
+pack.description=Master the elements. First art: Earth.
+item.elemarts:codex=§6Elemental Codex
+item.elemarts:earth_boulder_cannon=§eBoulder Cannon
+item.elemarts:earth_tectonic_rupture=§eTectonic Rupture
+item.elemarts:earth_lithic_armor=§eLithic Armor
+item.elemarts:earth_earthen_grasp=§eEarthen Grasp
+item.elemarts:earth_continental_collapse=§6Continental Collapse
+entity.elemarts:boulder.name=Cannon Boulder
+entity.elemarts:meteor.name=Collapse Meteor
+entity.elemarts:rupture_spike.name=Rupture Spire
+entity.elemarts:earthen_grasp.name=Earthen Grasp
+entity.elemarts:lithic_armor.name=Lithic Armor
+entity.elemarts:tectonic_plate.name=Tectonic Plate
+entity.elemarts:fissure.name=Fault Line

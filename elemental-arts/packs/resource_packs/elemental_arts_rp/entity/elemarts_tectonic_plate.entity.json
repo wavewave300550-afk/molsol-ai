@@ -1,0 +1,44 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:tectonic_plate",
+   "materials": {
+    "default": "entity_emissive_alpha"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/earth_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.tectonic_plate"
+   },
+   "animations": {
+    "base": "animation.elemarts.plate.base",
+    "ctrl": "controller.animation.elemarts.plate",
+    "thrust": "animation.elemarts.plate.thrust",
+    "hover": "animation.elemarts.plate.hover",
+    "collapse": "animation.elemarts.plate.collapse"
+   },
+   "scripts": {
+    "animate": [
+     "base",
+     "ctrl"
+    ],
+    "pre_animation": [
+     "v.flare = q.property('elemarts:phase') == 1 ? 0.1 + math.sin(q.life_time * 540) * 0.08 : (q.property('elemarts:phase') == 2 ? 0.4 : 0.0);"
+    ],
+    "initialize": [
+     "v.tilt = math.random(18, 40);",
+     "v.yawj = math.random(-14, 14);",
+     "v.size = math.random(0.9, 1.25);",
+     "v.roll = math.random(-10, 10);"
+    ]
+   },
+   "render_controllers": [
+    "controller.render.elemarts.earth_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true
+  }
+ }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "elemental-arts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Elemental Arts - Minecraft Bedrock add-on (scripts are compiled from src/ into the behavior pack).",
+  "type": "module",
+  "scripts": {
+    "build:assets": "python3 tools/build_assets.py",
+    "build:scripts": "tsc -p tsconfig.json",
+    "build": "npm run build:assets && npm run build:scripts",
+    "check": "tsc -p tsconfig.json --noEmit && python3 tools/check_refs.py",
+    "test": "npm run build:scripts && node --import ./test/register.mjs test/smoke.mjs",
+    "package": "npm run build:scripts && python3 tools/package_addon.py"
+  },
+  "devDependencies": {
+    "@minecraft/server": "2.4.0",
+    "@minecraft/server-ui": "2.0.0",
+    "typescript": "^5.6.0"
+  }
+}

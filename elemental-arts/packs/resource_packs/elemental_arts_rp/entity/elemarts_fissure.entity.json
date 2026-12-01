@@ -1,0 +1,35 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:fissure",
+   "materials": {
+    "default": "entity_emissive_alpha"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/earth_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.fissure"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.fissure",
+    "open": "animation.elemarts.fissure.open",
+    "close": "animation.elemarts.fissure.close"
+   },
+   "scripts": {
+    "animate": [
+     "ctrl"
+    ],
+    "pre_animation": [
+     "v.flare = math.max(0, 0.35 - q.life_time * 0.25) + math.sin(q.life_time * 400) * 0.06;"
+    ]
+   },
+   "render_controllers": [
+    "controller.render.elemarts.earth_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true
+  }
+ }
+}

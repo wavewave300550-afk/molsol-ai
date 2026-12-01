@@ -1,0 +1,40 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:lithic_armor",
+   "materials": {
+    "default": "entity_emissive_alpha"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/earth_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.lithic_armor"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.armor",
+    "assemble": "animation.elemarts.armor.assemble",
+    "idle": "animation.elemarts.armor.idle",
+    "integrity": "animation.elemarts.armor.integrity",
+    "shatter": "animation.elemarts.armor.shatter"
+   },
+   "scripts": {
+    "animate": [
+     "ctrl"
+    ],
+    "pre_animation": [
+     "v.flare = q.life_time < 0.9 ? math.max(0, 0.9 - q.life_time) * 0.4 : 0.0;"
+    ]
+   },
+   "render_controllers": [
+    "controller.render.elemarts.earth_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true,
+   "particle_effects": {
+    "aura": "elemarts:armor_aura"
+   }
+  }
+ }
+}

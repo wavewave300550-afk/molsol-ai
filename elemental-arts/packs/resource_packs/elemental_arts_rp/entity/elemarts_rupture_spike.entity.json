@@ -1,0 +1,42 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:rupture_spike",
+   "materials": {
+    "default": "entity_emissive_alpha"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/earth_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.rupture_spike"
+   },
+   "animations": {
+    "base": "animation.elemarts.rupture.base",
+    "ctrl": "controller.animation.elemarts.rupture",
+    "erupt": "animation.elemarts.rupture.erupt",
+    "retract": "animation.elemarts.rupture.retract"
+   },
+   "scripts": {
+    "animate": [
+     "base",
+     "ctrl"
+    ],
+    "pre_animation": [
+     "v.flare = q.life_time < 0.25 ? (0.25 - q.life_time) * 1.6 : 0.0;"
+    ],
+    "initialize": [
+     "v.yaw = math.random(0, 360);",
+     "v.size = math.random(0.85, 1.2);",
+     "v.lean = math.random(-9, 9);"
+    ]
+   },
+   "render_controllers": [
+    "controller.render.elemarts.earth_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true
+  }
+ }
+}

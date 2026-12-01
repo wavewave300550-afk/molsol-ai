@@ -1,0 +1,72 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Elemental Arts §7(Behavior)",
+    "description": "§6Elemental Arts §fv1.0.0§r\nMaster the elements. First art: §6Earth§r.",
+    "uuid": "511535d7-32db-40d8-a5f0-c1ae93867f1d",
+    "version": [
+      1,
+      0,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      130
+    ]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "c7f0d6d0-6f61-4d3b-a43b-5f0ea8163a38",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    },
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "60873898-0df4-4840-b832-775a0d7df8cc",
+      "version": [
+        1,
+        0,
+        0
+      ],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": [
+        2,
+        11,
+        0
+      ]
+    },
+    {
+      "module_name": "@minecraft/server-ui",
+      "version": [
+        2,
+        3,
+        0
+      ]
+    },
+    {
+      "uuid": "c151a4d6-2ba4-4264-9ebf-38feb7bfada0",
+      "version": [
+        1,
+        0,
+        0
+      ]
+    }
+  ],
+  "metadata": {
+    "authors": [
+      "Elemental Arts"
+    ],
+    "product_type": "addon"
+  }
+}
