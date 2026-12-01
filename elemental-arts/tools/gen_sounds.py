@@ -461,7 +461,8 @@ def write_ogg(x, path):
         w.setsampwidth(2)
         w.setframerate(SR)
         w.writeframes(pcm.tobytes())
-    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-c:a', 'libvorbis', '-q:a', '5', '-ac', '1', path], check=True)
+    subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', wav, '-fflags', '+bitexact', '-flags:a', '+bitexact', '-c:a', 'libvorbis',
+                    '-q:a', '5', '-ac', '1', '-serial_offset', '1', path], check=True)
     os.unlink(wav)
 
 
@@ -469,7 +470,9 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     defs = {}
     total = 0
-    for event, (files, max_dist, vol) in SOUNDS.items():
+    from gen_water_sounds import WATER_SOUNDS  # element sound sets live in their own modules
+    all_sounds = {**SOUNDS, **WATER_SOUNDS}
+    for event, (files, max_dist, vol) in all_sounds.items():
         entries = []
         for name, fn in files:
             x = fn()
@@ -480,7 +483,7 @@ def main():
         defs[event] = {'category': 'player', 'min_distance': 2.0, 'max_distance': float(max_dist), 'sounds': entries}
     with open(os.path.join(RP, 'sounds', 'sound_definitions.json'), 'w') as f:
         json.dump({'format_version': '1.20.20', 'sound_definitions': defs}, f, indent=1)
-    print(f'sounds ok: {len(defs)} events, {sum(len(v[0]) for v in SOUNDS.values())} files, {total / 1024:.0f} KiB')
+    print(f'sounds ok: {len(defs)} events, {sum(len(v[0]) for v in all_sounds.values())} files, {total / 1024:.0f} KiB')
 
 
 if __name__ == '__main__':

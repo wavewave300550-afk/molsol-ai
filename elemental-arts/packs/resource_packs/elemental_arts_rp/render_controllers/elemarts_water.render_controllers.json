@@ -1,0 +1,26 @@
+{
+ "format_version": "1.10.0",
+ "render_controllers": {
+  "controller.render.elemarts.water_fx": {
+   "geometry": "Geometry.default",
+   "materials": [
+    {
+     "*": "Material.default"
+    }
+   ],
+   "textures": [
+    "Texture.default"
+   ],
+   "uv_anim": {
+    "offset": [
+     0.0,
+     "q.life_time * v.flow"
+    ],
+    "scale": [
+     1.0,
+     1.0
+    ]
+   }
+  }
+ }
+}

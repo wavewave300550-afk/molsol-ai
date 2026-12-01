@@ -27,6 +27,15 @@ FX = [
     ('lithic_armor', 40, {'elemarts:integrity': {'type': 'int', 'range': [0, 3], 'default': 3, 'client_sync': True}}, 'Lithic Armor'),
     ('tectonic_plate', 14, {}, 'Tectonic Plate'),
     ('fissure', 10, {}, 'Fault Line'),
+    # Water
+    ('water_jet', 8, {'elemarts:length': {'type': 'float', 'range': [0.0, 16.0], 'default': 0.0, 'client_sync': True},
+                      'elemarts:pitch': {'type': 'float', 'range': [-90.0, 90.0], 'default': 0.0, 'client_sync': True}}, 'Water Jet'),
+    ('tidal_wave', 8, {}, 'Tidal Wave'),
+    ('great_wave', 12, {}, 'Great Wave'),
+    ('riptide', 6, {}, 'Riptide Current'),
+    ('aqua_prison', 10, {}, 'Aqua Prison'),
+    ('maelstrom', 12, {}, 'Maelstrom'),
+    ('geyser', 12, {}, 'Geyser'),
 ]
 
 
@@ -71,6 +80,11 @@ ARTS = [
     ('earth_lithic_armor', 'Lithic Armor', 'rare', 'elemarts_earth_3'),
     ('earth_earthen_grasp', 'Earthen Grasp', 'rare', 'elemarts_earth_4'),
     ('earth_continental_collapse', 'Continental Collapse', 'epic', 'elemarts_earth_ult'),
+    ('water_jet', 'Water Jet', 'rare', 'elemarts_water_1'),
+    ('water_tidal_push', 'Tidal Push', 'rare', 'elemarts_water_2'),
+    ('water_flow_step', 'Flow Step', 'rare', 'elemarts_water_3'),
+    ('water_aqua_prison', 'Aqua Prison', 'rare', 'elemarts_water_4'),
+    ('water_ocean_dominion', 'Ocean Dominion', 'epic', 'elemarts_water_ult'),
 ]
 
 
@@ -101,7 +115,7 @@ def main():
     dump(BP, 'items/elemarts_codex.json', clean(item('elemarts:codex', 'elemarts_codex', 'uncommon', {'minecraft:glint': True})))
     for ident, _, rarity, cat in ARTS:
         extra = {'minecraft:cooldown': {'category': cat, 'duration': 0.25}}
-        if 'continental' in ident:
+        if rarity == 'epic':
             extra['minecraft:glint'] = True
         dump(BP, f'items/elemarts_{ident}.json', clean(item(f'elemarts:{ident}', f'elemarts_{ident}', rarity, extra)))
     dump(BP, 'recipes/elemarts_codex.json', {
@@ -117,10 +131,11 @@ def main():
     for ident, *_ in ARTS:
         tex[f'elemarts_{ident}'] = {'textures': f'textures/items/elemarts/{ident}'}
     dump(RP, 'textures/item_texture.json', {'resource_pack_name': 'elemental_arts', 'texture_name': 'atlas.items', 'texture_data': tex})
-    lang = ['## Elemental Arts', 'pack.name=Elemental Arts', 'pack.description=Master the elements. First art: Earth.',
+    lang = ['## Elemental Arts', 'pack.name=Elemental Arts', 'pack.description=Master the elements. Awakened: Earth and Water.',
             'item.elemarts:codex=§6Elemental Codex']
     for ident, nm, rarity, _ in ARTS:
-        lang.append(f'item.elemarts:{ident}={"§6" if rarity == "epic" else "§e"}{nm}')
+        color = '§6' if rarity == 'epic' else ('§b' if ident.startswith('water') else '§e')
+        lang.append(f'item.elemarts:{ident}={color}{nm}')
     for name, _, _, disp in FX:
         lang.append(f'entity.elemarts:{name}.name={disp}')
     text = '\n'.join(lang) + '\n'

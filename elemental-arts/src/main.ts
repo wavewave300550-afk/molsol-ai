@@ -22,6 +22,7 @@ import { startPersistence } from "./core/playerData.js";
 import { startScheduler } from "./core/scheduler.js";
 import { earth } from "./elements/earth/index.js";
 import { registerElement } from "./elements/registry.js";
+import { water } from "./elements/water/index.js";
 import { setCodexOpener, startCasting } from "./systems/casting.js";
 import { registerCommands } from "./systems/commands.js";
 import { startHud } from "./systems/hud.js";
@@ -29,6 +30,7 @@ import { startOnboarding } from "./systems/onboarding.js";
 import { openCodex } from "./ui/codex.js";
 
 registerElement(earth);
+registerElement(water);
 
 registerCommands(openCodex);
 setCodexOpener(openCodex);
@@ -40,4 +42,4 @@ startCasting();
 startHud();
 startOnboarding();
 
-log("loaded — elements awakened: Earth");
+log("loaded — elements awakened: Earth, Water");

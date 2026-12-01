@@ -20,6 +20,18 @@ export const P = {
   sigil: "elemarts:earth_sigil",
   converge: "elemarts:earth_converge",
   convergeGlow: "elemarts:earth_converge_glow",
+  // Water
+  splash: "elemarts:water_splash",
+  spray: "elemarts:water_spray",
+  foam: "elemarts:water_foam",
+  mist: "elemarts:water_mist",
+  bubbles: "elemarts:water_bubbles",
+  ripple: "elemarts:water_ripple",
+  whirl: "elemarts:water_whirl",
+  crown: "elemarts:water_crown",
+  rain: "elemarts:water_rain",
+  sparkle: "elemarts:water_sparkle",
+  vortex: "elemarts:water_vortex",
 } as const;
 
 /** Sound event identifiers (resource pack: sounds/sound_definitions.json). */
@@ -49,6 +61,23 @@ export const S = {
   uiEvolve: "elemarts.ui.evolve",
   uiDeny: "elemarts.ui.deny",
   ultReady: "elemarts.ui.ult_ready",
+  // Water
+  jetStart: "elemarts.water.jet.start",
+  jetLoop: "elemarts.water.jet.loop",
+  jetImpact: "elemarts.water.jet.impact",
+  waveRise: "elemarts.water.wave.rise",
+  waveSurge: "elemarts.water.wave.surge",
+  waveCrash: "elemarts.water.wave.crash",
+  dash: "elemarts.water.dash",
+  dashLand: "elemarts.water.dash_land",
+  prisonForm: "elemarts.water.prison.form",
+  prisonChurn: "elemarts.water.prison.churn",
+  prisonBurst: "elemarts.water.prison.burst",
+  ultMaelstrom: "elemarts.water.ult.maelstrom",
+  ultWave: "elemarts.water.ult.wave",
+  ultTideCrash: "elemarts.water.ult.crash",
+  ultGeyser: "elemarts.water.ult.geyser",
+  ultRain: "elemarts.water.ult.rain",
 } as const;
 
 export interface ParticleVars {
@@ -132,6 +161,17 @@ export function title(player: Player, text: string, subtitle?: string, stay = 30
   } catch {
     /* player left */
   }
+}
+
+/** Layered splash used by the Water arts: droplets, foam, mist, a crown and a ripple. */
+export function splashBurst(dim: Dimension, at: Vector3, size: number, ground?: Vector3): void {
+  particle(dim, P.splash, V.up(at, 0.2), { scale: size });
+  particle(dim, P.foam, V.up(at, 0.3), { scale: size });
+  particle(dim, P.mist, V.up(at, 0.5), { scale: size * 0.8 });
+  particle(dim, P.sparkle, V.up(at, 0.6), { scale: size * 0.7 });
+  const floor = ground ?? at;
+  particle(dim, P.crown, V.up(floor, 0.35 * size + 0.2), { scale: size });
+  particle(dim, P.ripple, V.up(floor, 0.06), { radius: 1.6 * size, life: 0.7 });
 }
 
 /** Layered ground impact used by several Earth arts. */

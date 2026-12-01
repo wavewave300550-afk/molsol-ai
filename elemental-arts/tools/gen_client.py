@@ -519,6 +519,34 @@ def fissure_animations():
     return A
 
 
+def vec3(v):
+    """Bedrock requires vector channels to be [x, y, z]; a bare number or Molang
+    string is rejected inside keyframes ("Allowed types: 'array' 'object'")."""
+    return v if isinstance(v, list) else [v, v, v]
+
+
+def normalize_channels(animations):
+    """Expands every uniform scale (top-level or per keyframe, including
+    catmull-rom 'pre'/'post' entries) into an explicit [x, y, z] array."""
+    for a in animations.values():
+        for bone in a.get('bones', {}).values():
+            for channel in ('scale', 'position', 'rotation'):
+                if channel not in bone:
+                    continue
+                val = bone[channel]
+                if isinstance(val, dict):
+                    for t, k in val.items():
+                        if isinstance(k, dict):
+                            for side in ('pre', 'post'):
+                                if side in k:
+                                    k[side] = vec3(k[side])
+                        else:
+                            val[t] = vec3(k)
+                else:
+                    bone[channel] = vec3(val)
+    return animations
+
+
 def build_animations():
     A = {}
     A.update(boulder_animations('boulder', 1440, 720))
@@ -528,7 +556,7 @@ def build_animations():
     A.update(armor_animations())
     A.update(plate_animations())
     A.update(fissure_animations())
-    dump('animations/elemarts_earth.animation.json', {'format_version': '1.8.0', 'animations': A})
+    dump('animations/elemarts_earth.animation.json', {'format_version': '1.8.0', 'animations': normalize_channels(A)})
     return A
 
 

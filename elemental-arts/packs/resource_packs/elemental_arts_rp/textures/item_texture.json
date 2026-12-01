@@ -19,6 +19,21 @@
   },
   "elemarts_earth_continental_collapse": {
    "textures": "textures/items/elemarts/earth_continental_collapse"
+  },
+  "elemarts_water_jet": {
+   "textures": "textures/items/elemarts/water_jet"
+  },
+  "elemarts_water_tidal_push": {
+   "textures": "textures/items/elemarts/water_tidal_push"
+  },
+  "elemarts_water_flow_step": {
+   "textures": "textures/items/elemarts/water_flow_step"
+  },
+  "elemarts_water_aqua_prison": {
+   "textures": "textures/items/elemarts/water_aqua_prison"
+  },
+  "elemarts_water_ocean_dominion": {
+   "textures": "textures/items/elemarts/water_ocean_dominion"
   }
  }
 }

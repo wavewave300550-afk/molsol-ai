@@ -18,7 +18,7 @@ export const registry = {
   particles: new Set(listJson(path.join(RP, "particles")).map((p) => p.particle_effect.description.identifier)),
   sounds: new Set(Object.keys(readJson(path.join(RP, "sounds/sound_definitions.json")).sound_definitions)),
 };
-const EFFECTS = new Set(["resistance", "absorption", "slowness", "weakness", "levitation", "regeneration", "speed", "strength"]);
+const EFFECTS = new Set(["resistance", "absorption", "slowness", "weakness", "levitation", "regeneration", "speed", "strength", "slow_falling"]);
 const VANILLA_ITEMS = new Set(["minecraft:diamond", "minecraft:emerald", "minecraft:book", "minecraft:cobblestone", "minecraft:stick"]);
 
 export const stats = { particles: {}, sounds: {}, spawned: {}, commands: [], errors: [], damage: [], messages: [], titles: [], fades: 0, cooldowns: {} };
@@ -182,6 +182,8 @@ export class Entity {
     const def = registry.entities[this.typeId]?.description.properties?.[k];
     if (!def) fail(`${this.typeId} has no property ${k}`);
     if (def.type === "int" && (!Number.isInteger(v) || v < def.range[0] || v > def.range[1])) fail(`${k}=${v} out of range`);
+    if (def.type === "float" && (!Number.isFinite(v) || v < def.range[0] || v > def.range[1])) fail(`${k}=${v} out of range`);
+    (this.propLog ??= []).push([k, v]);
     this.props[k] = v;
   }
   getProperty(k) {
@@ -216,6 +218,10 @@ export class Entity {
     this.knocks.push([h, v]);
   }
   clearVelocity() {}
+  extinguishFire() {
+    this.extinguished = (this.extinguished ?? 0) + 1;
+    return true;
+  }
   addEffect(id, dur, opts) {
     if (!EFFECTS.has(id)) fail(`unknown effect ${id}`);
     if (!(dur > 0)) fail(`bad effect duration ${dur}`);

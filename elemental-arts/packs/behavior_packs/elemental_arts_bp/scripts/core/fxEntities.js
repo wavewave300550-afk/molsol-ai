@@ -41,6 +41,8 @@ export function setIntProp(e, prop, value) {
         /* entity unloading */
     }
 }
+/** Float properties (e.g. the Water Jet's length and pitch) use the same call. */
+export const setFloatProp = setIntProp;
 export function moveFx(e, at, yaw) {
     if (!alive(e))
         return;

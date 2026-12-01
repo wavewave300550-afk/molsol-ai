@@ -1,9 +1,10 @@
-import { Entity, Player, Vector3 } from "@minecraft/server";
-import { enemiesNear, isMovable, isPlayer, isTarget, NEVER_HIT, strike } from "../../core/combat.js";
-import { ENTITY, FX_FAMILY } from "../../core/constants.js";
+import { Entity } from "@minecraft/server";
+import { enemiesNear, isMovable, strike } from "../../core/combat.js";
+import { ENTITY } from "../../core/constants.js";
 import { impactBurst, P, particle, shake, sound, S } from "../../core/fx.js";
 import { removeFx, setPhase, spawnFx } from "../../core/fxEntities.js";
 import { Routine } from "../../core/scheduler.js";
+import { acquireTarget, holdAt as hold } from "../../core/targeting.js";
 import { groundAt, groundY } from "../../core/terrain.js";
 import { rand, sampleKeys, V } from "../../core/vec.js";
 import { AbilityDef, CastContext } from "../types.js";
@@ -31,62 +32,10 @@ const SLAM_KEYS: [number, number][] = [
   [0.6, 87],
 ];
 
-interface Lock {
-  entity?: Entity;
-  point: Vector3;
-}
-
-/** Looks for the creature under the crosshair, then within a narrow cone (aim assist). */
-function acquire(player: Player): Lock {
-  const head = player.getHeadLocation();
-  const dir = V.norm(player.getViewDirection());
-  try {
-    const hits = player.getEntitiesFromViewDirection({ maxDistance: RANGE, excludeFamilies: [FX_FAMILY, "inanimate"], excludeTypes: NEVER_HIT });
-    for (const h of hits) if (isTarget(player, h.entity)) return { entity: h.entity, point: h.entity.location };
-  } catch {
-    /* ray failed */
-  }
-  let best: Entity | undefined;
-  let bestScore = Infinity;
-  for (const e of enemiesNear(player, player.location, RANGE)) {
-    const to = V.sub(V.up(e.location, 0.9), head);
-    const d = V.len(to);
-    const cos = (to.x * dir.x + to.y * dir.y + to.z * dir.z) / Math.max(d, 1e-3);
-    if (cos < 0.95) continue;
-    const score = (1 - cos) * 40 + d * 0.05;
-    if (score < bestScore) {
-      bestScore = score;
-      best = e;
-    }
-  }
-  if (best) return { entity: best, point: best.location };
-  try {
-    const b = player.getBlockFromViewDirection({ maxDistance: RANGE });
-    if (b) {
-      const l = b.block.location;
-      return { point: { x: l.x + b.faceLocation.x, y: l.y + b.faceLocation.y, z: l.z + b.faceLocation.z } };
-    }
-  } catch {
-    /* ray failed */
-  }
-  return { point: V.add(head, V.scale(dir, 10)) };
-}
-
-function hold(victim: Entity | undefined, at: Vector3): Entity | undefined {
-  if (!victim || !victim.isValid) return undefined;
-  try {
-    victim.teleport(at, { keepVelocity: false });
-    if (!isPlayer(victim)) victim.clearVelocity();
-  } catch {
-    return undefined;
-  }
-  return victim;
-}
-
 function* graspRoutine(ctx: CastContext): Routine {
   const { player, power, stage } = ctx;
   const dim = player.dimension;
-  const lock = acquire(player);
+  const lock = acquireTarget(player, RANGE);
   const base = groundAt(dim, lock.entity ? lock.entity.location : lock.point, 2, 12);
   const away = V.flat(V.sub(base, player.location));
   const yaw = V.yawOf(away);

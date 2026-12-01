@@ -1,5 +1,3 @@
-import { Player, Vector3 } from "@minecraft/server";
-import { V } from "../../core/vec.js";
 
 /** Earth art item ids and cooldown categories (must match the item JSON). */
 export const EARTH_ITEMS = {
@@ -10,28 +8,5 @@ export const EARTH_ITEMS = {
   collapse: { item: "elemarts:earth_continental_collapse", category: "elemarts_earth_ult", icon: "textures/items/elemarts/earth_continental_collapse" },
 } as const;
 
-/** Where a caster is and which way they face, captured at cast time. */
-export interface Stance {
-  feet: Vector3;
-  head: Vector3;
-  view: Vector3;
-  forward: Vector3;
-  yaw: number;
-}
-
-export function stanceOf(player: Player): Stance {
-  const view = V.norm(player.getViewDirection());
-  const forward = V.flat(view);
-  return { feet: player.location, head: player.getHeadLocation(), view, forward, yaw: V.yawOf(forward) };
-}
-
-export function easeOutBack(t: number): number {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  const u = t - 1;
-  return 1 + c3 * u * u * u + c1 * u * u;
-}
-
-export function easeInQuad(t: number): number {
-  return t * t;
-}
+export { easeInQuad, easeOutBack, stanceOf } from "../../core/stance.js";
+export type { Stance } from "../../core/stance.js";

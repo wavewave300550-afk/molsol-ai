@@ -98,7 +98,7 @@ async function starterMenu(player: Player): Promise<void> {
     .body(
       "§fEvery Elemental Artist begins with §eone free starter element§f.\n" +
         "§7More elements can later be §bpurchased with Diamonds§7 or §acreated by Fusion with Emeralds§7.\n\n" +
-        "§8Only Earth has awakened in this version; the other starters are sealed until a future update.",
+        "§8Earth and Water have awakened in this version; Wind, Fire and Plant are sealed until a future update.",
     );
   for (const el of list) {
     form.button(
@@ -406,7 +406,13 @@ async function guide(player: Player): Promise<void> {
         "§6Progression\n§f• One starter element is free.\n• §bDiamonds§f purchase elements and evolve them (Stages I-V: more damage, shorter cooldowns, new tricks).\n" +
         "• §aEmeralds§f fuse two owned elements into a higher rank.\n• 44 elements across Common, Uncommon, Rare, Super, Epic, Ultra, Legendary and Mystic ranks.\n\n" +
         "§6Earth tips\n§f• Recast §eLithic Armor§f while it is up to detonate it.\n• §eEarthen Grasp§f locks onto the creature you look at (aim assist included).\n" +
-        "• §eTectonic Rupture§f spires briefly wall enemies off.\n\n§7Lost your Codex? Craft one (Book + Cobblestone) or type §f/elemarts:codex§7.",
+        "• §eTectonic Rupture§f spires briefly wall enemies off.\n\n" +
+        "§bWater tips\n§f• §bWater Jet§f follows your aim while it flows; sweep it across groups.\n" +
+        "• §bFlow Step§f can be used again within 1.5s to chain a second dash.\n" +
+        "• §bAqua Prison§f needs a creature in your sights (aim assist included).\n" +
+        "• Every Water art puts out fires.\n\n" +
+        "§7Own more than one element? Use §fSwitch Element§7 in the Codex.\n" +
+        "§7Lost your Codex? Craft one (Book + Cobblestone) or type §f/elemarts:codex§7.",
     )
     .button("§lBack", "textures/ui/elemarts/menu_guide");
   const res = await present(player, form);

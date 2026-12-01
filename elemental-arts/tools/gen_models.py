@@ -51,7 +51,7 @@ class Bone:
         dims = {'north': (sx, sy), 'south': (sx, sy), 'east': (sz, sy), 'west': (sz, sy), 'up': (sx, sz), 'down': (sx, sz)}
         uv = {}
         for face, (fw, fh) in dims.items():
-            region = REG[mats.get(face, mats.get('side' if face not in ('up', 'down') else '_', mats.get('*', 'basalt')))]
+            region = self.geo.regions[mats.get(face, mats.get('side' if face not in ('up', 'down') else '_', mats.get('*', 'basalt')))]
             rx, ry, rw, rh = region
             uw = int(min(rw, max(1, round(fw * DENSITY))))
             uh = int(min(rh, max(1, round(fh * DENSITY))))
@@ -69,11 +69,13 @@ class Bone:
 
 
 class Geo:
-    def __init__(self, ident, seed, vb_w, vb_h, vb_off):
+    def __init__(self, ident, seed, vb_w, vb_h, vb_off, regions=None, tex=(256, 256)):
         self.ident = ident
         self.rnd = np.random.default_rng(seed)
         self.bones = []
         self.vb = (vb_w, vb_h, vb_off)
+        self.regions = regions if regions is not None else REG
+        self.tex = tex
 
     def bone(self, name, parent=None, pivot=(0, 0, 0), rotation=None):
         b = Bone(self, name, parent, pivot, rotation)
@@ -92,8 +94,8 @@ class Geo:
             'minecraft:geometry': [{
                 'description': {
                     'identifier': self.ident,
-                    'texture_width': 256,
-                    'texture_height': 256,
+                    'texture_width': self.tex[0],
+                    'texture_height': self.tex[1],
                     'visible_bounds_width': self.vb[0],
                     'visible_bounds_height': self.vb[1],
                     'visible_bounds_offset': list(self.vb[2]),

@@ -2,23 +2,44 @@
   "format_version": 2,
   "header": {
     "name": "Elemental Arts §7(Resources)",
-    "description": "§6Elemental Arts §fv1.0.0§r\nModels, particles and sounds for the elemental arts.",
+    "description": "§6Elemental Arts §fv1.1.0§r\nModels, particles and sounds for the elemental arts.",
     "uuid": "c151a4d6-2ba4-4264-9ebf-38feb7bfada0",
-    "version": [1, 0, 0],
-    "min_engine_version": [1, 21, 130]
+    "version": [
+      1,
+      1,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      130
+    ]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "798a8e51-86d7-49c3-b617-ed31a951add5",
-      "version": [1, 0, 0]
+      "version": [
+        1,
+        1,
+        0
+      ]
     }
   ],
   "dependencies": [
-    { "uuid": "511535d7-32db-40d8-a5f0-c1ae93867f1d", "version": [1, 0, 0] }
+    {
+      "uuid": "511535d7-32db-40d8-a5f0-c1ae93867f1d",
+      "version": [
+        1,
+        1,
+        0
+      ]
+    }
   ],
   "metadata": {
-    "authors": ["Elemental Arts"],
+    "authors": [
+      "Elemental Arts"
+    ],
     "product_type": "addon"
   }
 }

@@ -44,6 +44,7 @@ function* collapseRoutine(ctx: CastContext): Routine {
   const meteors: Meteor[] = [];
   const spires: { e: Entity; born: number }[] = [];
   const lifted = new Set<string>();
+  const suspended: Entity[] = [];
 
   const plateRing = (ringRadius: number, offsetDeg: number, scale: number) => {
     sound(dim, S.ultUplift, center, 1, ringRadius > 8 ? 0.9 : 1.0);
@@ -115,6 +116,7 @@ function* collapseRoutine(ctx: CastContext): Routine {
         for (const v of enemiesNear(player, center, radius, 10)) {
           if (!isMovable(v)) continue;
           lifted.add(v.id);
+          suspended.push(v);
           try {
             v.addEffect("levitation", 34, { amplifier: 2, showParticles: false });
           } catch {
@@ -177,12 +179,16 @@ function* collapseRoutine(ctx: CastContext): Routine {
         particle(dim, P.dust, V.up(center, 0.5), { scale: 3 });
         shake(dim, center, radius + 24, 1.1, 1.6);
         flash(player, 1.0, 0.72, 0.38, 0.06, 0.7);
-        for (const v of enemiesNear(player, center, radius, 14)) {
+        // Everything that was lifted comes down, even if it stopped being a
+        // valid target meanwhile (e.g. a player who switched to Creative).
+        for (const v of suspended) {
           try {
-            v.removeEffect("levitation");
+            if (v.isValid) v.removeEffect("levitation");
           } catch {
             /* none */
           }
+        }
+        for (const v of enemiesNear(player, center, radius, 14)) {
           const d = V.distXZ(v.location, center);
           strike(player, v, 14 * power * (1 - (0.4 * d) / radius), {
             knock: { dir: V.sub(v.location, center), horizontal: 0.25, vertical: lifted.has(v.id) ? -2.2 : 0.25 },

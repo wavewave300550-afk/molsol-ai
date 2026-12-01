@@ -84,7 +84,8 @@ def bone_matrices(bones, pose):
     return cache
 
 
-def render(geo_path, atlas_path, out_path, pose=None, yaw=145, pitch=24, size=520, zoom=1.0, bg=(52, 56, 64), extra=None):
+def render(geo_path, atlas_path, out_path, pose=None, yaw=145, pitch=24, size=520, zoom=1.0, bg=(52, 56, 64), extra=None,
+           translucent=False):
     geo = json.load(open(geo_path))['minecraft:geometry'][0]
     atlas = np.asarray(Image.open(atlas_path).convert('RGBA')).astype(float)
     bones = geo['bones']
@@ -124,6 +125,8 @@ def render(geo_path, atlas_path, out_path, pose=None, yaw=145, pitch=24, size=52
     zbuf = np.full((size, size), -1e9)
     light = np.array([0.45, 0.8, -0.4])
     light /= np.linalg.norm(light)
+    if translucent:  # painter's algorithm, far to near, real alpha blending
+        quads = sorted(quads, key=lambda q: float(np.mean((q[0] @ V.T)[:, 2])))
     for pts, uv, uvs in quads:
         P = pts @ V.T
         sx = (P[:, 0] - cx) / span * size + size / 2
@@ -164,9 +167,15 @@ def render(geo_path, atlas_path, out_path, pose=None, yaw=145, pitch=24, size=52
             sub = zbuf[y0:y1 + 1, x0:x1 + 1]
             m = inside & (z > sub)
             col = atlas[tv, tu]
+            region = img[y0:y1 + 1, x0:x1 + 1]
+            if translucent:
+                a = (col[..., 3] / 255.0)[..., None]
+                rgb = col[..., :3] * (0.65 + 0.35 * lit)
+                blended = region * (1 - a) + rgb * a
+                region[inside] = blended[inside]
+                continue
             emiss = (255 - col[..., 3]) / 255.0
             rgb = col[..., :3] * (lit * (1 - emiss) + 1.15 * emiss)[..., None]
-            region = img[y0:y1 + 1, x0:x1 + 1]
             region[m] = rgb[m]
             sub[m] = z[m]
     Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).save(out_path)

@@ -57,7 +57,47 @@ TILES = [
 ]
 
 
+WA = os.path.join(RP, 'textures', 'entity', 'elemarts', 'water_atlas.png')
+WATER_TILES = [
+    ('Water Jet - stream (side)', 'elemarts_water_jet.geo.json', {'root': {'rot': [90, 0, 0]}}, 95, 12),
+    ('Tidal Push - wave profile', 'elemarts_tidal_wave.geo.json', {}, 90, 6),
+    ('Tidal Push - wave front', 'elemarts_tidal_wave.geo.json', {}, 205, 18),
+    ('Flow Step - riptide current', 'elemarts_riptide.geo.json', {}, 140, 28),
+    ('Aqua Prison - sphere', 'elemarts_aqua_prison.geo.json', {}, 145, 20),
+    ('Ocean Dominion - maelstrom', 'elemarts_maelstrom.geo.json', {}, 150, 48),
+    ('Ocean Dominion - great wave crashing', 'elemarts_tidal_wave.geo.json',
+     {f'lip_{i}': {'rot': [70, 0, 0]} for i in range(8)}, 120, 14),
+    ('Ocean Dominion - geyser', 'elemarts_geyser.geo.json', {}, 145, 10),
+    ('Ocean Dominion - geyser crown (top)', 'elemarts_geyser.geo.json', {}, 150, 62),
+]
+
+
+def water_sheet():
+    T = 300
+    cols = 3
+    rows = 3
+    W, H = cols * T, rows * (T + 22) + 110
+    sheet = Image.new('RGB', (W, H), (18, 32, 44))
+    d = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default()
+    for i, (label, geo, pose, yaw, pitch) in enumerate(WATER_TILES):
+        out = os.path.join(TMP, f'wtile{i}.png')
+        render(os.path.join(M, geo), WA, out, pose=pose, yaw=yaw, pitch=pitch, size=T, bg=(64, 86, 58), translucent=True)
+        x, y = (i % cols) * T, (i // cols) * (T + 22)
+        sheet.paste(Image.open(out), (x, y))
+        d.text((x + 8, y + T + 5), label, fill=(150, 220, 255), font=font)
+    y0 = rows * (T + 22) + 10
+    d.text((8, y0), 'Water arts', fill=(150, 220, 255), font=font)
+    for k, name in enumerate(['water_jet', 'water_tidal_push', 'water_flow_step', 'water_aqua_prison', 'water_ocean_dominion']):
+        icon = Image.open(os.path.join(RP, 'textures', 'items', 'elemarts', f'{name}.png')).resize((64, 64), Image.NEAREST)
+        sheet.paste(icon, (12 + k * 76, y0 + 20), icon)
+    sheet.save(os.path.join(ROOT, 'docs', 'showcase_water.png'))
+    print('wrote docs/showcase_water.png')
+
+
 def main():
+    os.makedirs(TMP, exist_ok=True)
+    water_sheet()
     T = 300
     cols = 3
     rows = (len(TILES) + cols - 1) // cols

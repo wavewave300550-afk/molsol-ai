@@ -1,0 +1,39 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:water_jet",
+   "materials": {
+    "default": "entity_alphablend"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/water_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.water_jet"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.water_jet",
+    "aim": "animation.elemarts.water_jet.aim",
+    "release": "animation.elemarts.water_jet.release"
+   },
+   "scripts": {
+    "pre_animation": [
+     "v.flow = -2.4;"
+    ],
+    "animate": [
+     "ctrl"
+    ]
+   },
+   "particle_effects": {
+    "tip_spray": "elemarts:jet_tip_spray",
+    "nozzle_mist": "elemarts:jet_nozzle_mist"
+   },
+   "render_controllers": [
+    "controller.render.elemarts.water_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true
+  }
+ }
+}

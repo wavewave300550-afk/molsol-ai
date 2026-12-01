@@ -1,0 +1,41 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:great_wave",
+   "materials": {
+    "default": "entity_alphablend"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/water_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.tidal_wave"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.tidal_wave",
+    "rise": "animation.elemarts.tidal_wave.rise",
+    "surge": "animation.elemarts.tidal_wave.surge",
+    "crash": "animation.elemarts.tidal_wave.crash"
+   },
+   "scripts": {
+    "pre_animation": [
+     "v.flow = 0.55;"
+    ],
+    "animate": [
+     "ctrl"
+    ],
+    "scale": "2.4"
+   },
+   "particle_effects": {
+    "spray": "elemarts:great_wave_spray",
+    "foam_trail": "elemarts:great_wave_foam_trail"
+   },
+   "render_controllers": [
+    "controller.render.elemarts.water_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true
+  }
+ }
+}

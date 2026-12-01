@@ -1,0 +1,39 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:aqua_prison",
+   "materials": {
+    "default": "entity_alphablend"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/water_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.aqua_prison"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.aqua_prison",
+    "form": "animation.elemarts.prison.form",
+    "swirl": "animation.elemarts.prison.swirl",
+    "burst": "animation.elemarts.prison.burst"
+   },
+   "scripts": {
+    "pre_animation": [
+     "v.flow = 0.45;"
+    ],
+    "animate": [
+     "ctrl"
+    ]
+   },
+   "particle_effects": {
+    "bubbles": "elemarts:prison_bubbles"
+   },
+   "render_controllers": [
+    "controller.render.elemarts.water_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true
+  }
+ }
+}

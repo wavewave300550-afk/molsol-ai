@@ -8,6 +8,12 @@ import { __overworld as dim, advance, ItemStack, Player, stats, system, world } 
 import { ui } from "./mocks/server-ui.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Deterministic randomness so every run exercises the same choreography.
+let seed = 1234567;
+Math.random = () => {
+  seed = (seed * 1103515245 + 12345) % 2147483648;
+  return seed / 2147483648;
+};
 const RP = path.join(ROOT, "packs/resource_packs/elemental_arts_rp");
 const warnings = [];
 const origWarn = console.warn;
@@ -62,7 +68,7 @@ await step("first join grants the Elemental Codex", async () => {
 });
 
 await step("Codex starter menu lists 5 starters, sealed ones refuse", async () => {
-  ui.queue.push({ selection: 1 }); // Water (sealed) -> re-shows starter menu
+  ui.queue.push({ selection: 2 }); // Wind (sealed) -> re-shows starter menu
   ui.queue.push(undefined);
   use(player, "elemarts:codex");
   await advance(5);
@@ -185,6 +191,7 @@ await step("ultimate is refused without full charge", async () => {
 
 await step("Continental Collapse plays the full choreography and leaves nothing behind", async () => {
   reset();
+  zombie.health = 500; // survive every hit so the whole sequence can be observed
   player.gameMode = "Creative";
   zombie.location = { x: 4.5, y: 64, z: 6.5 };
   const z2 = dim.addMob("minecraft:skeleton", { x: -6.5, y: 64, z: -3.5 });
@@ -287,6 +294,149 @@ await step("HUD shows element, stage and cooldown state while an art is held", a
   player.selectedSlotIndex = player.container.slots.findIndex((s) => s?.typeId === "elemarts:earth_tectonic_rupture");
   await advance(6);
   assert.match(String(player.actionbar), /EARTH.*II.*★/);
+});
+
+// ----------------------------------------------------------------------------- Water
+const marina = new Player("Marina", dim, { x: 40.5, y: 64, z: 0.5 });
+dim.entities.add(marina);
+const fx2 = () => [...dim.entities].filter((e) => e.typeId.startsWith("elemarts:") && e.valid);
+const shark = dim.addMob("minecraft:drowned", { x: 40.5, y: 64, z: 7.5 });
+const resetShark = (z = 7.5) => {
+  shark.health = 20;
+  shark.knocks = [];
+  shark.location = { x: 40.5, y: 64, z };
+};
+const castW = async (item, ticks) => {
+  const before = stats.damage.length;
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack(item) });
+  await advance(ticks);
+  return stats.damage.slice(before).filter((d) => d.target === "minecraft:drowned");
+};
+
+await step("a new player can awaken Water as their starter", async () => {
+  ui.queue.length = 0;
+  world.afterEvents.playerSpawn.__fire({ player: marina, initialSpawn: true });
+  await advance(70);
+  ui.queue.push((f) => ({ canceled: false, selection: f.buttons.findIndex((b) => b.text.includes("Water")) }), { selection: 0 });
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:codex") });
+  await advance(5);
+  const d = JSON.parse(marina.dyn["elemarts:player_data"]);
+  assert.equal(d.starter, "water");
+  const arts = marina.container.slots.filter((s) => s && s.typeId.startsWith("elemarts:water_")).map((s) => s.typeId);
+  assert.deepEqual(arts, ["elemarts:water_jet", "elemarts:water_tidal_push", "elemarts:water_flow_step", "elemarts:water_aqua_prison",
+    "elemarts:water_ocean_dominion"]);
+});
+
+await step("Water Jet extends, follows aim, batters and pushes, then releases", async () => {
+  resetShark();
+  shark.onFire = true;
+  const hits = await castW("elemarts:water_jet", 45);
+  assert.equal(stats.spawned["elemarts:water_jet"], 1);
+  assert.ok(hits.length >= 6, `stream hits: ${hits.length}`);
+  assert.ok(shark.knocks.every(([h]) => h.z > 0), "pushed along the stream");
+  assert.ok(shark.extinguished > 0, "puts out fire");
+  assert.equal(fx2().length, 0);
+});
+
+await step("Tidal Push rolls forward, sweeps the target along and crashes", async () => {
+  resetShark(5.5);
+  const hits = await castW("elemarts:water_tidal_push", 45);
+  assert.equal(stats.spawned["elemarts:tidal_wave"], 1);
+  assert.ok(hits.some((h) => h.amount >= 6), "wave hit");
+  assert.ok(shark.knocks.filter(([h]) => h.z > 0.5).length >= 2, "carried by the wave");
+  assert.equal(fx2().length, 0);
+});
+
+await step("Flow Step dashes on a current and chains a second dash", async () => {
+  marina.knocks = [];
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:water_flow_step") });
+  await advance(9);
+  assert.ok(marina.knocks.length >= 6, "carried for several ticks");
+  assert.ok(marina.knocks[0][0].z > 1, "dash heads where the caster looks");
+  assert.ok(marina.effects.slow_falling, "no fall damage");
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:water_flow_step") });
+  await advance(40);
+  assert.equal(stats.spawned["elemarts:riptide"], 2, "chained dash");
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:water_flow_step") });
+  await advance(3);
+  assert.equal(stats.spawned["elemarts:riptide"], 2, "no third dash at Stage I; cooldown applies");
+  assert.equal(fx2().length, 0);
+});
+
+await step("Aqua Prison needs a target, then seals, lifts, drowns and bursts", async () => {
+  marina.rotation = { x: 0, y: 180 };
+  await advance(10);
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:water_aqua_prison") });
+  await advance(3);
+  assert.ok(String(marina.actionbar).includes("Aim at a creature"));
+  assert.equal(stats.spawned["elemarts:aqua_prison"] ?? 0, 0);
+  marina.rotation = { x: 4, y: 0 };
+  resetShark(9.5);
+  const heights = [];
+  const before = stats.damage.length;
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:water_aqua_prison") });
+  for (let t = 0; t < 80; t++) {
+    await advance(1);
+    heights.push(shark.location.y);
+  }
+  const hits = stats.damage.slice(before).filter((d) => d.target === "minecraft:drowned");
+  assert.equal(stats.spawned["elemarts:aqua_prison"], 1);
+  assert.ok(Math.max(...heights.slice(5, 50)) > 64.3, "suspended inside the sphere");
+  assert.ok(hits.length >= 7, `prison ticks: ${hits.length}`);
+  assert.ok(shark.effects.slowness, "slowed");
+  assert.equal(fx2().length, 0);
+  marina.rotation = { x: 0, y: 0 };
+});
+
+await step("Ocean Dominion: maelstrom, four colliding waves, geyser, rain, renewal", async () => {
+  resetShark(9.5);
+  shark.health = 500;
+  const crab = dim.addMob("minecraft:zombie", { x: 46.5, y: 64, z: -4.5 });
+  crab.health = 500;
+  marina.gameMode = "Creative";
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:water_ocean_dominion") });
+  await advance(30);
+  assert.equal(stats.spawned["elemarts:maelstrom"], 1);
+  assert.ok(shark.knocks.length > 3, "spiralled inward");
+  await advance(30);
+  assert.equal(stats.spawned["elemarts:great_wave"], 4);
+  await advance(20);
+  assert.equal(stats.spawned["elemarts:geyser"], 1);
+  assert.ok(shark.knocks.some(([, v]) => v >= 1.2) || crab.knocks.some(([, v]) => v >= 1.2), "launched by the geyser");
+  await advance(50);
+  assert.ok(marina.effects.regeneration, "tidal renewal");
+  assert.equal(fx2().length, 0);
+  assert.ok(stats.titles.some(([t]) => t.includes("OCEAN DOMINION")));
+  crab.remove();
+  marina.gameMode = "Survival";
+});
+
+await step("a second starter can be bought with diamonds and switched to", async () => {
+  ui.queue.length = 0;
+  await advance(12);
+  marina.container.addItem(Object.assign(new ItemStack("minecraft:diamond"), { amount: 8 }));
+  ui.queue.push((f) => ({ canceled: false, selection: f.buttons.findIndex((b) => b.text.includes("Diamond Exchange")) }));
+  ui.queue.push((f) => ({ canceled: false, selection: f.buttons.findIndex((b) => b.text.includes("Earth")) }));
+  ui.queue.push({ selection: 0 });
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:codex") });
+  await advance(12);
+  let d = JSON.parse(marina.dyn["elemarts:player_data"]);
+  assert.ok(d.owned.earth && d.owned.water, "owns both");
+  assert.equal(d.active, "earth");
+  assert.equal(marina.container.slots.filter((s) => s && s.typeId === "minecraft:diamond").length, 0, "8 diamonds spent");
+  ui.queue.push((f) => ({ canceled: false, selection: f.buttons.findIndex((b) => b.text.includes("Switch Element")) }));
+  ui.queue.push((f) => ({ canceled: false, selection: f.buttons.findIndex((b) => b.text.includes("Water")) }));
+  world.afterEvents.itemUse.__fire({ source: marina, itemStack: new ItemStack("elemarts:codex") });
+  await advance(12);
+  d = JSON.parse(marina.dyn["elemarts:player_data"]);
+  assert.equal(d.active, "water");
+  const arts = marina.container.slots.filter((s) => s && s.typeId.startsWith("elemarts:") && s.typeId !== "elemarts:codex");
+  assert.ok(arts.length === 5 && arts.every((a) => a.typeId.startsWith("elemarts:water_")), "hotbar shows only Water arts");
+});
+
+await step("jet length and pitch properties stay within their declared ranges", () => {
+  const jetProps = stats.errors.filter((e) => e.includes("elemarts:length") || e.includes("elemarts:pitch"));
+  assert.deepEqual(jetProps, []);
 });
 
 await step("leaving mid-cast cancels routines and removes effect entities", async () => {

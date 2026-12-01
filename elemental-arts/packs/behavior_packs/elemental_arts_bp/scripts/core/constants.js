@@ -9,10 +9,19 @@ export const ENTITY = {
     armor: "elemarts:lithic_armor",
     plate: "elemarts:tectonic_plate",
     fissure: "elemarts:fissure",
+    waterJet: "elemarts:water_jet",
+    tidalWave: "elemarts:tidal_wave",
+    greatWave: "elemarts:great_wave",
+    riptide: "elemarts:riptide",
+    aquaPrison: "elemarts:aqua_prison",
+    maelstrom: "elemarts:maelstrom",
+    geyser: "elemarts:geyser",
 };
 export const PROP = {
     phase: "elemarts:phase",
     integrity: "elemarts:integrity",
+    length: "elemarts:length",
+    pitch: "elemarts:pitch",
 };
 export const ITEM = {
     codex: "elemarts:codex",

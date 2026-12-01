@@ -325,6 +325,203 @@
      "load_on_low_memory": true
     }
    ]
+  },
+  "elemarts.water.jet.start": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_jet_start",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.jet.loop": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_jet_loop",
+     "volume": 0.85,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.jet.impact": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_jet_impact",
+     "volume": 0.8,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.wave.rise": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 40.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_wave_rise",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.wave.surge": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 40.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_wave_surge",
+     "volume": 0.9,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.wave.crash": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 48.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_wave_crash1",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    },
+    {
+     "name": "sounds/elemarts/water_wave_crash2",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.dash": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_dash",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.dash_land": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_dash_land",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.prison.form": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 32.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_prison_form",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.prison.churn": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 24.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_prison_churn",
+     "volume": 0.8,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.prison.burst": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 40.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_prison_burst",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.ult.maelstrom": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 80.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_ult_maelstrom",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.ult.wave": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 96.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_ult_wave",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.ult.crash": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 96.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_ult_crash",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.ult.geyser": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 72.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_ult_geyser",
+     "volume": 1.0,
+     "load_on_low_memory": true
+    }
+   ]
+  },
+  "elemarts.water.ult.rain": {
+   "category": "player",
+   "min_distance": 2.0,
+   "max_distance": 64.0,
+   "sounds": [
+    {
+     "name": "sounds/elemarts/water_ult_rain",
+     "volume": 0.8,
+     "load_on_low_memory": true
+    }
+   ]
   }
  }
 }

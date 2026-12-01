@@ -42,6 +42,9 @@ export function setIntProp(e: Entity | undefined, prop: string, value: number): 
   }
 }
 
+/** Float properties (e.g. the Water Jet's length and pitch) use the same call. */
+export const setFloatProp = setIntProp;
+
 export function moveFx(e: Entity | undefined, at: Vector3, yaw?: number): void {
   if (!alive(e)) return;
   try {

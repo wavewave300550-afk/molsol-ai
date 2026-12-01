@@ -1,0 +1,30 @@
+{
+ "format_version": "1.21.60",
+ "minecraft:item": {
+  "description": {
+   "identifier": "elemarts:water_ocean_dominion",
+   "menu_category": {
+    "category": "equipment"
+   }
+  },
+  "components": {
+   "minecraft:icon": {
+    "textures": {
+     "default": "elemarts_water_ocean_dominion"
+    }
+   },
+   "minecraft:max_stack_size": 1,
+   "minecraft:rarity": {
+    "value": "epic"
+   },
+   "minecraft:can_destroy_in_creative": false,
+   "minecraft:allow_off_hand": false,
+   "minecraft:hand_equipped": true,
+   "minecraft:cooldown": {
+    "category": "elemarts_water_ult",
+    "duration": 0.25
+   },
+   "minecraft:glint": true
+  }
+ }
+}

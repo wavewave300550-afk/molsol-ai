@@ -31,22 +31,42 @@ geos = {}
 for p in glob.glob(os.path.join(RP, 'models', 'entity', '*.geo.json')):
     for g in load(p)['minecraft:geometry']:
         geos[g['description']['identifier']] = {b['name'] for b in g['bones']}
-anims = load(os.path.join(RP, 'animations', 'elemarts_earth.animation.json'))['animations']
-ctrls = load(os.path.join(RP, 'animation_controllers', 'elemarts_earth.animation_controllers.json'))['animation_controllers']
+anims = {}
+for p in glob.glob(os.path.join(RP, 'animations', '*.json')):
+    anims.update(load(p)['animations'])
+ctrls = {}
+for p in glob.glob(os.path.join(RP, 'animation_controllers', '*.json')):
+    ctrls.update(load(p)['animation_controllers'])
+rcs = {}
+for p in glob.glob(os.path.join(RP, 'render_controllers', '*.json')):
+    rcs.update(load(p)['render_controllers'])
+
+# Bedrock rejects bare numbers/strings for vector channels inside keyframes
+# ("unknown child schema option type. Allowed types: 'array' 'object'").
+for aid, a in anims.items():
+    for bone, chans in a.get('bones', {}).items():
+        for ch, val in chans.items():
+            vals = list(val.values()) if isinstance(val, dict) else [val]
+            for k in vals:
+                if isinstance(k, dict):
+                    k = k.get('post', k.get('pre'))
+                if not (isinstance(k, list) and len(k) == 3):
+                    errors.append(f'{aid}: {bone}.{ch} has a non-[x,y,z] value {k!r}')
 item_tex = load(os.path.join(RP, 'textures', 'item_texture.json'))['texture_data']
 lang = open(os.path.join(RP, 'texts', 'en_US.lang')).read()
 sound_files = {os.path.splitext(os.path.relpath(p, RP))[0] for p in glob.glob(os.path.join(RP, 'sounds', '**', '*.ogg'), recursive=True)}
 
-for pid in re.findall(r'"(elemarts:[a-z_]+)"', src):
-    if pid.startswith('elemarts:earth_') and pid not in items and pid not in particles:
-        errors.append(f'script references unknown id {pid}')
-for pid in set(re.findall(r'"(elemarts:(?:earth|boulder|meteor|armor|grasp)_[a-z_]+)"', src)):
-    if pid not in particles and pid not in items:
-        errors.append(f'unknown particle/item {pid}')
+props_known = set()
+for e in bp_entities.values():
+    props_known |= set(e['minecraft:entity']['description'].get('properties', {}))
+for pid in set(re.findall(r'"(elemarts:[a-z_0-9]+)"', src)):
+    if pid in ('elemarts:codex', 'elemarts:player_data', 'elemarts:arts') or pid in items or pid in particles or pid in bp_entities or pid in props_known:
+        continue
+    errors.append(f'script references unknown id {pid}')
 for sid in set(re.findall(r'"(elemarts\.[a-z_.]+)"', src)):
     if sid not in sounds:
         errors.append(f'unknown sound {sid}')
-for ent in set(re.findall(r'"(elemarts:(?:boulder|meteor|rupture_spike|earthen_grasp|lithic_armor|tectonic_plate|fissure))"', src)):
+for ent in set(re.findall(r'"(elemarts:[a-z_]+)"', src)) & (set(bp_entities) | set(rp_entities)):
     if ent not in bp_entities:
         errors.append(f'entity {ent} missing in behavior pack')
     if ent not in rp_entities:
@@ -83,9 +103,13 @@ for ident, ce in rp_entities.items():
         errors.append(f'{ident}: no behavior entity')
     if f'entity.{ident}.name=' not in lang:
         errors.append(f'{ident}: no lang name')
-    tex = d['textures']['default']
-    if not os.path.exists(os.path.join(RP, tex + '.png')):
-        errors.append(f'{ident}: texture {tex} missing')
+    for tex in d['textures'].values():
+        if not os.path.exists(os.path.join(RP, tex + '.png')):
+            errors.append(f'{ident}: texture {tex} missing')
+    for rc in d['render_controllers']:
+        rc = rc if isinstance(rc, str) else list(rc)[0]
+        if rc not in rcs:
+            errors.append(f'{ident}: render controller {rc} missing')
     for key, aid in d['animations'].items():
         if aid.startswith('controller.'):
             c = ctrls.get(aid)
@@ -117,7 +141,16 @@ for ident, ce in rp_entities.items():
         if prop not in props and any(prop in json.dumps(anims[x]) for x in d['animations'].values() if x in anims) :
             errors.append(f'{ident}: reads property {prop} it does not define')
 
-print(f'checked: {len(particles)} particles, {len(sounds)} sounds, {len(bp_entities)} entities, {len(items)} items, {len(anims)} animations')
+# The manifest must declare exactly the script API versions the code was
+# type-checked against (some tools silently bump them to the newest release).
+pkg = json.load(open(os.path.join(ROOT, 'package.json')))['devDependencies']
+for dep in load(os.path.join(BP, 'manifest.json'))['dependencies']:
+    mod = dep.get('module_name')
+    if mod in pkg and dep['version'] != pkg[mod]:
+        errors.append(f'manifest declares {mod} {dep["version"]} but the code is type-checked against {pkg[mod]}')
+
+print(f'checked: {len(particles)} particles, {len(sounds)} sounds, {len(bp_entities)} entities, {len(items)} items, '
+      f'{len(anims)} animations, {len(ctrls)} controllers, {len(rcs)} render controllers')
 if errors:
     print('\n'.join('ERROR ' + e for e in sorted(set(errors))))
     sys.exit(1)

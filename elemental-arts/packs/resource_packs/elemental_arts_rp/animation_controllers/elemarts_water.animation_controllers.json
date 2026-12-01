@@ -1,0 +1,188 @@
+{
+ "format_version": "1.10.0",
+ "animation_controllers": {
+  "controller.animation.elemarts.water_jet": {
+   "initial_state": "aim",
+   "states": {
+    "aim": {
+     "animations": [
+      "aim"
+     ],
+     "transitions": [
+      {
+       "release": "q.property('elemarts:phase') == 1"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "tip_spray",
+       "locator": "tip"
+      },
+      {
+       "effect": "nozzle_mist",
+       "locator": "nozzle"
+      }
+     ]
+    },
+    "release": {
+     "animations": [
+      "release"
+     ],
+     "blend_transition": 0.05
+    }
+   }
+  },
+  "controller.animation.elemarts.tidal_wave": {
+   "initial_state": "surge",
+   "states": {
+    "surge": {
+     "animations": [
+      "rise",
+      "surge"
+     ],
+     "transitions": [
+      {
+       "crash": "q.property('elemarts:phase') == 1"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "spray",
+       "locator": "crest"
+      },
+      {
+       "effect": "foam_trail",
+       "locator": "base"
+      }
+     ]
+    },
+    "crash": {
+     "animations": [
+      "crash"
+     ],
+     "particle_effects": [
+      {
+       "effect": "spray",
+       "locator": "crest"
+      }
+     ],
+     "blend_transition": 0.08
+    }
+   }
+  },
+  "controller.animation.elemarts.riptide": {
+   "initial_state": "flow",
+   "states": {
+    "flow": {
+     "animations": [
+      "flow",
+      "spin"
+     ],
+     "transitions": [
+      {
+       "fade": "q.property('elemarts:phase') == 1"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "spray",
+       "locator": "crest"
+      }
+     ]
+    },
+    "fade": {
+     "animations": [
+      "fade",
+      "spin"
+     ],
+     "blend_transition": 0.05
+    }
+   }
+  },
+  "controller.animation.elemarts.aqua_prison": {
+   "initial_state": "swirl",
+   "states": {
+    "swirl": {
+     "animations": [
+      "form",
+      "swirl"
+     ],
+     "transitions": [
+      {
+       "burst": "q.property('elemarts:phase') == 1"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "bubbles",
+       "locator": "center"
+      }
+     ]
+    },
+    "burst": {
+     "animations": [
+      "burst"
+     ],
+     "blend_transition": 0.04
+    }
+   }
+  },
+  "controller.animation.elemarts.maelstrom": {
+   "initial_state": "spin",
+   "states": {
+    "spin": {
+     "animations": [
+      "open",
+      "spin"
+     ],
+     "transitions": [
+      {
+       "close": "q.property('elemarts:phase') == 1"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "mist",
+       "locator": "center"
+      }
+     ]
+    },
+    "close": {
+     "animations": [
+      "close",
+      "spin"
+     ],
+     "blend_transition": 0.1
+    }
+   }
+  },
+  "controller.animation.elemarts.geyser": {
+   "initial_state": "churn",
+   "states": {
+    "churn": {
+     "animations": [
+      "erupt",
+      "churn"
+     ],
+     "transitions": [
+      {
+       "collapse": "q.property('elemarts:phase') == 1"
+      }
+     ],
+     "particle_effects": [
+      {
+       "effect": "fountain",
+       "locator": "crown"
+      }
+     ]
+    },
+    "collapse": {
+     "animations": [
+      "collapse"
+     ],
+     "blend_transition": 0.08
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,39 @@
+{
+ "format_version": "1.10.0",
+ "minecraft:client_entity": {
+  "description": {
+   "identifier": "elemarts:maelstrom",
+   "materials": {
+    "default": "entity_alphablend"
+   },
+   "textures": {
+    "default": "textures/entity/elemarts/water_atlas"
+   },
+   "geometry": {
+    "default": "geometry.elemarts.maelstrom"
+   },
+   "animations": {
+    "ctrl": "controller.animation.elemarts.maelstrom",
+    "open": "animation.elemarts.maelstrom.open",
+    "spin": "animation.elemarts.maelstrom.spin",
+    "close": "animation.elemarts.maelstrom.close"
+   },
+   "scripts": {
+    "pre_animation": [
+     "v.flow = 0.5;"
+    ],
+    "animate": [
+     "ctrl"
+    ]
+   },
+   "particle_effects": {
+    "mist": "elemarts:maelstrom_mist"
+   },
+   "render_controllers": [
+    "controller.render.elemarts.water_fx"
+   ],
+   "enable_attachables": false,
+   "hide_armor": true
+  }
+ }
+}
