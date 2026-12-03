@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PlaceholderModelSpec, RaceId } from '../../core/types';
 import { blobShadow, merge, outlinedMesh, outlineMaterial, paint, place, setOutlinesVisible, toonMaterial } from '../materials';
 import { faceTexture } from './faceTexture';
+import { capsule, cone, darker, sphere } from './kit';
 
 /**
  * TEMPORARY chibi model built from primitives. Same interface as a future real
@@ -30,24 +31,13 @@ export interface UnitModel {
   /** Arm swing for attacks: 0 rest .. 1 full swing. */
   setSwing(k: number): void;
   dispose(): void;
-}
-
-const SEG = 18;
-
-function sphere(r: number, w = SEG, h = Math.round(SEG * 0.75)): THREE.BufferGeometry {
-  return new THREE.SphereGeometry(r, w, h);
-}
-
-function capsule(r: number, len: number): THREE.BufferGeometry {
-  return new THREE.CapsuleGeometry(r, len, 5, 12);
-}
-
-function cone(r: number, h: number, seg = 10): THREE.BufferGeometry {
-  return new THREE.ConeGeometry(r, h, seg);
-}
-
-function darker(hex: string, k = 0.82): THREE.Color {
-  return new THREE.Color(hex).multiplyScalar(k);
+  /** Dedicated character models: their id (battle choreography lookup). */
+  charId?: string;
+  /**
+   * Dedicated character models: named animation controls read every frame
+   * (mostly 0..1 blends such as `thrust` or `spread`), driven by tweens.
+   */
+  rig?: Record<string, number>;
 }
 
 interface Built {

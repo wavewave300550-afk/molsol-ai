@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import type { Sfx } from '../../core/audio';
 import type { ArenaTheme, FormationSlot, Side } from '../../core/types';
 import { ease, lerp, Tweens } from '../../core/tween';
 import type { BattleUnit } from '../../battle/types';
 import { BattleFx } from '../fx/BattleFx';
 import { merge, outlinedMesh, outlineMaterial, paint, place, setOutlinesVisible, toonMaterial } from '../materials';
 import { createUnitModel, type UnitModel } from '../models/modelFactory';
+import { signatureMoves, type MoveStage, type SignatureMoves } from '../moves';
 import type { SceneLike } from '../RenderSystem';
 import { addLights, makeClouds, makeFarIslands, makeFlowers, makeTrees, setScreenShift, skyBackground, SKY_DAY, SKY_DUSK, Sparkles } from './sceneKit';
 
@@ -32,6 +34,40 @@ const CAM_PITCH = THREE.MathUtils.degToRad(40);
 const FACING_PLAYER = Math.PI / 2 - 0.75;
 const FACING_ENEMY = -(Math.PI / 2 - 0.75);
 
+/** Glassy gold bubble: bright rim (fresnel) with faint honeycomb, clear in the middle. */
+function shieldBubbleMaterial(hex: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: hex }, color: { value: new THREE.Color(0xf0b23e) }, opacity: { value: 1 } },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec2 vUv;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        vUv = uv;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform sampler2D map;
+      uniform vec3 color;
+      uniform float opacity;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec2 vUv;
+      void main() {
+        float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float hex = texture2D(map, vUv * vec2(4.0, 2.0)).a;
+        float a = (rim * 0.8 + hex * 0.16 * (0.35 + rim)) * opacity;
+        gl_FragColor = vec4(mix(color, vec3(1.0), rim * 0.35), a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+  });
+}
+
 interface UnitView {
   uid: string;
   side: Side;
@@ -40,13 +76,17 @@ interface UnitView {
   facing: number;
   proxy: THREE.Mesh;
   alive: boolean;
+  /** Character-specific choreography (null = shared moves). */
+  moves: SignatureMoves | null;
+  /** Honeycomb bubble shown while the unit has a shield. */
+  shield: THREE.Mesh | null;
 }
 
 /**
  * The 3D battlefield: arena, units, camera framing, picking and animation
  * primitives. Game rules live in BattleEngine; sequencing in BattleController.
  */
-export class BattleScene implements SceneLike {
+export class BattleScene implements SceneLike, MoveStage {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(34, 1, 0.1, 200);
   readonly tweens = new Tweens();
@@ -70,10 +110,16 @@ export class BattleScene implements SceneLike {
   private focusAmount = 0;
   private zoom = 1;
   private shakeAmp = 0;
+  /** Textures created for this scene only (released in dispose). */
+  private ownedTextures: THREE.Texture[] = [];
+  /** Sound hook (the controller plugs in the audio system). */
+  sfxHandler: (name: Sfx) => void = () => {};
 
-  constructor(units: readonly BattleUnit[], theme: ArenaTheme, private outlines: boolean) {
+  constructor(units: readonly BattleUnit[], theme: ArenaTheme, public outlines: boolean) {
     this.fx = new BattleFx(this.tweens);
-    this.scene.background = skyBackground(theme === 'tower' ? SKY_DUSK : SKY_DAY);
+    const sky = skyBackground(theme === 'tower' ? SKY_DUSK : SKY_DAY);
+    this.scene.background = sky;
+    this.ownedTextures.push(sky);
     addLights(this.scene, theme === 'tower' ? { sky: 0xf0e6ff, ground: 0xffd9ea, hemi: 1.85, key: 2.0, sun: 0xfff0f6 } : {});
     this.scene.add(theme === 'tower' ? this.buildTowerArena() : this.buildMeadowArena());
     this.sparkles = new Sparkles(theme === 'tower' ? 50 : 36, { x: 16, y: [0.2, 6], z: 10, cz: -2 }, theme === 'tower' ? 0xfff6c8 : 0xfffbe0, 0.18);
@@ -170,6 +216,7 @@ export class BattleScene implements SceneLike {
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(5, 5);
     tex.anisotropy = 4;
+    this.ownedTextures.push(tex);
     const floorMat = toonMaterial();
     floorMat.map = tex;
     const floor = new THREE.Mesh(new THREE.CircleGeometry(9.5, 48), floorMat);
@@ -229,13 +276,70 @@ export class BattleScene implements SceneLike {
     proxy.position.set(home.x, model.height * 0.55, home.z);
     proxy.userData.uid = u.uid;
     this.scene.add(proxy);
-    this.views.set(u.uid, { uid: u.uid, side: u.side, model, home, facing, proxy, alive: true });
+    this.views.set(u.uid, { uid: u.uid, side: u.side, model, home, facing, proxy, alive: true, moves: signatureMoves(model.charId), shield: null });
   }
 
   view(uid: string): UnitView {
     const v = this.views.get(uid);
     if (!v) throw new Error(`No view ${uid}`);
     return v;
+  }
+
+  /** Signature moves of a unit, if its character has them. */
+  movesFor(uid: string): SignatureMoves | null {
+    return this.view(uid).moves;
+  }
+
+  sfx(name: Sfx): void {
+    this.sfxHandler(name);
+  }
+
+  /** Eases the camera focus towards a point (amount 0..1) with a zoom factor (1 = default). */
+  cameraFocus(at: THREE.Vector3, amount: number, zoom: number, seconds: number): Promise<void> {
+    const fa = this.focusAmount;
+    const z = this.zoom;
+    const t0 = this.baseTarget.clone().lerp(this.focus, fa);
+    const t1 = this.baseTarget.clone().lerp(at, amount);
+    return this.tweens.run(seconds, (k) => {
+      // move the look-at point in a straight line while the focus target changes
+      const a = lerp(fa, amount, k);
+      this.focusAmount = a;
+      if (a > 0.001) this.focus.copy(t0).lerp(t1, k).addScaledVector(this.baseTarget, -(1 - a)).divideScalar(a);
+      this.zoom = lerp(z, zoom, k);
+    }, ease.inOut);
+  }
+
+  /** Shows or hides the honeycomb shield bubble around a unit. */
+  setShield(uid: string, on: boolean): void {
+    const v = this.view(uid);
+    if (on && !v.shield) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 14), shieldBubbleMaterial(this.fx.hexTexture));
+      const scale = 1 / v.model.root.scale.x;
+      m.scale.set(Math.max(0.52, v.model.radius * 1.45) * scale, v.model.height * 0.6 * scale, Math.max(0.52, v.model.radius * 1.45) * scale);
+      m.position.y = v.model.height * 0.48 * scale;
+      m.renderOrder = 3;
+      v.model.action.add(m);
+      v.shield = m;
+    } else if (!on && v.shield) {
+      v.shield.removeFromParent();
+      v.shield.geometry.dispose();
+      (v.shield.material as THREE.Material).dispose();
+      v.shield = null;
+    }
+  }
+
+  /** Shield applied: a honeycomb dome pops around the unit. */
+  shieldFlash(uid: string): void {
+    const v = this.view(uid);
+    void this.fx.hexDome(v.model.root.position, 0xffd98a, Math.max(0.7, v.model.radius * 2.1), 0.7);
+    this.fx.rise(this.anchor(uid, 0.3), 0xffe9a8, 5);
+  }
+
+  /** Taunt applied: a beam from the taunter to the unit and a flash over its head. */
+  tauntLink(source: string, target: string): void {
+    void this.fx.beam(this.anchor(source, 0.62), this.anchor(target, 0.62), 0xff9a4a, 0.045, 0.55);
+    void this.fx.glow(this.anchor(target, 1.05), 0xffa14a, 0.7, 0.5);
+    this.fx.burst(this.anchor(target, 0.95), 0xffc27a, 4, { speed: 1.2, size: 0.2 });
   }
 
   /** World position of a point on the unit (0 = feet, 1 = head top). */
@@ -423,6 +527,7 @@ export class BattleScene implements SceneLike {
   /** Hit reaction: flash + knock-back. */
   hit(uid: string, strong: boolean): void {
     const v = this.view(uid);
+    v.moves?.hit(this, uid, strong);
     const dir = v.side === 'player' ? -1 : 1;
     const root = v.model.root;
     this.shake(strong ? 0.12 : 0.05);
@@ -453,6 +558,17 @@ export class BattleScene implements SceneLike {
     const v = this.view(uid);
     v.alive = false;
     const root = v.model.root;
+    this.setShield(uid, false);
+    if (v.moves) {
+      await v.moves.defeat(this, uid);
+      this.fx.burst(this.anchor(uid, 0.5), 0xffffff, 10, { speed: 1.6, up: 1, size: 0.3 });
+      await this.tweens.run(0.5, (k) => {
+        v.model.setOpacity(1 - k);
+        root.position.y = k * 0.15;
+      }, ease.in);
+      root.visible = false;
+      return;
+    }
     await this.tweens.wait(0.2);
     this.fx.burst(this.anchor(uid, 0.5), 0xffffff, 14, { speed: 2, up: 1 });
     await this.tweens.run(0.6, (k) => {
@@ -469,6 +585,11 @@ export class BattleScene implements SceneLike {
     for (const v of this.views.values()) {
       if (v.side !== side || !v.alive) continue;
       const delay = Math.random() * 0.3;
+      const moves = v.moves;
+      if (moves) {
+        void this.tweens.wait(delay).then(() => moves.victory(this, v.uid));
+        continue;
+      }
       void this.tweens.wait(delay).then(() =>
         this.tweens.run(0.5, (k) => {
           v.model.root.position.y = Math.sin(k * Math.PI) * 0.4;
@@ -575,7 +696,14 @@ export class BattleScene implements SceneLike {
     this.fx.update(dt);
     this.sparkles.update(time);
     this.shakeAmp *= Math.pow(0.0001, dt);
-    for (const v of this.views.values()) if (v.model.root.visible) v.model.update(time, dt);
+    for (const v of this.views.values()) {
+      if (!v.model.root.visible) continue;
+      v.model.update(time, dt);
+      if (v.shield) {
+        v.shield.rotation.y = time * 0.6;
+        (v.shield.material as THREE.ShaderMaterial).uniforms.opacity.value = 0.85 + Math.sin(time * 3.2) * 0.15;
+      }
+    }
     if (this.activeRing.visible) {
       const s = 1 + Math.sin(time * 5) * 0.06;
       this.activeRing.rotation.z = time;
@@ -591,6 +719,7 @@ export class BattleScene implements SceneLike {
 
   dispose(): void {
     this.tweens.clear();
+    for (const v of this.views.values()) this.setShield(v.uid, false);
     for (const v of this.views.values()) v.model.dispose();
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.Sprite) {
@@ -602,5 +731,8 @@ export class BattleScene implements SceneLike {
         }
       }
     });
+    this.fx.dispose();
+    for (const t of this.ownedTextures) t.dispose();
+    this.ownedTextures.length = 0;
   }
 }

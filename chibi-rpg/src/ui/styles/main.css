@@ -693,8 +693,183 @@ button {
 .cta-row {
   display: flex;
   justify-content: center;
+  align-items: center;
+  gap: 0.9rem;
   padding-top: 0.8rem;
 }
+
+/* ---------- team ---------- */
+
+.team-btn {
+  min-height: 3.2rem;
+  padding: 0 0.9rem;
+  gap: 0.5rem;
+  font-size: 1rem;
+}
+.team-strip {
+  display: flex;
+  gap: 0.25rem;
+}
+.team-strip .grp {
+  display: flex;
+}
+.team-strip img {
+  width: 1.55rem;
+  height: 1.55rem;
+  border-radius: 50%;
+  margin-left: -0.45rem;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(179, 154, 214, 0.8);
+}
+.team-strip .grp img:first-child {
+  margin-left: 0;
+}
+.team-modal {
+  padding-bottom: 0.9rem;
+}
+.team-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.team-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: calc(100dvh - 16.5rem);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 0.2rem 0.15rem;
+}
+.team-scroll::-webkit-scrollbar { display: none; }
+.team-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem 0.55rem 0.6rem;
+  border-radius: 1rem;
+  background: linear-gradient(180deg, #fff, #f6fff9);
+  box-shadow: 0 0 0 2px rgba(111, 210, 174, 0.45);
+}
+.team-row.back {
+  background: linear-gradient(180deg, #fff, #f8f2ff);
+  box-shadow: 0 0 0 2px rgba(169, 139, 240, 0.4);
+}
+.team-row-head {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.team-row-head .cnt {
+  color: var(--ink-soft);
+}
+.team-slots {
+  display: flex;
+  justify-content: center;
+  gap: 0.6rem;
+}
+.team-slot {
+  width: 2.3rem;
+  height: 2.3rem;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(179, 154, 214, 0.18);
+  box-shadow: inset 0 0 0 2px rgba(179, 154, 214, 0.55);
+  overflow: hidden;
+}
+.team-slot.filled {
+  background: linear-gradient(180deg, var(--race-color, #fff), #fff);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px rgba(179, 154, 214, 0.9);
+}
+.team-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.team-slot .plus {
+  font-weight: 700;
+  font-size: 1.2rem;
+  color: rgba(139, 106, 214, 0.6);
+}
+.team-cands {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.45rem;
+  padding: 0 0.6rem;
+}
+.team-cand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.3rem 0.15rem 0.35rem;
+  border-radius: 0.9rem;
+  background: linear-gradient(180deg, var(--race-color, #fff) 0%, #fff 75%);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--race-deep, var(--line));
+}
+.team-cand img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 0.6rem;
+}
+.team-cand .race {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.05rem;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.team-cand .nm {
+  font-weight: 700;
+  font-size: 0.68rem;
+  line-height: 1.1;
+}
+.team-cand .role {
+  font-size: 0.58rem;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+.team-cand .tick {
+  position: absolute;
+  top: -0.35rem;
+  left: -0.3rem;
+  width: 1.35rem;
+  height: 1.35rem;
+}
+.team-cand.picked {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #5fcaa3, 0 0 12px rgba(95, 202, 163, 0.6);
+}
+.team-cand:not(.picked) img {
+  filter: saturate(0.75);
+  opacity: 0.85;
+}
+.team-count {
+  text-align: center;
+}
+.char-card .team-flag {
+  position: absolute;
+  top: -0.45rem;
+  right: -0.3rem;
+  transform: rotate(8deg);
+  z-index: 1;
+  font-size: 0.5rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  color: #fff;
+  background: linear-gradient(180deg, #8fe3c4, #45a985);
+  box-shadow: 0 0 0 1.5px #fff;
+}
+.chip.role,
+.chip.pos {
+  padding: 0 0.6rem;
+}
+.chip.role.tank { background: linear-gradient(180deg, #fff6d2, #ffe08a); }
+.chip.role.mage { background: linear-gradient(180deg, #ffe6dc, #ffb39a); }
 
 /* ---------- tower ---------- */
 
@@ -1180,7 +1355,8 @@ input[type='range']::-moz-range-thumb {
   left: 50%;
   top: 42%;
   z-index: 50;
-  transform: translate(-50%, -50%);
+  /* separate property: the popIn animation owns transform */
+  translate: -50% -50%;
   padding: 0.6rem 1.2rem;
   border-radius: 999px;
   font-weight: 600;
@@ -1190,7 +1366,9 @@ input[type='range']::-moz-range-thumb {
   box-shadow: 0 0 0 2.5px var(--line), 0 8px 18px rgba(100, 70, 140, 0.3);
   animation: popIn 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) both;
   pointer-events: none;
-  white-space: nowrap;
+  width: max-content;
+  max-width: 88%;
+  text-align: center;
 }
 .toast.out {
   animation: fadeOut 0.3s ease-in both;
@@ -1306,4 +1484,8 @@ input[type='range']::-moz-range-thumb {
 @keyframes rot {
   0%, 30% { transform: rotate(-90deg); }
   60%, 100% { transform: rotate(0); }
+}
+
+.team-editor .cta-row {
+  padding-top: 0.2rem;
 }

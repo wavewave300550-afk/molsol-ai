@@ -7,6 +7,7 @@ import type { GameContext, PageView } from '../../game/context';
 import { h, pressable } from '../dom';
 import { icon, raceIcon } from '../icons';
 import { fillDescription } from './common';
+import { openTeamModal, ROLE_LABEL, ROW_LABEL } from './TeamModal';
 
 /** Character list and details. Level always equals the account level. */
 export function createCharactersPage(ctx: GameContext): PageView {
@@ -25,7 +26,9 @@ export function createCharactersPage(ctx: GameContext): PageView {
 
   const card = (c: CharacterDef) => {
     const race = RACES[c.race];
-    const el = h('button', { class: `char-card ${selected === c.id ? 'selected' : ''}`, attrs: { 'aria-label': c.name } });
+    const team = ctx.save.get().team;
+    const inTeam = [...team.front, ...team.back].includes(c.id);
+    const el = h('button', { class: `char-card ${selected === c.id ? 'selected' : ''} ${inTeam ? 'in-team' : ''}`, attrs: { 'aria-label': c.name } });
     el.style.setProperty('--race-color', race.color);
     el.style.setProperty('--race-deep', race.deep);
     el.append(
@@ -35,6 +38,7 @@ export function createCharactersPage(ctx: GameContext): PageView {
       h('span', { class: 'nm', text: c.name }),
       h('span', { class: 'lv', html: `<small>Lv.</small>${lv()}` }),
     );
+    if (inTeam) el.append(h('span', { class: 'team-flag', text: 'TEAM' }));
     pressable(el, () => select(selected === c.id ? null : c.id));
     return el;
   };
@@ -51,7 +55,9 @@ export function createCharactersPage(ctx: GameContext): PageView {
       detail.append(h('div', { class: 'hint', text: 'แตะตัวละครเพื่อดูรายละเอียด · ตัวละครทุกตัวเป็น SSR และใช้เลเวลเดียวกับบัญชี' }));
       const chart = h('button', { class: 'btn btn-cream', html: `${icon('chart')}<span>Race Chart</span>` });
       pressable(chart, () => ctx.openRaceChart());
-      actions.append(chart);
+      const team = h('button', { class: 'btn btn-mint', html: `${icon('characters')}<span>Team</span>` });
+      pressable(team, () => openTeamModal(ctx, () => renderGrid()));
+      actions.append(team, chart);
       return;
     }
     const c = chars.find((x) => x.id === selected)!;
@@ -67,6 +73,9 @@ export function createCharactersPage(ctx: GameContext): PageView {
       h('span', { class: 'ssr', text: 'SSR' }),
       h('span', { class: 'lv', html: `<small>Lv.</small>${lv()}` }),
     );
+    const roleRow = h('div', { class: 'foes' });
+    if (c.role) roleRow.append(h('span', { class: `chip role ${c.role}`, text: ROLE_LABEL[c.role] }));
+    roleRow.append(h('span', { class: `chip pos ${c.position}`, text: ROW_LABEL[c.position] }));
     const beatsRow = h('div', { class: 'foes' });
     beatsRow.append(h('span', { class: 'hint', text: 'ชนะทาง ×1.25:' }));
     for (const b of beats) beatsRow.insertAdjacentHTML('beforeend', `<span class="chip">${raceIcon(b)}<span>${RACES[b].name}</span></span>`);
@@ -91,7 +100,7 @@ export function createCharactersPage(ctx: GameContext): PageView {
       );
       skills.append(box);
     }
-    detail.append(head, beatsRow, stats, skills);
+    detail.append(head, roleRow, beatsRow, stats, skills);
     if (c.placeholder) detail.append(h('div', { class: 'test-note', text: 'ตัวละครทดสอบ: โมเดล 3D และตัวเลขทั้งหมดเป็นค่าชั่วคราว' }));
   };
 

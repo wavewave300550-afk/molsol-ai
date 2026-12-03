@@ -1,13 +1,13 @@
-import type { StageDef } from '../core/types';
-import { currentTeam, getBalance, getCharacter, getEnemy } from '../data/roster';
+import type { StageDef, TeamSlot } from '../core/types';
+import { defaultTeam, getBalance, getCharacter, getEnemy, teamSlots } from '../data/roster';
 import type { UnitInit } from './types';
 
 /**
  * Builds the unit list for a stage. Player characters always use the account
  * level (there is no separate character level).
  */
-export function buildBattleUnits(stage: StageDef, accountLevel: number): UnitInit[] {
-  const players: UnitInit[] = currentTeam().map((slot, i) => {
+export function buildBattleUnits(stage: StageDef, accountLevel: number, team: readonly TeamSlot[] = teamSlots(defaultTeam())): UnitInit[] {
+  const players: UnitInit[] = team.map((slot, i) => {
     const def = getCharacter(slot.characterId);
     const bal = getBalance(def.id);
     return {

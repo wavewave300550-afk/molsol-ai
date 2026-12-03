@@ -4,6 +4,7 @@ import type { GameContext, PageView } from '../../game/context';
 import { h, pressable } from '../dom';
 import { icon, raceIcon } from '../icons';
 import { foeChips } from './common';
+import { teamButton } from './TeamModal';
 
 /** Separate tower-climb mode: one floor after another. */
 export function createTowerPage(ctx: GameContext): PageView {
@@ -46,7 +47,7 @@ export function createTowerPage(ctx: GameContext): PageView {
     const open = selected <= highest() + 1;
     const btn = h('button', { class: `btn btn-purple btn-big ${open ? '' : 'disabled'}`, html: `${icon('tower')}<span>${open ? 'Challenge' : 'Locked'}</span>` });
     pressable(btn, () => ctx.startBattle(stage), 'confirm');
-    cta.append(btn);
+    cta.append(teamButton(ctx), btn);
     requestAnimationFrame(() => list.querySelector('.selected')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   };
 

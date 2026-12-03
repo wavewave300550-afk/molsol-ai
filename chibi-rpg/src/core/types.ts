@@ -19,6 +19,13 @@ export interface FormationSlot {
 }
 
 export type StatId = 'hp' | 'atk' | 'def' | 'spd';
+
+/**
+ * Stats a buff can change. atk / def / spd scale the stat; the two damage
+ * modifiers are plain percentages: dmgBonus raises damage dealt, dmgReduction
+ * lowers damage taken.
+ */
+export type BuffStatId = 'atk' | 'def' | 'spd' | 'dmgBonus' | 'dmgReduction';
 export interface Stats {
   hp: number;
   atk: number;
@@ -44,9 +51,26 @@ export type TargetSelector =
 export type EffectDef =
   | { kind: 'damage'; target: TargetSelector; power: string }
   | { kind: 'heal'; target: TargetSelector; percentMaxHp: string }
-  | { kind: 'buff'; target: TargetSelector; stat: Exclude<StatId, 'hp'>; percent: string; turns?: string };
+  /** `maxStacks`: re-applying adds a stack (value × stacks) up to the max instead of refreshing. */
+  | { kind: 'buff'; target: TargetSelector; stat: BuffStatId; percent: string; turns?: string; maxStacks?: string }
+  /** Absorbs damage before HP. Amount = % of the target's max HP. */
+  | { kind: 'shield'; target: TargetSelector; percentMaxHp: string; turns?: string }
+  /** Taunted units must aim their single-target skills at the taunter. */
+  | { kind: 'taunt'; target: TargetSelector; turns: string }
+  /** Adds Ultimate energy. */
+  | { kind: 'energy'; target: TargetSelector; amount: string };
 
-export type PassiveTrigger = 'battle-start' | 'turn-start' | 'after-attack';
+/**
+ * battle-start / turn-start: as named. after-attack: after the unit's Normal.
+ * after-ultimate: after the unit's Ultimate. when-hit: after the unit takes
+ * damage from an enemy action (once per action).
+ */
+export type PassiveTrigger = 'battle-start' | 'turn-start' | 'after-attack' | 'after-ultimate' | 'when-hit';
+
+export interface PassiveHook {
+  trigger: PassiveTrigger;
+  effects: EffectDef[];
+}
 
 export interface ActiveSkillDef {
   name: string;
@@ -62,6 +86,8 @@ export interface PassiveSkillDef {
   description: string;
   trigger: PassiveTrigger;
   effects: EffectDef[];
+  /** More trigger → effects pairs, for a passive that reacts to several events. */
+  also?: PassiveHook[];
 }
 
 export interface SkillSet {
@@ -100,11 +126,21 @@ export interface GltfModelSpec {
   scale?: number;
 }
 
-export type ModelSpec = PlaceholderModelSpec | GltfModelSpec;
+/** A dedicated, hand-built chibi model for a real character (see `src/render/models/characters/`). */
+export interface CharacterModelSpec {
+  kind: 'character';
+  id: 'davinci' | 'draco';
+  scale?: number;
+}
+
+export type ModelSpec = PlaceholderModelSpec | GltfModelSpec | CharacterModelSpec;
 
 // ---------------------------------------------------------------------------
 // Units
 // ---------------------------------------------------------------------------
+
+/** Combat role, shown on the character screens. */
+export type CharacterRole = 'tank' | 'warrior' | 'mage' | 'ranger' | 'support';
 
 export interface CharacterDef {
   id: string;
@@ -113,6 +149,9 @@ export interface CharacterDef {
   race: RaceId;
   /** Every playable character is SSR. */
   rarity: 'SSR';
+  /** Formation row the character fights in (team slots of that row only). */
+  position: Row;
+  role?: CharacterRole;
   model: ModelSpec;
   skills: SkillSet;
   /** true for temporary test characters that will be replaced. */

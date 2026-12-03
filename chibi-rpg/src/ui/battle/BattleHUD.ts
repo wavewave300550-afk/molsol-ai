@@ -16,14 +16,27 @@ interface Tag {
   el: HTMLElement;
   hp: HTMLElement;
   trail: HTMLElement;
+  shield: HTMLElement;
+  taunt: HTMLElement;
+  stacks: HTMLElement;
 }
 
 interface Card {
   el: HTMLElement;
   hp: HTMLElement;
   hpBar: HTMLElement;
+  shield: HTMLElement;
   en: HTMLElement;
 }
+
+/** Floater labels for buffs (dmgReduction lowers damage taken). */
+const BUFF_LABEL: Record<string, string> = {
+  atk: 'ATK ▲',
+  def: 'DEF ▲',
+  spd: 'SPD ▲',
+  dmgBonus: 'DMG ▲',
+  dmgReduction: 'DMG TAKEN ▼',
+};
 
 /**
  * Battle overlay. Reads the engine for numbers and the scene for screen
@@ -66,15 +79,18 @@ export class BattleHUD {
     for (const u of engine.units) {
       const hpFill = h('i');
       const trail = h('b');
-      const bar = h('span', { class: 'bar' }, trail, hpFill);
+      const shield = h('u');
+      const bar = h('span', { class: 'bar' }, trail, hpFill, shield);
       const tag = h('div', { class: `utag ${u.side} ${u.boss ? 'boss' : ''}`, html: raceIcon(u.race) });
-      tag.append(bar, h('span', { class: 'adv', text: '▲ ×1.25' }));
+      const taunt = h('span', { class: 'badge taunt', text: '!', attrs: { title: 'Taunted' } });
+      const stacks = h('span', { class: 'badge stacks' });
+      tag.append(bar, taunt, stacks, h('span', { class: 'adv', text: '▲ ×1.25' }));
       if (u.side === 'enemy') {
         tag.classList.add('interactive');
         tag.addEventListener('click', () => cb.onEnemyTap(u.uid));
       }
       tagLayer.append(tag);
-      this.tags.set(u.uid, { el: tag, hp: hpFill, trail });
+      this.tags.set(u.uid, { el: tag, hp: hpFill, trail, shield, taunt, stacks });
       if (u.side === 'enemy') {
         const hint = h('div', { class: 'tap-hint' });
         hint.style.display = 'none';
@@ -90,13 +106,14 @@ export class BattleHUD {
     for (const u of engine.units.filter((x) => x.side === 'player')) {
       const hpI = h('i');
       const enI = h('i');
-      const hpBar = h('div', { class: 'pbar hp' }, hpI);
+      const shieldU = h('u');
+      const hpBar = h('div', { class: 'pbar hp' }, hpI, shieldU);
       const frame = h('div', { class: 'frame' }, h('img', { attrs: { src: portrait(u.defId), alt: u.name, draggable: 'false' } }), h('span', { class: 'race', html: raceIcon(u.race) }), h('span', { class: 'ult', text: 'ULT READY' }));
       frame.style.setProperty('--race-color', RACES[u.race].color);
       const card = h('button', { class: 'pcard interactive', attrs: { 'aria-label': `${u.name} ultimate` } }, frame, h('span', { class: 'nm', text: u.name }), hpBar, h('div', { class: 'pbar en' }, enI));
       pressable(card, () => cb.onPortraitTap(u.uid), null);
       row.append(card);
-      this.cards.set(u.uid, { el: card, hp: hpI, hpBar, en: enI });
+      this.cards.set(u.uid, { el: card, hp: hpI, hpBar, shield: shieldU, en: enI });
     }
 
     this.floaters = h('div', { class: 'floaters' });
@@ -149,12 +166,22 @@ export class BattleHUD {
     for (const u of this.engine.units) {
       const tag = this.tags.get(u.uid)!;
       const pct = (u.hp / u.stats.hp) * 100;
+      const shieldPct = Math.min(100, (this.engine.shieldTotal(u) / u.stats.hp) * 100);
       tag.hp.style.width = `${pct}%`;
       tag.trail.style.width = `${pct}%`;
+      tag.shield.style.width = `${shieldPct}%`;
       tag.el.classList.toggle('dead', !u.alive);
+      tag.el.classList.toggle('taunted', u.alive && this.engine.tauntedBy(u) !== null);
+      const stacking = u.buffs.find((b) => b.maxStacks > 1);
+      tag.el.classList.toggle('stacking', !!stacking && u.alive);
+      if (stacking) {
+        tag.stacks.textContent = `${stacking.stacks}`;
+        tag.stacks.classList.toggle('max', stacking.stacks >= stacking.maxStacks);
+      }
       const card = this.cards.get(u.uid);
       if (card) {
         card.hp.style.width = `${pct}%`;
+        card.shield.style.width = `${shieldPct}%`;
         card.hpBar.classList.toggle('low', pct < 30);
         card.en.style.width = `${(u.energy / this.engine.energyMax) * 100}%`;
         card.el.classList.toggle('ready', this.engine.isUltimateReady(u));
@@ -201,16 +228,25 @@ export class BattleHUD {
     setTimeout(() => el.remove(), life);
   }
 
-  damage(uid: string, amount: number, advantage: boolean, targetSide: 'player' | 'enemy'): void {
-    this.floatAt(uid, 0.75, h('div', { class: `dmg ${targetSide} ${advantage ? 'adv' : ''}`, text: formatNumber(amount) }));
+  damage(uid: string, amount: number, advantage: boolean, targetSide: 'player' | 'enemy', absorbed = 0): void {
+    const el = h('div', { class: `dmg ${targetSide} ${advantage ? 'adv' : ''}`, text: formatNumber(amount) });
+    if (absorbed > 0) el.append(h('small', { class: 'absorbed', text: `SHIELD −${formatNumber(absorbed)}` }));
+    this.floatAt(uid, 0.75, el);
   }
 
   heal(uid: string, amount: number): void {
     this.floatAt(uid, 0.75, h('div', { class: 'dmg heal', text: `+${formatNumber(amount)}` }));
   }
 
-  buff(uid: string, stat: string, percent: number): void {
-    this.floatAt(uid, 0.55, h('div', { class: 'dmg buff', text: `${stat.toUpperCase()} ▲${percent}%` }), 1300);
+  buff(uid: string, stat: string, percent: number, stacks = 1, maxStacks = 1): void {
+    const label = BUFF_LABEL[stat] ?? `${stat.toUpperCase()} ▲`;
+    const stackText = maxStacks > 1 ? ` (${stacks}/${maxStacks})` : '';
+    this.floatAt(uid, 0.55, h('div', { class: `dmg buff ${stat}`, text: `${label}${percent}%${stackText}` }), 1300);
+  }
+
+  /** Small status floater (shield gained, taunted, energy gained). */
+  note(uid: string, text: string, kind: 'shield' | 'taunt' | 'energy'): void {
+    this.floatAt(uid, kind === 'taunt' ? 1.2 : 0.5, h('div', { class: `dmg buff note ${kind}`, text }), 1300);
   }
 
   skillName(uid: string, name: string, kind: 'passive' | 'normal' | 'enemy'): void {

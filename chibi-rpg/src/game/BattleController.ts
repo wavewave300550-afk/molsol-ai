@@ -3,7 +3,7 @@ import { buildBattleUnits } from '../battle/setup';
 import type { ActionResult, BattleEvent, BattleOutcome, BattleUnit } from '../battle/types';
 import type { AudioSystem } from '../core/audio';
 import { createRng, randomSeed } from '../core/rng';
-import type { StageDef } from '../core/types';
+import type { StageDef, TeamSlot } from '../core/types';
 import { TEST_TUNING } from '../data/balance/testBalance';
 import { RACES } from '../data/races';
 import { BattleScene } from '../render/scenes/BattleScene';
@@ -19,6 +19,8 @@ export interface BattleHost {
   canvas: HTMLCanvasElement;
   audio: AudioSystem;
   portrait(defId: string): string;
+  /** The player's saved team. */
+  team: readonly TeamSlot[];
   outlines: boolean;
   auto: boolean;
   setAuto(on: boolean): void;
@@ -26,7 +28,7 @@ export interface BattleHost {
   onExit(result: { stage: StageDef; outcome: BattleOutcome | 'retreat'; next?: 'retry' | 'next' }): void;
 }
 
-const BUFF_COLORS = { atk: 0xffb3b3, def: 0x9fd3ff, spd: 0xffe08a } as const;
+const BUFF_COLORS = { atk: 0xffb3b3, def: 0x9fd3ff, spd: 0xffe08a, dmgBonus: 0xffa060, dmgReduction: 0xc9b5ff } as const;
 
 /**
  * Runs one battle: asks the engine what happens, plays it back in 3D and the
@@ -55,8 +57,9 @@ export class BattleController {
     private readonly host: BattleHost,
     seed = randomSeed(),
   ) {
-    this.engine = new BattleEngine(buildBattleUnits(stage, accountLevel), TEST_TUNING, createRng(seed));
+    this.engine = new BattleEngine(buildBattleUnits(stage, accountLevel, host.team), TEST_TUNING, createRng(seed));
     this.scene = new BattleScene(this.engine.units, stage.arena, host.outlines);
+    this.scene.sfxHandler = (name) => host.audio.play(name);
     this.auto = host.auto;
     this.hud = new BattleHUD(this.engine, this.scene, host.portrait, `${stage.label} · ${stage.name}`, {
       onPause: () => this.openPause(),
@@ -101,6 +104,7 @@ export class BattleController {
     if (!this.choiceResolve || this.busy || this.paused) return;
     const t = this.engine.unit(uid);
     if (!t.alive || t.side !== 'enemy') return;
+    if (this.awaiting && !this.engine.validTargets(this.awaiting).includes(t)) return;
     this.host.audio.play('tap');
     const resolve = this.choiceResolve;
     this.choiceResolve = null;
@@ -152,7 +156,7 @@ export class BattleController {
 
   private showAwaiting(u: BattleUnit): void {
     this.hud.setAwaiting(u);
-    this.scene.setTargetable(this.engine.alive('enemy').map((x) => x.uid));
+    this.scene.setTargetable(this.engine.validTargets(u).map((x) => x.uid));
   }
 
   private waitForChoice(u: BattleUnit): Promise<PlayerChoice> {
@@ -312,7 +316,11 @@ export class BattleController {
     return Number.parseInt(RACES[u.race].color.slice(1), 16);
   }
 
-  private applyImpact(events: BattleEvent[]): string[] {
+  /**
+   * Applies one group of events to the scene and HUD. `fromPassive` shows the
+   * small energy gains of passives (other energy changes only move the bars).
+   */
+  private applyImpact(events: BattleEvent[], fromPassive = false): string[] {
     const deaths: string[] = [];
     let anyHit = false;
     let anyAdv = false;
@@ -321,7 +329,7 @@ export class BattleController {
         case 'damage': {
           const t = this.engine.unit(ev.target);
           this.scene.hit(ev.target, ev.advantage || ev.slot === 'ultimate');
-          this.hud.damage(ev.target, ev.amount, ev.advantage, t.side);
+          this.hud.damage(ev.target, ev.amount, ev.advantage, t.side, ev.absorbed);
           anyHit = true;
           anyAdv ||= ev.advantage;
           break;
@@ -333,8 +341,21 @@ export class BattleController {
           break;
         case 'buff':
           this.scene.buff(ev.target, BUFF_COLORS[ev.stat]);
-          this.hud.buff(ev.target, ev.stat, ev.percent);
+          this.hud.buff(ev.target, ev.stat, ev.percent, ev.stacks, ev.maxStacks);
           this.host.audio.play('buff');
+          break;
+        case 'shield':
+          this.scene.shieldFlash(ev.target);
+          this.hud.note(ev.target, `SHIELD +${ev.amount}`, 'shield');
+          this.host.audio.play('shield');
+          break;
+        case 'taunt':
+          this.scene.tauntLink(ev.source, ev.target);
+          this.hud.note(ev.target, 'TAUNTED', 'taunt');
+          this.host.audio.play('taunt');
+          break;
+        case 'energy':
+          if (fromPassive && ev.gain) this.hud.note(ev.unit, `EN +${ev.gain}`, 'energy');
           break;
         case 'death':
           deaths.push(ev.unit);
@@ -344,8 +365,14 @@ export class BattleController {
       }
     }
     if (anyHit) this.host.audio.play(anyAdv ? 'hitAdv' : 'hit');
+    this.syncStatus();
     this.hud.refresh();
     return deaths;
+  }
+
+  /** Shield bubbles follow the engine state (shields absorb, expire or end with the unit). */
+  private syncStatus(): void {
+    for (const u of this.engine.units) this.scene.setShield(u.uid, u.alive && this.engine.shieldTotal(u) > 0);
   }
 
   private async playAction(result: ActionResult): Promise<void> {
@@ -358,7 +385,8 @@ export class BattleController {
 
     if (isUlt) {
       this.host.audio.play('ult');
-      await Promise.all([this.hud.cutIn(actor, skill.name), this.scene.ultimateCharge(actor.uid, color)]);
+      const charge = this.scene.movesFor(actor.uid)?.ultCharge(this.scene, actor.uid) ?? this.scene.ultimateCharge(actor.uid, color);
+      await Promise.all([this.hud.cutIn(actor, skill.name), charge]);
     }
 
     const damageTargets = [...new Set(main.filter((e) => e.type === 'damage').map((e) => (e as { target: string }).target))];
@@ -368,7 +396,14 @@ export class BattleController {
       deaths = this.applyImpact(main);
     };
 
-    if (damageTargets.length === 0) {
+    const moves = this.scene.movesFor(actor.uid);
+    if (moves && damageTargets.length > 0) {
+      if (isUlt) {
+        await moves.ultRelease(this.scene, actor.uid, damageTargets, impact);
+      } else {
+        await moves.normal(this.scene, actor.uid, damageTargets[0], impact);
+      }
+    } else if (damageTargets.length === 0) {
       await this.scene.supportCast(actor.uid, allyTargets.length ? allyTargets : [actor.uid], 0xc4f2e1, impact);
     } else if (damageTargets.length === 1 && skill.style === 'melee') {
       this.host.audio.play('swing');
@@ -399,7 +434,7 @@ export class BattleController {
         const u = this.engine.unit(head.unit);
         this.hud.skillName(u.uid, head.name, 'passive');
         await this.scene.tweens.wait(0.15);
-        const deaths = this.applyImpact(group);
+        const deaths = this.applyImpact(group, true);
         for (const d of deaths) await this.scene.die(d);
         await this.scene.tweens.wait(0.45);
       } else {

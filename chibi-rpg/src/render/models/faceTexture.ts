@@ -9,6 +9,16 @@ import type { EyeStyle } from '../../core/types';
 const FRAME = 256;
 const cache = new Map<string, THREE.CanvasTexture>();
 
+/** Extra face details for dedicated character models. */
+export interface FaceOptions {
+  /** cat = small "w" (default), smirk = confident half smile, fang = open grin with a fang. */
+  mouth?: 'cat' | 'smirk' | 'fang';
+  /** Draw eyebrows in this colour. */
+  brows?: string;
+  /** Brow shape: calm (soft arc) or bold (angled, confident). */
+  browShape?: 'calm' | 'bold';
+}
+
 function shade(hex: string, amount: number): string {
   const c = new THREE.Color(hex);
   const hsl = { h: 0, s: 0, l: 0 };
@@ -133,7 +143,84 @@ function drawClosedEye(g: CanvasRenderingContext2D, x: number, y: number): void 
   g.restore();
 }
 
-function drawFrame(g: CanvasRenderingContext2D, ox: number, color: string, style: EyeStyle, closed: boolean): void {
+function drawBrows(g: CanvasRenderingContext2D, cx: number, eyeY: number, dx: number, color: string, shape: 'calm' | 'bold'): void {
+  g.save();
+  g.strokeStyle = color;
+  g.lineCap = 'round';
+  g.lineWidth = shape === 'bold' ? 9 : 7;
+  for (const s of [-1, 1]) {
+    const x = cx + s * dx;
+    const y = eyeY - 50;
+    g.beginPath();
+    if (shape === 'bold') {
+      // inner end lower: confident / mischievous
+      g.moveTo(x - s * 24, y + 8);
+      g.quadraticCurveTo(x, y - 6, x + s * 22, y - 2);
+    } else {
+      g.moveTo(x - s * 22, y + 4);
+      g.quadraticCurveTo(x, y - 8, x + s * 22, y + 2);
+    }
+    g.stroke();
+  }
+  g.restore();
+}
+
+function drawMouth(g: CanvasRenderingContext2D, cx: number, my: number, style: EyeStyle, mouth: FaceOptions['mouth']): void {
+  g.strokeStyle = LINE;
+  g.lineWidth = 6;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  if (mouth === 'smirk') {
+    g.beginPath();
+    g.moveTo(cx - 14, my);
+    g.quadraticCurveTo(cx + 2, my + 8, cx + 15, my - 5);
+    g.stroke();
+    return;
+  }
+  if (mouth === 'fang') {
+    // open grin
+    g.fillStyle = '#7a2a3a';
+    g.beginPath();
+    g.moveTo(cx - 17, my - 4);
+    g.quadraticCurveTo(cx, my - 1, cx + 17, my - 4);
+    g.quadraticCurveTo(cx + 4, my + 20, cx - 17, my - 4);
+    g.fill();
+    g.stroke();
+    // tongue
+    g.fillStyle = '#ff8a9a';
+    g.beginPath();
+    g.ellipse(cx + 2, my + 8, 7, 4, 0, 0, Math.PI * 2);
+    g.fill();
+    // fang
+    g.fillStyle = '#ffffff';
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(cx - 11, my - 3);
+    g.lineTo(cx - 6, my + 8);
+    g.lineTo(cx - 3, my - 2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    return;
+  }
+  g.beginPath();
+  if (style === 'angry') {
+    g.moveTo(cx - 10, my + 4);
+    g.quadraticCurveTo(cx, my - 4, cx + 10, my + 4);
+  } else if (style === 'dot') {
+    g.fillStyle = '#e87a9a';
+    g.ellipse(cx, my, 7, 5, 0, 0, Math.PI * 2);
+    g.fill();
+  } else {
+    // small "w" cat mouth
+    g.moveTo(cx - 12, my - 2);
+    g.quadraticCurveTo(cx - 6, my + 7, cx, my);
+    g.quadraticCurveTo(cx + 6, my + 7, cx + 12, my - 2);
+  }
+  g.stroke();
+}
+
+function drawFrame(g: CanvasRenderingContext2D, ox: number, color: string, style: EyeStyle, closed: boolean, opts: FaceOptions = {}): void {
   const eyeY = 112;
   const dx = 57;
   const cx = ox + FRAME / 2;
@@ -155,40 +242,20 @@ function drawFrame(g: CanvasRenderingContext2D, ox: number, color: string, style
     if (closed) drawClosedEye(g, cx + s * dx, eyeY + 4);
     else drawOpenEye(g, cx + s * dx, eyeY, color, style, s > 0);
   }
-
-  // mouth
-  g.strokeStyle = LINE;
-  g.lineWidth = 6;
-  g.lineCap = 'round';
-  g.lineJoin = 'round';
-  g.beginPath();
-  const my = eyeY + 58;
-  if (style === 'angry') {
-    g.moveTo(cx - 10, my + 4);
-    g.quadraticCurveTo(cx, my - 4, cx + 10, my + 4);
-  } else if (style === 'dot') {
-    g.fillStyle = '#e87a9a';
-    g.ellipse(cx, my, 7, 5, 0, 0, Math.PI * 2);
-    g.fill();
-  } else {
-    // small "w" cat mouth
-    g.moveTo(cx - 12, my - 2);
-    g.quadraticCurveTo(cx - 6, my + 7, cx, my);
-    g.quadraticCurveTo(cx + 6, my + 7, cx + 12, my - 2);
-  }
-  g.stroke();
+  if (opts.brows) drawBrows(g, cx, eyeY, dx, opts.brows, opts.browShape ?? 'calm');
+  drawMouth(g, cx, eyeY + 58, style, opts.mouth);
 }
 
-export function faceTexture(eyeColor: string, style: EyeStyle): THREE.CanvasTexture {
-  const key = `${eyeColor}:${style}`;
+export function faceTexture(eyeColor: string, style: EyeStyle, opts?: FaceOptions): THREE.CanvasTexture {
+  const key = `${eyeColor}:${style}:${opts ? JSON.stringify(opts) : ''}`;
   let tex = cache.get(key);
   if (!tex) {
     const c = document.createElement('canvas');
     c.width = FRAME * 2;
     c.height = FRAME;
     const g = c.getContext('2d')!;
-    drawFrame(g, 0, eyeColor, style, false);
-    drawFrame(g, FRAME, eyeColor, style, true);
+    drawFrame(g, 0, eyeColor, style, false, opts);
+    drawFrame(g, FRAME, eyeColor, style, true, opts);
     tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 2;

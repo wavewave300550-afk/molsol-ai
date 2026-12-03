@@ -2,7 +2,7 @@ import { GAME_TITLE } from '../config/game';
 import { AudioSystem } from '../core/audio';
 import { SaveStore } from '../core/save';
 import type { StageDef } from '../core/types';
-import { allCharacters, getCharacter, getEnemy } from '../data/roster';
+import { allCharacters, getCharacter, getEnemy, teamSlots } from '../data/roster';
 import { PLACEHOLDER_ENEMIES } from '../data/test/placeholderEnemies';
 import { findStage } from '../data/test/testStages';
 import { PortraitRenderer } from '../render/portraits';
@@ -135,6 +135,7 @@ export class Game implements GameContext {
         canvas: this.render.canvas,
         audio: this.audio,
         portrait: (id) => this.portrait(id),
+        team: teamSlots(s.team),
         outlines: s.settings.quality === 'high',
         auto: s.settings.autoBattle,
         setAuto: (on) => this.save.update((d) => void (d.settings.autoBattle = on)),

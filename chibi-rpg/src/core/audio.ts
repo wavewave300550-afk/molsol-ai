@@ -21,7 +21,16 @@ export type Sfx =
   | 'death'
   | 'victory'
   | 'defeat'
-  | 'whoosh';
+  | 'whoosh'
+  | 'gear'
+  | 'clank'
+  | 'shield'
+  | 'taunt'
+  | 'construct'
+  | 'fire'
+  | 'roar'
+  | 'explosion'
+  | 'wing';
 
 type Wave = OscillatorType;
 
@@ -194,6 +203,52 @@ export class AudioSystem {
         break;
       case 'whoosh':
         this.noiseBurst(t, 0.45, { freq: 300, to: 2400, gain: 0.16, q: 0.5 });
+        break;
+      case 'gear':
+        // clockwork ratchet: quick metallic ticks
+        for (let i = 0; i < 6; i++) {
+          this.noiseBurst(t + i * 0.045, 0.03, { freq: 4200 - i * 200, gain: 0.14, q: 6 });
+          this.tone(1800 + (i % 2) * 400, t + i * 0.045, 0.03, { gain: 0.04, type: 'square' });
+        }
+        break;
+      case 'clank':
+        this.tone(220, t, 0.18, { to: 120, gain: 0.32, type: 'triangle' });
+        this.tone(1240, t, 0.32, { to: 1180, gain: 0.1, type: 'square' });
+        this.tone(1870, t + 0.005, 0.25, { gain: 0.06, type: 'sine' });
+        this.noiseBurst(t, 0.08, { freq: 3500, gain: 0.25, q: 1.5 });
+        break;
+      case 'shield':
+        this.tone(660, t, 0.4, { to: 990, gain: 0.1, type: 'sine', attack: 0.02 });
+        this.tone(1320, t + 0.04, 0.45, { to: 1980, gain: 0.06, type: 'sine', attack: 0.02 });
+        this.noiseBurst(t, 0.35, { freq: 5000, to: 8000, gain: 0.05, q: 3 });
+        break;
+      case 'taunt':
+        this.tone(330, t, 0.2, { gain: 0.16, type: 'sawtooth', attack: 0.01 });
+        this.tone(440, t + 0.12, 0.3, { gain: 0.14, type: 'sawtooth', attack: 0.01 });
+        this.tone(880, t + 0.12, 0.3, { gain: 0.05, type: 'square', attack: 0.01 });
+        break;
+      case 'construct':
+        this.tone(55, t, 0.9, { to: 110, gain: 0.35, type: 'sawtooth', attack: 0.15 });
+        this.noiseBurst(t, 0.9, { freq: 200, to: 900, gain: 0.12, q: 0.8, type: 'lowpass' });
+        for (let i = 0; i < 4; i++) this.tone(600 + i * 150, t + 0.15 + i * 0.16, 0.12, { gain: 0.08, type: 'square' });
+        break;
+      case 'fire':
+        this.noiseBurst(t, 0.45, { freq: 500, to: 1800, gain: 0.26, q: 0.7, type: 'lowpass' });
+        for (let i = 0; i < 5; i++) this.noiseBurst(t + 0.05 + Math.random() * 0.3, 0.03, { freq: 3000 + Math.random() * 3000, gain: 0.08, q: 4 });
+        break;
+      case 'roar':
+        this.tone(180, t, 0.75, { to: 70, gain: 0.3, type: 'sawtooth', attack: 0.06 });
+        this.tone(240, t, 0.7, { to: 95, gain: 0.16, type: 'square', attack: 0.06 });
+        this.noiseBurst(t, 0.75, { freq: 700, to: 250, gain: 0.22, q: 0.9 });
+        break;
+      case 'explosion':
+        this.tone(90, t, 0.6, { to: 35, gain: 0.55, type: 'sine' });
+        this.noiseBurst(t, 0.7, { freq: 1600, to: 200, gain: 0.4, q: 0.6, type: 'lowpass' });
+        this.noiseBurst(t + 0.02, 0.25, { freq: 4000, gain: 0.12, q: 1 });
+        break;
+      case 'wing':
+        this.noiseBurst(t, 0.16, { freq: 260, to: 700, gain: 0.3, q: 1, type: 'lowpass' });
+        this.noiseBurst(t + 0.24, 0.16, { freq: 260, to: 700, gain: 0.24, q: 1, type: 'lowpass' });
         break;
     }
   }

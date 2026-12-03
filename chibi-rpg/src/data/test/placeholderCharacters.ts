@@ -1,4 +1,4 @@
-import type { CharacterDef, TeamSlot } from '../../core/types';
+import type { CharacterDef } from '../../core/types';
 
 /**
  * TEMPORARY test characters with placeholder 3D models.
@@ -15,6 +15,7 @@ export const PLACEHOLDER_CHARACTERS: CharacterDef[] = [
     title: 'Dawnpetal Knight',
     race: 'human',
     rarity: 'SSR',
+    position: 'front',
     placeholder: true,
     model: {
       kind: 'placeholder',
@@ -58,6 +59,7 @@ export const PLACEHOLDER_CHARACTERS: CharacterDef[] = [
     title: 'Little Flame Wyrm',
     race: 'dragon',
     rarity: 'SSR',
+    position: 'front',
     placeholder: true,
     model: {
       kind: 'placeholder',
@@ -98,6 +100,7 @@ export const PLACEHOLDER_CHARACTERS: CharacterDef[] = [
     title: 'Cloudpaw Ranger',
     race: 'beast',
     rarity: 'SSR',
+    position: 'back',
     placeholder: true,
     model: {
       kind: 'placeholder',
@@ -138,6 +141,7 @@ export const PLACEHOLDER_CHARACTERS: CharacterDef[] = [
     title: 'Starbell Cleric',
     race: 'light',
     rarity: 'SSR',
+    position: 'back',
     placeholder: true,
     model: {
       kind: 'placeholder',
@@ -181,6 +185,7 @@ export const PLACEHOLDER_CHARACTERS: CharacterDef[] = [
     title: 'Rift Weaver',
     race: 'dimension',
     rarity: 'SSR',
+    position: 'back',
     placeholder: true,
     model: {
       kind: 'placeholder',
@@ -218,13 +223,4 @@ export const PLACEHOLDER_CHARACTERS: CharacterDef[] = [
       },
     },
   },
-];
-
-/** Test team: front row 2, back row 3. */
-export const TEST_TEAM: TeamSlot[] = [
-  { characterId: 'test_aria', slot: { row: 'front', index: 0 } },
-  { characterId: 'test_ember', slot: { row: 'front', index: 1 } },
-  { characterId: 'test_mochi', slot: { row: 'back', index: 0 } },
-  { characterId: 'test_seraphine', slot: { row: 'back', index: 1 } },
-  { characterId: 'test_prisma', slot: { row: 'back', index: 2 } },
 ];

@@ -1,14 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { BattleEngine, levelScale } from '../src/battle/BattleEngine';
+import { BattleEngine, effectKeys, levelScale } from '../src/battle/BattleEngine';
 import { simulateBattle } from '../src/battle/autoBattle';
 import { buildBattleUnits } from '../src/battle/setup';
 import type { UnitInit } from '../src/battle/types';
 import { createRng } from '../src/core/rng';
-import type { SkillSet, StageDef } from '../src/core/types';
+import type { SkillSet, StageDef, TeamSlot } from '../src/core/types';
 import { TEST_TUNING, TEST_UNIT_BALANCE } from '../src/data/balance/testBalance';
-import { allCharacters } from '../src/data/roster';
+import { allCharacters, getBalance } from '../src/data/roster';
 import { ADVENTURE_CHAPTERS, TOWER_FLOOR_COUNT, towerFloor } from '../src/data/test/testStages';
 import { PLACEHOLDER_ENEMIES } from '../src/data/test/placeholderEnemies';
+
+/** The placeholder line-up these tests were written against. */
+const PLACEHOLDER_TEAM: TeamSlot[] = [
+  { characterId: 'test_aria', slot: { row: 'front', index: 0 } },
+  { characterId: 'test_ember', slot: { row: 'front', index: 1 } },
+  { characterId: 'test_mochi', slot: { row: 'back', index: 0 } },
+  { characterId: 'test_seraphine', slot: { row: 'back', index: 1 } },
+  { characterId: 'test_prisma', slot: { row: 'back', index: 2 } },
+];
 
 const noVariance = { ...TEST_TUNING, damageVariance: 0 };
 
@@ -65,7 +74,7 @@ describe('turn order', () => {
       noVariance,
       createRng(1),
     );
-    e.unit('a').buffs.push({ key: 'x', stat: 'spd', percent: 20, turnsLeft: null, fresh: false });
+    e.unit('a').buffs.push({ key: 'x', stat: 'spd', percent: 20, stacks: 1, maxStacks: 1, turnsLeft: null, fresh: false });
     expect(e.nextActor().unit!.uid).toBe('a');
   });
 });
@@ -121,7 +130,7 @@ describe('energy and ultimate', () => {
 
 describe('passives', () => {
   it('battle-start passive applies a permanent buff', () => {
-    const units = buildBattleUnits(ADVENTURE_CHAPTERS[0].stages[0], 1);
+    const units = buildBattleUnits(ADVENTURE_CHAPTERS[0].stages[0], 1, PLACEHOLDER_TEAM);
     const e = new BattleEngine(units, noVariance, createRng(3));
     const events = e.start();
     const aria = e.units.find((u) => u.defId === 'test_aria')!;
@@ -132,7 +141,7 @@ describe('passives', () => {
   });
 
   it('timed buffs expire after the given number of the owner’s turns', () => {
-    const units = buildBattleUnits(ADVENTURE_CHAPTERS[0].stages[0], 1);
+    const units = buildBattleUnits(ADVENTURE_CHAPTERS[0].stages[0], 1, PLACEHOLDER_TEAM);
     const e = new BattleEngine(units, noVariance, createRng(3));
     e.start();
     const ember = e.units.find((u) => u.defId === 'test_ember')!;
@@ -167,12 +176,12 @@ describe('levels', () => {
 describe('data integrity', () => {
   it('all characters are SSR and have numbers for every skill key', () => {
     const keyCheck = (id: string, skills: SkillSet) => {
-      const bal = TEST_UNIT_BALANCE[id];
+      const bal = getBalance(id);
       expect(bal, id).toBeDefined();
       for (const slot of ['normal', 'passive', 'ultimate'] as const) {
-        for (const eff of skills[slot].effects) {
-          const keys = eff.kind === 'damage' ? [eff.power] : eff.kind === 'heal' ? [eff.percentMaxHp] : [eff.percent, eff.turns];
-          for (const k of keys) if (k) expect(bal.skills[slot][k], `${id}.${slot}.${k}`).toBeTypeOf('number');
+        const effects = slot === 'passive' ? [...skills.passive.effects, ...(skills.passive.also ?? []).flatMap((h) => h.effects)] : skills[slot].effects;
+        for (const eff of effects) {
+          for (const k of effectKeys(eff)) expect(bal.skills[slot][k], `${id}.${slot}.${k}`).toBeTypeOf('number');
         }
       }
     };
@@ -209,7 +218,7 @@ describe('full battle simulation', () => {
   it('the first story stage is winnable on Auto at account level 1', () => {
     let wins = 0;
     for (let seed = 1; seed <= 20; seed++) {
-      const e = new BattleEngine(buildBattleUnits(ADVENTURE_CHAPTERS[0].stages[0], 1), TEST_TUNING, createRng(seed));
+      const e = new BattleEngine(buildBattleUnits(ADVENTURE_CHAPTERS[0].stages[0], 1, PLACEHOLDER_TEAM), TEST_TUNING, createRng(seed));
       if (simulateBattle(e).outcome === 'victory') wins++;
     }
     expect(wins).toBe(20);

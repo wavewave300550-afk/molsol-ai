@@ -4,12 +4,13 @@ import type { CharacterDef } from '../../core/types';
  * Template for a real character. Copy this file, rename it, fill it in and add
  * the export to `CHARACTERS` in `./index.ts`. This template is not loaded.
  *
- * - `rarity` is always 'SSR'.
+ * - `rarity` is always 'SSR'. `position` is the formation row (front / back).
  * - Level is not stored: every character uses the account level.
  * - No numbers here. Put stats and skill numbers in `CHARACTER_BALANCE`
  *   (`src/data/balance/characterBalance.ts`) under the same id.
  * - `model` can stay a placeholder until the real 3D model exists, then use
- *   `{ kind: 'gltf', url: '...' }`.
+ *   a dedicated model (`{ kind: 'character', id }`, see `src/render/models/characters/`)
+ *   or `{ kind: 'gltf', url: '...' }`.
  */
 export const TEMPLATE_CHARACTER: CharacterDef = {
   id: 'char_example',
@@ -17,6 +18,8 @@ export const TEMPLATE_CHARACTER: CharacterDef = {
   title: 'Title',
   race: 'human',
   rarity: 'SSR',
+  position: 'front',
+  role: 'warrior',
   model: {
     kind: 'placeholder',
     body: 'chibi',

@@ -1,5 +1,6 @@
 import { SAVE_KEY } from '../config/game';
 import { TEST_MAX_ACCOUNT_LEVEL, TEST_START_ACCOUNT_LEVEL } from '../data/balance/testBalance';
+import { defaultTeam, sanitizeTeam, type TeamIds } from '../data/roster';
 import { Emitter } from './events';
 
 export type GraphicsQuality = 'high' | 'low';
@@ -9,6 +10,8 @@ export interface SaveData {
   accountLevel: number;
   clearedStages: string[];
   towerHighest: number;
+  /** Battle team (front 2 / back 3). */
+  team: TeamIds;
   settings: {
     sound: boolean;
     volume: number;
@@ -23,6 +26,7 @@ function defaults(): SaveData {
     accountLevel: TEST_START_ACCOUNT_LEVEL,
     clearedStages: [],
     towerHighest: 0,
+    team: defaultTeam(),
     settings: { sound: true, volume: 0.7, quality: 'high', autoBattle: false },
   };
 }
@@ -67,6 +71,7 @@ export class SaveStore {
         ...base,
         ...parsed,
         clearedStages: Array.isArray(parsed.clearedStages) ? parsed.clearedStages : [],
+        team: sanitizeTeam(parsed.team),
         settings: { ...base.settings, ...(parsed.settings ?? {}) },
       };
     } catch {

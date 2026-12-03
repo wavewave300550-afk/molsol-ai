@@ -138,8 +138,11 @@ export class HubScene implements SceneLike {
     characters.forEach((c, i) => {
       const model = createUnitModel(c.model, c.race, { outlines });
       const t = n === 1 ? 0.5 : i / (n - 1);
-      const ang = lerp(-0.85, 0.85, t);
-      const home = new THREE.Vector3(PLAZA.x + Math.sin(ang) * 1.35, 0.12, PLAZA.z - 0.35 + (1 - Math.cos(ang)) * -0.9 + 0.2);
+      // the arc widens with the roster so everyone keeps a little space
+      const span = Math.min(1.4, Math.max(0.85, 0.23 * (n - 1)));
+      const radius = n > 5 ? 1.55 : 1.35;
+      const ang = lerp(-span, span, t);
+      const home = new THREE.Vector3(PLAZA.x + Math.sin(ang) * radius, 0.12, PLAZA.z - 0.35 + (1 - Math.cos(ang)) * -0.9 + 0.2);
       model.root.position.copy(home);
       model.root.rotation.y = -ang * 0.6;
       this.scene.add(model.root);

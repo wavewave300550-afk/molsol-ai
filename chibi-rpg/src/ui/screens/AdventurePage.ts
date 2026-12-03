@@ -4,6 +4,7 @@ import type { GameContext, PageView } from '../../game/context';
 import { h, pressable } from '../dom';
 import { icon } from '../icons';
 import { foeChips } from './common';
+import { teamButton } from './TeamModal';
 
 /** Main story: chapter stage path and stage details. */
 export function createAdventurePage(ctx: GameContext): PageView {
@@ -58,7 +59,7 @@ export function createAdventurePage(ctx: GameContext): PageView {
     const open = isUnlocked(selected);
     const btn = h('button', { class: `btn btn-pink btn-big ${open ? '' : 'disabled'}`, html: `${icon('adventure')}<span>${open ? 'Battle!' : 'Locked'}</span>` });
     pressable(btn, () => ctx.startBattle(stage), 'confirm');
-    cta.append(btn);
+    cta.append(teamButton(ctx), btn);
   };
 
   renderPath();
