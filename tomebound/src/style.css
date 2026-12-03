@@ -863,6 +863,9 @@ body.touch .prompt {
 }
 
 /* title screen */
+.title-screen {
+  background: radial-gradient(ellipse 70% 55% at 50% 42%, rgba(8, 4, 22, 0.55), rgba(8, 4, 22, 0) 70%);
+}
 .title {
   text-align: center;
   padding: 20px;

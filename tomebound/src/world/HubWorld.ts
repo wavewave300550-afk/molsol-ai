@@ -8,7 +8,7 @@ import { TrainingDummy } from '../entities/TrainingDummy';
 import { Portal } from './props/Portal';
 import { Sky } from './props/Sky';
 import { applyCutout, glowMaterial, stylizedMaterial } from '../render/materials';
-import { brickTextures, flagstoneTextures, glowTexture, runeCircleTexture } from '../render/textures';
+import { brickTextures, flagstoneTextures, glowTexture, glyphTexture, runeCircleTexture } from '../render/textures';
 import { GrimoireModel } from '../models/GrimoireModel';
 import { Grimoires, Dimensions } from '../content/registries';
 import { mulberry32 } from '../core/math';
@@ -33,6 +33,7 @@ export class HubWorld extends World {
   private altarBook!: GrimoireModel;
   private centerRune!: THREE.Mesh;
   private moteTimer = 0;
+  private pathGlyphs: THREE.MeshBasicMaterial[] = [];
   private rnd = mulberry32(2024);
 
   constructor(game: Game) {
@@ -156,13 +157,36 @@ export class HubWorld extends World {
     this.centerRune.renderOrder = 2;
     this.scene.add(this.centerRune);
 
-    // inlaid path toward the portal
-    const pathMat = new THREE.MeshStandardMaterial({ color: 0x8a7fb0, roughness: 0.6, metalness: 0.2 });
+    // inlaid path toward the portal: dark stone slabs with gold edging and
+    // glyphs that pulse in sequence, leading the eye to the portal
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0x3a3358, roughness: 0.45, metalness: 0.35 });
+    const edgeMat = stylizedMaterial({ color: 0xd9ac52, roughness: 0.3, metalness: 0.8 });
+    const slabGeo = new THREE.BoxGeometry(2.4, 0.06, 1.1);
+    const edgeGeo = new THREE.BoxGeometry(2.5, 0.07, 0.06);
+    const glyphGeo = new THREE.PlaneGeometry(0.75, 0.75);
     for (let i = 0; i < 5; i++) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 1.1), pathMat);
-      slab.position.set(CENTER.x, 0.03, CENTER.z - 3.2 - i * 1.4);
+      const z = CENTER.z - 3.2 - i * 1.4;
+      const slab = new THREE.Mesh(slabGeo, pathMat);
+      slab.position.set(CENTER.x, 0.03, z);
       slab.receiveShadow = true;
-      this.scene.add(slab);
+      for (const dz of [-0.56, 0.56]) {
+        const edge = new THREE.Mesh(edgeGeo, edgeMat);
+        edge.position.set(CENTER.x, 0.035, z + dz);
+        edge.receiveShadow = true;
+        this.scene.add(edge);
+      }
+      const gm = new THREE.MeshBasicMaterial({
+        map: glyphTexture(i + 3),
+        color: new THREE.Color(0xb07cff),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const glyph = new THREE.Mesh(glyphGeo, gm);
+      glyph.rotation.x = -Math.PI / 2;
+      glyph.position.set(CENTER.x, 0.075, z);
+      this.pathGlyphs.push(gm);
+      this.scene.add(slab, glyph);
     }
   }
 
@@ -313,6 +337,11 @@ export class HubWorld extends World {
     this.altarBook.root.position.y = 2.7 + Math.sin(this.time * 1.2) * 0.15;
     this.altarBook.root.rotation.y += dt * 0.3;
     this.centerRune.rotation.z += dt * 0.05;
+    // a wave of light runs up the path toward the portal
+    for (let i = 0; i < this.pathGlyphs.length; i++) {
+      const wave = Math.max(0, Math.sin(this.time * 2.2 - i * 0.7));
+      this.pathGlyphs[i].color.setHex(0xb07cff).multiplyScalar(0.35 + wave * wave * 1.6);
+    }
     for (const c of this.crystals) {
       c.mesh.position.y = c.base + Math.sin(this.time * 1.5 + c.seed) * 0.15;
       c.mesh.rotation.y += dt * 0.8;

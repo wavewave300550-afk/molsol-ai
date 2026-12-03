@@ -727,7 +727,9 @@ export class UI {
         l.el.style.opacity = '0';
         continue;
       }
-      l.el.style.opacity = (a * 0.92).toFixed(3);
+      // fade out near the top edge so plates never sit under the HUD
+      const edge = Math.max(0, Math.min(1, (pt.y - 70) / 60));
+      l.el.style.opacity = (a * edge * 0.92).toFixed(3);
       l.el.style.transform = `translate3d(${pt.x.toFixed(1)}px, ${pt.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
     }
   }

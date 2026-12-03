@@ -14,7 +14,7 @@ export interface QualitySettings {
 
 const PRESETS: Record<Exclude<QualityLevel, 'auto'>, QualitySettings> = {
   high: { level: 'high', maxPixelRatio: 2, shadows: true, shadowMapSize: 2048, bloom: true, msaa: 4, maxParticles: 3000, particleDensity: 1, maxPoolLights: 5 },
-  medium: { level: 'medium', maxPixelRatio: 1.5, shadows: true, shadowMapSize: 1024, bloom: true, msaa: 2, maxParticles: 2000, particleDensity: 0.75, maxPoolLights: 4 },
+  medium: { level: 'medium', maxPixelRatio: 1.5, shadows: true, shadowMapSize: 1024, bloom: true, msaa: 0, maxParticles: 2000, particleDensity: 0.75, maxPoolLights: 4 },
   low: { level: 'low', maxPixelRatio: 1, shadows: false, shadowMapSize: 512, bloom: true, msaa: 0, maxParticles: 1200, particleDensity: 0.5, maxPoolLights: 3 },
 };
 
