@@ -2,10 +2,13 @@ import "./style.css";
 import { AudioEngine } from "./audio/AudioEngine.ts";
 import { CombatSystem } from "./combat/CombatSystem.ts";
 import { ProjectileSystem } from "./combat/ProjectileSystem.ts";
-import { GRID_CONFIG } from "./config.ts";
+import { ECONOMY_CONFIG, GRID_CONFIG } from "./config.ts";
 import { Game } from "./core/Game.ts";
 import { checkFieldClearance } from "./debug/fieldClearance.ts";
 import { EnemySystem } from "./enemies/EnemySystem.ts";
+import { BloomBank } from "./economy/BloomBank.ts";
+import { BloomBuds } from "./economy/BloomBuds.ts";
+import { SeedShop } from "./economy/SeedShop.ts";
 import { createEnemyRegistry } from "./enemies/index.ts";
 import { CombatEffects } from "./effects/CombatEffects.ts";
 import { SoilBurst } from "./effects/SoilBurst.ts";
@@ -21,9 +24,11 @@ import { PlantPlacement } from "./plants/PlantPlacement.ts";
 import { type PlacedPlant, PlantSystem } from "./plants/PlantSystem.ts";
 import { renderPortrait } from "./plants/portrait.ts";
 import { isWebGLAvailable } from "./render/createRenderer.ts";
+import { worldBehindScreenRect } from "./render/screenTarget.ts";
 import { Hud } from "./ui/Hud.ts";
 import { readSafeArea } from "./ui/safeArea.ts";
 import { DevSpawnPanel } from "./ui/DevSpawnPanel.ts";
+import { EnergyCounter } from "./ui/EnergyCounter.ts";
 import { SeedTray } from "./ui/SeedTray.ts";
 import { smoothstep } from "./utils/noise.ts";
 import { CURB_OUTER } from "./world/Environment.ts";
@@ -78,6 +83,9 @@ function boot(container: HTMLElement) {
       requestShadowUpdate: () => game.requestShadowUpdate(),
     }),
   );
+  // Bloom Energy: the bank, and the shop that sells seeds (charged only once planted).
+  const bank = new BloomBank(game.events, ECONOMY_CONFIG.startingEnergy);
+  const shop = game.addSystem(new SeedShop({ bank, plants, registry, events: game.events }));
   const placement = game.addSystem(
     new PlantPlacement({
       plants,
@@ -88,6 +96,7 @@ function boot(container: HTMLElement) {
       events: game.events,
       layout,
       layer: game.layers.overlay,
+      shop,
     }),
   );
 
@@ -154,6 +163,36 @@ function boot(container: HTMLElement) {
   game.addSystem(projectiles);
   game.addSystem(effects);
 
+  // Bloom buds drift down over the lawn; tapping one flies it to the counter.
+  const counter = new EnergyCounter(game.events, bank.balance);
+  const canvas = game.renderer.domElement;
+  const buds = game.addSystem(
+    new BloomBuds({
+      layer: game.layers.effects,
+      bank,
+      events: game.events,
+      area: { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.minZ, maxZ: bounds.maxZ },
+      groundHeight,
+      camera: game.rig.camera,
+      counterTarget: () => {
+        const icon = counter.iconRect();
+        if (!icon) return null;
+        const target = worldBehindScreenRect(game.rig.camera, canvas.getBoundingClientRect(), icon, 7);
+        // Arrive a little smaller than the icon, so it disappears into it.
+        return target && { position: target.position, size: target.size * 0.7 };
+      },
+      audio,
+    }),
+  );
+  interaction.setPressInterceptor((raycaster) => buds.collectAlong(raycaster.ray));
+  // Keyboard: Enter on a tile collects a bud hovering over it first.
+  interaction.beforeTap = (cell, source) => {
+    if (source !== "keyboard" || !cell) return false;
+    const c = layout.cellCenter(cell);
+    return buds.collectNear(c.x, c.z, layout.tileSize * 0.8);
+  };
+  game.addSystem(counter);
+
   const hud = new Hud(container, game.events, {
     describeTile: (tile) => plants.at(tile)?.species.name ?? null,
     speciesName: (id) => registry.get(id)?.name ?? id,
@@ -172,7 +211,14 @@ function boot(container: HTMLElement) {
     },
   });
   const tray = new SeedTray(registry.list(), (id) => placement.toggle(id), game.events);
-  hud.mount(tray.root);
+  const seedBank = document.createElement("div");
+  seedBank.className = "seed-bank";
+  seedBank.append(counter.root, tray.root);
+  hud.mount(seedBank);
+  // Cards follow the shop: price affordability and regrowing.
+  const syncCards = () => tray.sync((id) => shop.status(id));
+  syncCards();
+  game.addSystem({ update: syncCards });
   // TEMPORARY: zombie spawn buttons for testing until enemy waves exist.
   const devPanel = new DevSpawnPanel({
     onSpawn: () => enemies.spawn("wanderer"),
@@ -180,7 +226,11 @@ function boot(container: HTMLElement) {
     events: game.events,
   });
   hud.mount(devPanel.root);
-  game.events.on("plant:placed", ({ speciesId }) => tray.celebrate(speciesId));
+  game.events.on("plant:placed", ({ speciesId, tile }) => {
+    tray.celebrate(speciesId);
+    audio.play("plant", { pan: Math.max(-0.6, Math.min(0.6, tile.center.x / 12)) });
+  });
+  game.events.on("seed:refused", () => audio.play("denied"));
 
   // Keep every tile clear of the HUD panels and of notches / home indicators.
   game.setInsetProvider(() => {
@@ -210,6 +260,7 @@ function boot(container: HTMLElement) {
     markers.animate = !still;
     plants.motion = still ? 0 : 1;
     enemies.motion = still ? 0 : 1;
+    buds.motion = still ? 0 : 1;
   };
   applyMotionPreference();
   motionQuery.addEventListener("change", applyMotionPreference);
@@ -254,6 +305,10 @@ function boot(container: HTMLElement) {
     projectiles,
     effects,
     audio,
+    bank,
+    shop,
+    buds,
+    counter,
     checkClearance,
     /** Renders a species portrait at any size/angle (handy for art review). */
     portrait: (id: string, size = 512, orbit = 0) => renderPortrait(registry.require(id), { size, orbit }),

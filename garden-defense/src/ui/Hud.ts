@@ -21,9 +21,9 @@ const SOUND_OFF = `
 </svg>`;
 
 /**
- * Lightweight DOM overlay: title badge and a tile read-out. It only listens to
- * game events, so it can be swapped for a richer UI (seed tray, resources,
- * wave timer) without touching the 3D code. On short landscape phones it
+ * Lightweight DOM overlay: title badge, a tile read-out and short messages
+ * (planted, refused, tips). It only listens to game events, so it can be
+ * swapped for a richer UI without touching the 3D code. On short landscape phones it
  * switches to a compact single top row so the lawn gets the full height.
  */
 export interface HudOptions {
@@ -49,6 +49,8 @@ export class Hud {
   private selected: TileRecord | null = null;
   private armed: string | null = null;
   private toastTimer = 0;
+  private budTipShown = false;
+  private budsCollected = 0;
   private readonly unsubscribe: (() => void)[] = [];
   private readonly soundButton: HTMLButtonElement | null = null;
 
@@ -120,6 +122,22 @@ export class Hud {
       events.on("plant:rejected", ({ reason }) => {
         this.show(reason === "occupied" ? "That tile already has a plant" : "Nothing can grow there", "warn");
       }),
+      events.on("seed:refused", ({ speciesId, reason, cost }) => {
+        const name = this.name(speciesId);
+        if (reason === "cooldown") this.show(`${name} is still regrowing`, "warn");
+        else this.show(`Not enough Bloom Energy · ${name} costs ${cost}`, "warn");
+      }),
+      events.on("bloom:collected", () => {
+        this.budsCollected++;
+      }),
+      // The first bud of a game gets a one-time tip, unless it has already been found.
+      events.on("bloom:spawned", () => {
+        if (this.budTipShown) return;
+        this.budTipShown = true;
+        window.setTimeout(() => {
+          if (this.budsCollected === 0) this.show("Tap the glowing Bloom bud to collect energy", "tip", 3200);
+        }, 1600);
+      }),
     );
     this.render();
   }
@@ -184,14 +202,15 @@ export class Hud {
     return this.options.speciesName?.(speciesId) ?? speciesId;
   }
 
-  private show(message: string, tone: "good" | "warn"): void {
+  private show(message: string, tone: "good" | "warn" | "tip", ms = 1900): void {
     this.toast.textContent = message;
     this.toast.dataset.tone = tone;
+    this.toast.style.setProperty("--toast-ms", `${ms}ms`);
     this.toast.classList.remove("toast-show");
     void this.toast.offsetWidth; // restart the entrance animation
     this.toast.classList.add("toast-show");
     window.clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.toast.classList.remove("toast-show"), 1900);
+    this.toastTimer = window.setTimeout(() => this.toast.classList.remove("toast-show"), ms);
   }
 
   private render(): void {
@@ -212,7 +231,7 @@ export class Hud {
       this.readoutValue.textContent = where(tile);
       return;
     }
-    this.hint.textContent = "Pick a seed card (or press 1), then tap a tile · Arrow keys move · Esc cancels";
+    this.hint.textContent = "Tap glowing buds for Bloom Energy · Pick a seed card (or press 1), then tap a tile · Esc cancels";
     // Hover wins while pointing, so the player can compare with the selection.
     const tile = this.hovered ?? this.selected;
     const mode = this.hovered ? "hover" : this.selected ? "selected" : "idle";

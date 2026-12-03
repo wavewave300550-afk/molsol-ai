@@ -12,9 +12,86 @@ branding).
   (spawned with temporary test buttons).
 - **Phase 4:** combat. Seed Blasters shoot seeds down their lane; Wanderers
   stop at plants and eat them; both sides react, deteriorate and get defeated.
+- **Phase 5:** **Bloom Energy**. Glowing buds drift down over the lawn; tap
+  them to collect energy, and spend it on seeds, which regrow after planting.
 
-There are still no resource costs or enemy waves (zombies come from the
-temporary test buttons), and only one plant and one zombie type.
+There are still no enemy waves or levels (zombies come from the temporary
+test buttons), and only one plant and one zombie type.
+
+## Bloom Energy
+
+| | |
+|---|---|
+| Starting energy | 200 |
+| A Bloom bud appears | every 7 s (the first one 7 s in) |
+| Each bud is worth | 25 |
+| An uncollected bud fades after | 12 s |
+| Seed Blaster costs | 100 |
+| Seed card regrows for | 5 s after planting |
+
+- **Bloom buds:**
+  - **Look:** a plump bud, leaf green at the base and warm gold at the tips.
+    Its petals are just parting to show a pale glowing tip. Curled sepals and
+    a stem curl hang underneath.
+  - **Motion:** loose petals circle it. It drifts down from the sky like a
+    seed on the breeze, then hovers, bobbing and turning.
+  - **Glow:** it pulses with a soft halo that shows through foliage in front
+    of it. It casts a pool of warm light on the lawn and sheds rising pollen
+    motes.
+- **Collecting:**
+  - **How:** tap or click a bud. Swiping across buds with a finger down also
+    works. The tap target is generous, and buds are collected on press, not
+    release, so moving targets are easy to catch. A bud over a plant or tile
+    takes the tap first.
+  - **Flight:** the bud pops with a ring of sparkles and swoops to the counter
+    in about 0.7 s. The path is planned on screen (a hop up, then a curve into
+    the icon), so it visibly heads for the counter the whole way. It shrinks to
+    the icon's size and disappears into it.
+  - **Banking:** the energy is added when the bud arrives. A bud that is
+    already flying is never lost, even if its 12 s run out mid-flight.
+  - **Keyboard:** Enter on a tile collects a bud hovering over it.
+- **Expiring:** for its last 3 seconds a bud's glow blinks softly. Then its
+  petals flutter down and it shrinks away.
+- **Buying seeds:** picking a card and tapping a tile goes through the seed
+  shop (`economy/SeedShop.ts`):
+  - the card must be regrown and affordable, or it can't be picked up;
+  - the plant system then tries to place the plant;
+  - only once the plant is in the ground is the price taken and the card's
+    5 s regrow started.
+
+  So a taken tile, an unplantable tile or a refused pick costs nothing, and
+  the bank can never go negative. A seed in hand that can no longer be paid
+  for goes back to the tray.
+- **Counter:**
+  - **Look:** it sits at the head of the seed tray: a glowing bud icon above
+    a chunky number. On phones in landscape it tops the left-hand column.
+  - **Animation:** the number rolls to its new value. Gains make the icon pop
+    with a green "+25", and spending shows an amber "−100".
+  - **Feedback:** the icon brightens while a collected bud is on its way.
+    Trying to buy something too expensive shakes the counter in red.
+  - **Accessibility:** screen readers hear only the settled balance.
+- **Seed cards:**
+  - **Price:** each card shows its price next to a small bud icon.
+  - **Not affordable:** the card is desaturated and its price turns red.
+  - **Regrowing:** a dusky veil covers the card and drains away from the
+    bottom up, with a bright edge, as it recharges. A shine sweeps across
+    when it's ready.
+  - **Refusals:** unavailable cards stay tappable, so the player is told why.
+    The card shakes and a short message says "Not enough Bloom Energy ·
+    Seed Blaster costs 100" or "Seed Blaster is still regrowing".
+- **Sound:**
+  - a sparkly rising chime when a bud is caught;
+  - a soft "plink" as it lands in the counter;
+  - a faint airy twinkle when a bud appears;
+  - a soil "thup" with a leafy rustle when a seed is planted;
+  - a gentle "bonk-bonk" when a card can't be used.
+
+  These are synthesised like the combat sounds and respect the mute switch.
+- **Battlefield:** nothing numeric ever appears on the battlefield. The
+  "+25" / "−100" tags live on the HUD counter only.
+- **Onboarding:** the first bud of a game gets a one-time tip ("Tap the
+  glowing Bloom bud to collect energy") if the player hasn't caught it within
+  a couple of seconds.
 
 ## Combat
 
@@ -197,9 +274,11 @@ meshes.
 ### Planting
 
 - **Pick a seed:** tap or click the **Seed Blaster** card, or press `1`. The
-  card shows a rendered portrait of the plant. On desktop it sits in the top
-  tray; on phones in landscape it sits in a column down the left edge, over
-  the house, never over the lawn.
+  card shows a rendered portrait of the plant and its price. On desktop it
+  sits in the top tray, next to the energy counter; on phones in landscape
+  both sit in a column down the left edge, over the house, never over the
+  lawn. A card you can't afford, or one still regrowing, can't be picked up
+  (see Bloom Energy).
 - **Preview:** a translucent, true-colour preview follows the pointer over
   empty tiles. The hover frame turns green ("Plant here") or red ("Taken").
 - **Plant:** tap, click or press Enter on an empty tile. The plant always
@@ -207,7 +286,8 @@ meshes.
 - **Taken tile:** you can't plant on a tile that already has a plant. The tile
   shakes, flashes and says so.
 - **Cancel:** tap the card again, tap outside the lawn, or press Esc.
-- **After planting:** the card goes back down, ready for the next pick.
+- **After planting:** the price is paid, and the card goes back down and
+  regrows for 5 seconds before it can be picked up again.
 
 ## What's in the scene
 
@@ -307,6 +387,16 @@ Node 22.18+ is needed (the tests run TypeScript directly with `node --test`).
   - In a worst-case brawl (45 plants, 15 zombies, 40 seeds in the air), all
     game logic takes about 0.5 ms per frame; the combat rules themselves take
     about 0.11 ms.
+- **Bloom buds:**
+  - every bud shares five instanced meshes: bodies, orbiting petals, halos,
+    light pools and pollen motes, plus a petal-confetti pool used only when
+    one pops or fades;
+  - four buds on the lawn add 5 draw calls;
+  - buds cast no shadows, so they never trigger shadow-map redraws;
+  - the bud system takes about 0.05 ms per frame, measured with a full lawn
+    and 15 zombies fighting;
+  - the HUD touches the DOM only when a value it shows changes. The
+    cooldown veil is one CSS variable on one card.
 - **Zombies:**
   - one skinned draw call each, with shared geometry;
   - shadows refresh 15 times a second while zombies walk;
@@ -359,9 +449,14 @@ src/
     Health.ts            Hidden hit points (clamped, never negative, no damage after defeat)
     CombatSystem.ts      Targeting, firing cadence, blocking, bite timing, hit resolution
     ProjectileSystem.ts  Instanced seeds, swept lane-only collision, removal
+  economy/
+    BloomBank.ts         The player's Bloom Energy (whole numbers, never negative, events)
+    SeedShop.ts          Prices, regrow timers, pay-only-after-planting purchases
+    BloomBuds.ts         Bud spawning, hovering, tap/swipe picking, flight to the counter, expiry
+    budArt.ts            Bud body, floating petal and glow texture geometry
   audio/
     AudioEngine.ts       Web Audio: unlock on first gesture, rate limits, mute
-    sfx.ts               Synthesised shoot / impact / bite / defeat sounds
+    sfx.ts               Synthesised combat, collect, planting and refusal sounds
   plants/
     types.ts             PlantSpecies / PlantModel contracts (incl. combat stats and hooks)
     PlantRegistry.ts     Species catalogue (index.ts registers Seed Blaster)
@@ -386,13 +481,17 @@ src/
   geometry/PartBuilder.ts  Merges coloured parts (with sway/skin data) into one mesh
   geometry/primitives.ts   Tapered capsules, ragged cuffs, ellipsoid placement
   render/portrait.ts     Offscreen renders for cards and art review
+  render/screenTarget.ts Finds the 3D point behind a HUD element (where buds fly to)
   debug/fieldClearance.ts  Proves decorations never cover a tile
-  ui/                    HUD (event-driven), seed tray, safe-area probe
+  ui/                    HUD (event-driven), energy counter, seed tray (prices, regrow veil),
+                         Bloom icon, safe-area probe
 tests/                   Grid maths, tile records, baking, ribbons, clearance, events,
                          Seed Blaster model, plant system rules, Wanderer model,
                          enemy movement (centring, frame-rate independence, removal),
                          combat (hit counts, lanes, sweeps, bite timing, tile freeing,
-                         no double damage, five lanes, 12–144 fps, defeat cleanup)
+                         no double damage, five lanes, 12–144 fps, defeat cleanup),
+                         economy (bank, pay-after-planting, refusals, regrow timing,
+                         bud schedule, expiry, collection, flight, picking)
 ```
 
 ## Where the next phases plug in
@@ -419,9 +518,16 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
 
   They carry lanes and ids, never anything meant for display. `combat.stats`
   keeps running totals for debugging.
-- **Costs and cooldowns:** gate `PlantPlacement.arm()` and decorate the cards
-  in `ui/SeedTray.ts`. `plant:placed` / `plant:rejected` events already carry
-  the tile and species.
+- **Prices for new plants:** a species' `seed: { cost, cooldown }` is all the
+  shop and the cards need.
+- **Other energy sources** (say, a plant that grows buds): call
+  `buds.spawn({ x, z })` for a bud at a spot, or `bank.earn(n)` directly.
+- **Economy events:**
+  - `energy:changed` (balance, delta, reason);
+  - `bloom:spawned`, `bloom:collected`, `bloom:banked`, `bloom:expired`;
+  - `seed:purchased`, `seed:refused`, `seed:ready`.
+
+  The tuning numbers live in `ECONOMY_CONFIG` in `config.ts`.
 - **Enemies:** each lane has a route in `environment.lanes[row]`. Its `path`
   runs from the road, through the gate, along the edge walk, into the lane
   and on to the house. Add enemy meshes to `game.layers.enemies`.
@@ -435,7 +541,7 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
   clear of itself.
 
 `window.sproutSiege` exposes the game, layout, model, plants, placement,
-registry, enemies, combat, projectiles, effects, audio, environment and
-`checkClearance()` for console debugging,
+registry, enemies, combat, projectiles, effects, audio, bank, shop, buds,
+counter, environment and `checkClearance()` for console debugging,
 plus two close-up renderers for art review: `portrait(id, size, orbit)` and
 `enemyPortrait(id, size, orbit, gait)`.

@@ -58,3 +58,17 @@ export const INTERACTION_CONFIG = {
 
 /** Seed for all decoration placement so the scene is identical on every load. */
 export const SCENERY_SEED = 20261130;
+
+/** Bloom Energy: the resource plants are bought with. */
+export const ECONOMY_CONFIG = {
+  /** Energy in the bank when a game starts. */
+  startingEnergy: 200,
+  bud: {
+    /** Energy each collected Bloom bud adds. */
+    value: 25,
+    /** Seconds between buds appearing over the lawn. */
+    interval: 7,
+    /** Seconds an uncollected bud lasts before it fades away. */
+    lifetime: 12,
+  },
+} as const;

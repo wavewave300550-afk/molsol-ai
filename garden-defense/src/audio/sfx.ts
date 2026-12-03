@@ -7,7 +7,7 @@ export interface SfxContext {
   pitch: number;
 }
 
-export type SfxName = "shoot" | "impact" | "bite" | "plantDeath" | "zombieDeath";
+export type SfxName = "shoot" | "impact" | "bite" | "plantDeath" | "zombieDeath" | "collect" | "energyIn" | "budAppear" | "denied" | "plant";
 
 /** A short envelope: quick attack, exponential decay. */
 function envelope(g: GainNode, at: number, peak: number, attack: number, decay: number): void {
@@ -107,5 +107,42 @@ export const SFX: Record<SfxName, (s: SfxContext) => number> = {
     tone(s, "sine", 110, 40, 0.55, 0.003, 0.22, s.at + 0.85);
     noiseBurst(s, "lowpass", 700, 0.7, 0.4, 0.003, 0.18, s.at + 0.85);
     return 1.1;
+  },
+  /** A bright, rising sparkle-chime: a Bloom bud plucked out of the air. */
+  collect(s) {
+    tone(s, "sine", 620, 1240, 0.3, 0.005, 0.12);
+    tone(s, "triangle", 1319, 1319, 0.2, 0.004, 0.26, s.at + 0.045);
+    tone(s, "triangle", 1976, 1976, 0.16, 0.004, 0.32, s.at + 0.095);
+    tone(s, "sine", 2637, 2637, 0.09, 0.004, 0.38, s.at + 0.14);
+    noiseBurst(s, "highpass", 6500, 0.7, 0.07, 0.01, 0.28);
+    return 0.56;
+  },
+  /** A soft, warm "plink" as the energy lands in the counter. */
+  energyIn(s) {
+    tone(s, "sine", 784, 784, 0.16, 0.003, 0.14);
+    tone(s, "sine", 1568, 1568, 0.14, 0.003, 0.2, s.at + 0.03);
+    tone(s, "triangle", 2349, 2349, 0.05, 0.003, 0.18, s.at + 0.05);
+    return 0.3;
+  },
+  /** A faint airy twinkle when a bud appears, so it is noticed without nagging. */
+  budAppear(s) {
+    noiseBurst(s, "bandpass", 4200, 2.2, 0.05, 0.16, 0.36);
+    tone(s, "sine", 2093, 2349, 0.045, 0.09, 0.42);
+    tone(s, "sine", 3136, 3136, 0.025, 0.05, 0.3, s.at + 0.12);
+    return 0.62;
+  },
+  /** A gentle "bonk-bonk": that seed can't be used yet. */
+  denied(s) {
+    tone(s, "triangle", 300, 220, 0.26, 0.004, 0.1);
+    tone(s, "triangle", 235, 165, 0.24, 0.004, 0.13, s.at + 0.12);
+    return 0.3;
+  },
+  /** A soft soil "thup", a leafy rustle and a little sprout pop: a seed going in. */
+  plant(s) {
+    tone(s, "sine", 190, 70, 0.48, 0.004, 0.16);
+    noiseBurst(s, "lowpass", 900, 0.7, 0.32, 0.003, 0.12);
+    noiseBurst(s, "bandpass", 3000, 0.9, 0.11, 0.02, 0.18, s.at + 0.06);
+    tone(s, "sine", 880, 1320, 0.1, 0.004, 0.08, s.at + 0.11);
+    return 0.36;
   },
 };

@@ -6,6 +6,7 @@ import type { GridInteraction } from "../grid/GridInteraction.ts";
 import type { CellCoord, GridLayout } from "../grid/GridLayout.ts";
 import type { GridView } from "../grid/GridView.ts";
 import type { TileMarkers } from "../grid/TileMarkers.ts";
+import type { SeedShop } from "../economy/SeedShop.ts";
 import { damp } from "../utils/math.ts";
 import type { PlantRegistry } from "./PlantRegistry.ts";
 import type { PlantSystem } from "./PlantSystem.ts";
@@ -21,6 +22,12 @@ export interface PlantPlacementOptions {
   layout: GridLayout;
   /** Where the placement preview ("ghost") is drawn. */
   layer: Object3D;
+  /**
+   * Pays for seeds. With a shop, a card can only be picked up when it is
+   * affordable and regrown, and planting goes through the shop (charged only
+   * once the plant is in the ground). Without one, planting is free.
+   */
+  shop?: Pick<SeedShop, "request" | "check" | "buy">;
   keyboardTarget?: Window | HTMLElement;
 }
 
@@ -31,7 +38,8 @@ export interface PlantPlacementOptions {
  *    green frame (plantable) or red frame (taken);
  * 3. tap/click/Enter on a tile plants it; a taken tile shakes and says no.
  * Tapping off the lawn or pressing Esc puts the seed back. When nothing is
- * armed, tapping a plant pokes it.
+ * armed, tapping a plant pokes it. With a shop, unaffordable or regrowing
+ * seeds can't be picked up, and the seed is paid for only once it is planted.
  */
 export class PlantPlacement implements System {
   private readonly o: PlantPlacementOptions;
@@ -71,6 +79,8 @@ export class PlantPlacement implements System {
   arm(speciesId: string | null): void {
     if (speciesId && !this.o.registry.get(speciesId)) return;
     if (speciesId === this.armedId) return;
+    // Not enough energy, or the card is still regrowing: the shop tells the player.
+    if (speciesId && this.o.shop && !this.o.shop.request(speciesId)) return;
     this.armedId = speciesId;
     if (speciesId) this.ensureGhost(speciesId);
     this.o.events.emit("seed:armed", { speciesId });
@@ -82,6 +92,8 @@ export class PlantPlacement implements System {
   }
 
   update(dt: number, elapsed: number): void {
+    // A seed in hand that can no longer be paid for goes back in the tray.
+    if (this.armedId && this.o.shop?.check(this.armedId)) this.arm(null);
     this.ghostAlpha = damp(this.ghostAlpha, this.ghostVisible ? 1 : 0, 14, dt);
     if (!this.ghost) return;
     const root = this.ghost.model.root;
@@ -110,12 +122,14 @@ export class PlantPlacement implements System {
       this.arm(null); // tapped off the lawn: put the seed back
       return true;
     }
-    const result = plants.plant(this.armedId, cell);
+    const result = this.o.shop ? this.o.shop.buy(this.armedId, cell) : plants.plant(this.armedId, cell);
     if (result.ok) {
       // The real plant takes over from the preview immediately.
       this.ghostAlpha = 0;
       if (this.ghost) this.ghost.model.root.visible = false;
       this.arm(null);
+    } else if (result.reason === "energy" || result.reason === "cooldown") {
+      this.arm(null); // can't pay any more: the seed goes back
     } else {
       this.o.view.shake(cell);
     }

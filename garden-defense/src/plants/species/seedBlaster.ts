@@ -816,6 +816,7 @@ export const SEED_BLASTER: PlantSpecies = {
     maxHealth: 100,
     attack: { damage: 20, interval: 1.5, projectileSpeed: 11 },
   },
+  seed: { cost: 100, cooldown: 5 },
   hitVolumes: [new Box3(new Vector3(-0.2, 0.65, -0.38), new Vector3(1.2, 1.6, 0.38)), new Box3(new Vector3(-0.5, 0, -0.5), new Vector3(0.5, 0.7, 0.5))],
   portrait: {
     camera: new Vector3(2.0, 1.75, 3.0),

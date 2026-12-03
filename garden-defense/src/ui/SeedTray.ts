@@ -1,17 +1,34 @@
 import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
+import type { SeedStatus } from "../economy/SeedShop.ts";
 import type { PlantSpecies } from "../plants/types.ts";
+import { bloomIcon } from "./bloomIcon.ts";
+
+type CardState = "ready" | "cooldown" | "expensive";
+
+interface Card {
+  readonly el: HTMLButtonElement;
+  readonly species: PlantSpecies;
+  readonly index: number;
+  state: CardState | null;
+  recharge: number;
+}
 
 /**
  * The row of seed cards along the top of the screen. Each card shows a
- * rendered portrait of its plant; tapping a card picks the seed up (and
- * tapping it again puts it back). The tray only talks through callbacks and
- * events, so a future cost/cooldown system can decorate the cards.
+ * rendered portrait of its plant and its price in Bloom Energy; tapping a
+ * card picks the seed up (and tapping it again puts it back).
+ *
+ * Cards mirror the shop: a card the player can't afford is dimmed with its
+ * price in red, and after planting a dusky veil covers the card and drains
+ * away as it regrows, finishing with a little shine. Unavailable cards stay
+ * tappable so the player gets told why (a shake and a message).
  */
 export class SeedTray {
   readonly root: HTMLElement;
-  private readonly cards = new Map<string, HTMLButtonElement>();
-  private readonly off: () => void;
+  private readonly cards = new Map<string, Card>();
+  private readonly off: (() => void)[];
+  private readonly timers = new Map<string, number>();
 
   constructor(species: readonly PlantSpecies[], onToggle: (speciesId: string) => void, events: EventBus<GameEvents>) {
     this.root = document.createElement("div");
@@ -19,29 +36,53 @@ export class SeedTray {
     this.root.setAttribute("role", "toolbar");
     this.root.setAttribute("aria-label", "Seeds");
     species.forEach((s, i) => {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "seed-card";
-      card.id = `seed-${s.id}`;
-      card.dataset.species = s.id;
-      card.setAttribute("aria-pressed", "false");
-      card.title = `${s.name}: ${s.blurb} Pick it up, then tap an empty tile.`;
-      card.innerHTML = `
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "seed-card";
+      el.id = `seed-${s.id}`;
+      el.dataset.species = s.id;
+      el.setAttribute("aria-pressed", "false");
+      el.title = `${s.name} (${s.seed.cost} Bloom Energy): ${s.blurb} Pick it up, then tap an empty tile.`;
+      el.innerHTML = `
         <span class="seed-card-art" aria-hidden="true"><span class="seed-card-loading"></span></span>
         <span class="seed-card-name">${s.name}</span>
+        <span class="seed-card-price" aria-hidden="true">${bloomIcon("mini")}<span class="seed-card-cost">${s.seed.cost}</span></span>
+        <span class="seed-card-veil" aria-hidden="true"></span>
         <span class="seed-card-key" aria-hidden="true">${i + 1}</span>`;
-      card.addEventListener("click", () => onToggle(s.id));
+      el.addEventListener("click", () => onToggle(s.id));
+      const card: Card = { el, species: s, index: i, state: null, recharge: 1 };
       this.cards.set(s.id, card);
-      this.root.appendChild(card);
+      this.root.appendChild(el);
+      this.apply(card, "ready", 1);
     });
-    this.off = events.on("seed:armed", ({ speciesId }) => {
-      for (const [id, card] of this.cards) card.setAttribute("aria-pressed", String(id === speciesId));
-    });
+    this.off = [
+      events.on("seed:armed", ({ speciesId }) => {
+        for (const [id, card] of this.cards) card.el.setAttribute("aria-pressed", String(id === speciesId));
+      }),
+      events.on("seed:refused", ({ speciesId }) => this.deny(speciesId)),
+    ];
+  }
+
+  /**
+   * Brings the cards up to date with the shop. Cheap enough to call every
+   * frame: the DOM is only touched when something visible changes.
+   */
+  sync(status: (speciesId: string) => SeedStatus): void {
+    for (const card of this.cards.values()) {
+      const s = status(card.species.id);
+      const state: CardState = s.cooldownLeft > 0 ? "cooldown" : s.affordable ? "ready" : "expensive";
+      this.apply(card, state, s.recharge);
+    }
+  }
+
+  /** The state a card is showing (for tests and the console). */
+  stateOf(speciesId: string): CardState | null {
+    return this.cards.get(speciesId)?.state ?? null;
   }
 
   /** Puts the rendered portrait on a card. */
   setPortrait(speciesId: string, url: string): void {
-    const art = this.cards.get(speciesId)?.querySelector(".seed-card-art");
+    const art = this.cards.get(speciesId)?.el.querySelector(".seed-card-art");
     if (!art) return;
     const img = document.createElement("img");
     img.alt = "";
@@ -53,14 +94,52 @@ export class SeedTray {
   /** A quick celebratory bounce after planting. */
   celebrate(speciesId: string): void {
     const card = this.cards.get(speciesId);
-    if (!card) return;
-    card.classList.remove("seed-card-planted");
-    void card.offsetWidth; // restart the animation
-    card.classList.add("seed-card-planted");
+    if (card) this.restart(card.el, "seed-card-planted", 560);
+  }
+
+  /** A "no" shake for a card that can't be used yet. */
+  deny(speciesId: string): void {
+    const card = this.cards.get(speciesId);
+    if (card) this.restart(card.el, "seed-card-denied", 420);
   }
 
   dispose(): void {
-    this.off();
+    this.off.forEach((f) => f());
+    for (const t of this.timers.values()) window.clearTimeout(t);
     this.root.remove();
+  }
+
+  private apply(card: Card, state: CardState, recharge: number): void {
+    const el = card.el;
+    if (state === "cooldown" && Math.abs(recharge - card.recharge) > 0.004) {
+      card.recharge = recharge;
+      el.style.setProperty("--recharge", recharge.toFixed(3));
+    }
+    if (state === card.state) return;
+    const wasCooling = card.state === "cooldown";
+    card.state = state;
+    el.dataset.state = state;
+    el.setAttribute("aria-disabled", String(state !== "ready"));
+    const { name, seed } = card.species;
+    const why = state === "cooldown" ? ", regrowing" : state === "expensive" ? ", not enough Bloom Energy" : "";
+    el.setAttribute("aria-label", `${name}, ${seed.cost} Bloom Energy${why}. Key ${card.index + 1}.`);
+    if (state !== "cooldown") {
+      card.recharge = 1;
+      el.style.setProperty("--recharge", "1");
+    }
+    // Finished regrowing: a shine runs across the card.
+    if (wasCooling && state !== "cooldown") this.restart(el, "seed-card-regrown", 700);
+  }
+
+  private restart(el: HTMLElement, className: string, ms: number): void {
+    el.classList.remove(className);
+    void el.offsetWidth; // restart the animation
+    el.classList.add(className);
+    const key = `${el.id}|${className}`;
+    window.clearTimeout(this.timers.get(key));
+    this.timers.set(
+      key,
+      window.setTimeout(() => el.classList.remove(className), ms),
+    );
   }
 }

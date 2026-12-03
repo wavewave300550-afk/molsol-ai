@@ -22,12 +22,18 @@ export class TilePicker {
   private readonly ndc = new Vector2();
   private readonly hit = new Vector3();
   private readonly plane: Plane;
-  private press: { id: number; x: number; y: number; moved: boolean } | null = null;
+  private press: { id: number; x: number; y: number; moved: boolean; grabbed: boolean } | null = null;
   /**
    * Optional picker for things standing on tiles (plants). It is asked first,
    * so tapping a plant's head picks that plant's tile, not the tile behind it.
    */
   objectPicker: ((raycaster: Raycaster) => CellCoord | null) | null = null;
+  /**
+   * Gets first look at every press (and at the pointer while it is held
+   * down, so a swipe can sweep things up). Return true when something was
+   * grabbed, e.g. a collectible: that press then never becomes a tile tap.
+   */
+  pressInterceptor: ((raycaster: Raycaster) => boolean) | null = null;
   private readonly abort = new AbortController();
 
   private readonly element: HTMLElement;
@@ -51,10 +57,7 @@ export class TilePicker {
 
   /** Cell under a point in client (CSS pixel) coordinates. */
   cellAtClient(clientX: number, clientY: number): CellCoord | null {
-    const rect = this.element.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
-    this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
-    this.raycaster.setFromCamera(this.ndc, this.camera);
+    if (!this.aim(clientX, clientY)) return null;
     const object = this.objectPicker?.(this.raycaster);
     if (object) return object;
     if (!this.raycaster.ray.intersectPlane(this.plane, this.hit)) return null;
@@ -65,11 +68,27 @@ export class TilePicker {
     this.abort.abort();
   }
 
+  /** Points the raycaster through a client (CSS pixel) position. */
+  private aim(clientX: number, clientY: number): boolean {
+    const rect = this.element.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+    this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    return true;
+  }
+
+  /** Offers the pointer position to the press interceptor. */
+  private intercept(clientX: number, clientY: number): boolean {
+    return !!this.pressInterceptor && this.aim(clientX, clientY) && this.pressInterceptor(this.raycaster);
+  }
+
   private readonly onMove = (e: PointerEvent): void => {
     if (this.press && this.press.id === e.pointerId) {
       const dx = e.clientX - this.press.x;
       const dy = e.clientY - this.press.y;
       if (dx * dx + dy * dy > INTERACTION_CONFIG.tapSlop ** 2) this.press.moved = true;
+      // Swiping over a collectible while pressed grabs it too.
+      if (this.intercept(e.clientX, e.clientY)) this.press.grabbed = true;
     }
     // Touch has no hover; only track it while the finger is down.
     if (e.pointerType === "touch" && !this.press) return;
@@ -78,15 +97,17 @@ export class TilePicker {
 
   private readonly onDown = (e: PointerEvent): void => {
     if (e.button !== 0) return;
-    this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-    this.hover(this.cellAtClient(e.clientX, e.clientY));
+    // Collect on press, not release: floating things are easier to catch.
+    const grabbed = this.intercept(e.clientX, e.clientY);
+    this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, grabbed };
+    if (!grabbed) this.hover(this.cellAtClient(e.clientX, e.clientY));
   };
 
   private readonly onUp = (e: PointerEvent): void => {
     const press = this.press;
     this.press = null;
     if (!press || press.id !== e.pointerId) return;
-    if (!press.moved) this.handlers.onTap(this.cellAtClient(e.clientX, e.clientY));
+    if (!press.moved && !press.grabbed) this.handlers.onTap(this.cellAtClient(e.clientX, e.clientY));
     if (e.pointerType === "touch") this.hover(null);
   };
 

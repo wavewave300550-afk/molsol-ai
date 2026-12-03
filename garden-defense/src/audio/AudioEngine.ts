@@ -16,6 +16,11 @@ const MIN_GAP: Record<SfxName, number> = {
   bite: 0.06,
   plantDeath: 0.15,
   zombieDeath: 0.15,
+  collect: 0.05,
+  energyIn: 0.07,
+  budAppear: 0.5,
+  denied: 0.25,
+  plant: 0.1,
 };
 const MAX_VOICES = 14;
 
@@ -34,7 +39,7 @@ export class AudioEngine {
   private voices = 0;
   private mutedState = false;
   /** How many sounds were actually started (for tests and diagnostics). */
-  readonly stats: Record<SfxName, number> = { shoot: 0, impact: 0, bite: 0, plantDeath: 0, zombieDeath: 0 };
+  readonly stats = Object.fromEntries(Object.keys(SFX).map((name) => [name, 0])) as Record<SfxName, number>;
   private readonly abort = new AbortController();
   private readonly volume: number;
 

@@ -1,5 +1,7 @@
 import type { CellCoord } from "../grid/GridLayout.ts";
 import type { TileRecord } from "../grid/GridModel.ts";
+import type { EnergyReason } from "../economy/BloomBank.ts";
+import type { SeedRefusal } from "../economy/SeedShop.ts";
 import type { PlantRejection } from "../plants/types.ts";
 
 /**
@@ -39,4 +41,20 @@ export interface GameEvents {
   "enemy:damaged": { id: number; row: number; amount: number };
   /** An enemy was defeated (its death animation is starting). */
   "enemy:died": { id: number; speciesId: string; row: number };
+  /** The Bloom Energy balance changed (never negative). */
+  "energy:changed": { balance: number; delta: number; reason: EnergyReason };
+  /** A Bloom bud appeared over the lawn (world position of where it will hover). */
+  "bloom:spawned": { id: number; x: number; z: number };
+  /** The player grabbed a Bloom bud; it is flying to the energy counter. */
+  "bloom:collected": { id: number; value: number };
+  /** A collected bud reached the counter and its energy was added. */
+  "bloom:banked": { id: number; value: number };
+  /** A Bloom bud nobody collected faded away. */
+  "bloom:expired": { id: number };
+  /** A seed was paid for: the plant is in the ground and the card starts regrowing. */
+  "seed:purchased": { speciesId: string; cost: number; tile: TileRecord };
+  /** A seed card could not be used (not enough energy, or still regrowing). */
+  "seed:refused": { speciesId: string; reason: SeedRefusal; cost: number; balance: number };
+  /** A seed card finished regrowing. */
+  "seed:ready": { speciesId: string };
 }

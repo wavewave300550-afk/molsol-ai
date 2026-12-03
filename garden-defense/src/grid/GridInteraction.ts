@@ -48,6 +48,11 @@ export class GridInteraction {
    * planting a seed) so it does not also change the selection.
    */
   tapHandler: ((cell: CellCoord | null, source: GameEvents["tile:select"]["source"]) => boolean) | null = null;
+  /**
+   * Asked before the tap handler (e.g. to collect something hovering over the
+   * tile with the keyboard). Return true to consume the tap.
+   */
+  beforeTap: ((cell: CellCoord | null, source: GameEvents["tile:select"]["source"]) => boolean) | null = null;
   private readonly abort = new AbortController();
 
   private readonly options: GridInteractionOptions;
@@ -67,8 +72,17 @@ export class GridInteraction {
     this.picker.objectPicker = picker;
   }
 
+  /**
+   * Lets something floating above the field (collectibles) grab presses
+   * before they reach tiles and plants.
+   */
+  setPressInterceptor(interceptor: TilePicker["pressInterceptor"]): void {
+    this.picker.pressInterceptor = interceptor;
+  }
+
   /** A tap or Enter on a cell: offered to the tap handler, otherwise selects it. */
   activate(cell: CellCoord | null, source: GameEvents["tile:select"]["source"]): void {
+    if (this.beforeTap?.(cell, source)) return;
     if (this.tapHandler?.(cell, source)) return;
     this.select(cell, source);
   }

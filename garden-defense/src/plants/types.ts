@@ -78,6 +78,16 @@ export interface PlantSpecies {
   readonly hitVolumes: readonly Box3[];
   readonly portrait: PortraitFraming;
   readonly combat: PlantCombatStats;
+  /** What the seed costs and how long its card takes to regrow after planting. */
+  readonly seed: PlantSeedStats;
+}
+
+/** Shop numbers for a species' seed card. */
+export interface PlantSeedStats {
+  /** Bloom Energy spent when the plant is successfully placed. */
+  readonly cost: number;
+  /** Seconds before the same seed can be planted again. */
+  readonly cooldown: number;
 }
 
 export type PlantRejection = "occupied" | "not-plantable" | "unknown-species" | "off-grid";
