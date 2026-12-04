@@ -1348,3 +1348,31 @@ body {
     font-size: 16px;
   }
 }
+
+/* Desktop and tablets with six or more plants: when the title, the seeds and the
+   wave meter no longer fit on one row, the seeds take a centred row of their own
+   just below (wrapping on narrow portrait tablets). The camera frames the lawn
+   under whatever the tray covers. */
+@media (min-width: 701px) and (max-width: 1439px) and (min-height: 521px),
+  (min-width: 701px) and (max-width: 1439px) and (orientation: portrait) {
+  .hud:has(.seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"])) {
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto auto 1fr auto auto auto;
+    grid-template-areas:
+      "title . wave"
+      "tray tray tray"
+      ". . ."
+      "rotate rotate rotate"
+      "readout readout readout"
+      "hint hint hint";
+  }
+  .seed-bank:has(.seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"])) {
+    justify-self: center;
+    max-width: 100%;
+    margin-top: -6px;
+  }
+  .seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"]) {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
