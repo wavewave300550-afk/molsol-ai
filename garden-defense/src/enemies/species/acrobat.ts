@@ -32,7 +32,7 @@ import { blobGeometry, paintGradient } from "../../geometry/organic.ts";
 import { type PartOptions, PartBuilder } from "../../geometry/PartBuilder.ts";
 import { onEllipsoid, paintBy, placeAlong, taperedCapsule } from "../../geometry/primitives.ts";
 import { cartoon } from "../../render/materials.ts";
-import { easeInOutSine, window01 } from "../../utils/easing.ts";
+import { clamp01, easeInOutSine, window01 } from "../../utils/easing.ts";
 import { damp } from "../../utils/math.ts";
 import { fbm3, smoothstep, valueNoise3 } from "../../utils/noise.ts";
 import { type EnemyFrame, EnemyModelBase } from "../EnemyModelBase.ts";
@@ -55,8 +55,10 @@ import type { EnemySpecies } from "../types.ts";
  * His act: at the first plant in his way he presents himself ("hup!"),
  * crouches, springs, tucks into a somersault, opens into a split leap at the
  * top... looks down, and belly-flops on the far side. He lies there seeing
- * stars, pushes himself up, dusts off his unitard, twirls his moustache and
- * walks on as if he meant it. Once is enough.
+ * stars, pushes himself up onto his knees, hops up onto his feet, wobbles,
+ * dusts off his unitard, twirls his moustache and walks on as if he meant it.
+ * Once is enough. (While he sprawls and scrambles up, a cheap ground check on
+ * his head, hands, knees and shoes keeps them out of the lawn.)
  *
  * Damage shows on him: the fez flies off, the moustache curls droop and the
  * left half comes unstuck and dangles, the unitard tears (scraps flutter
@@ -171,6 +173,8 @@ const col = (c: ColorRepresentation) => new Color(c);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** Rises from a to b, holds, falls from c to d. */
 const bump = (x: number, a: number, b: number, c: number, d: number) => smoothstep(a, b, x) * (1 - smoothstep(c, d, x));
+/** Fades in over [a, b] and holds until `end` (when the next pose has fully taken over). */
+const hold = (x: number, a: number, b: number, end: number) => (x < end ? smoothstep(a, b, x) : 0);
 const qFrom = (x: number, y: number, z: number) => new Quaternion().setFromEuler(new Euler(x, y, z));
 const qAlong = (dir: Vector3, from = v(0, 0, 1)) => new Quaternion().setFromUnitVectors(from, dir.clone().normalize());
 const mirror = (p: Vector3, s: number) => v(p.x * s, p.y, p.z);
@@ -386,6 +390,44 @@ interface AcrobatAssets {
   loose: Record<LooseKey, BufferGeometry>;
   /** A torn-off scrap of striped unitard. */
   scrap: BufferGeometry;
+  /** Ground probes: the outermost points of his head, hands, knees and shoes (bone-local, xyz triples). */
+  probes: { bone: string; points: Float32Array }[];
+}
+
+/** Bones whose outermost points are kept out of the lawn while he crashes, sprawls and gets up. */
+const PROBE_BONES = ["head", "jaw", "hat", ...["foot", "toe", "curl", "pom", "shin", "forearm", "hand", "fingers"].flatMap((n) => [`${n}L`, `${n}R`])];
+
+/** For each probe bone, the vertices furthest out in 14 directions (rigidly bound ones only). */
+function groundProbes(rig: RigTemplate): AcrobatAssets["probes"] {
+  const g = rig.geometry;
+  const pos = g.getAttribute("position");
+  const si = g.getAttribute("skinIndex");
+  const sw = g.getAttribute("skinWeight");
+  const dirs: Vector3[] = [];
+  for (let x = -1; x <= 1; x++) {
+    for (let y = -1; y <= 1; y++) {
+      for (let z = -1; z <= 1; z++) {
+        const n = Math.abs(x) + Math.abs(y) + Math.abs(z);
+        if (n === 1 || n === 3) dirs.push(v(x, y, z).normalize());
+      }
+    }
+  }
+  return PROBE_BONES.map((name) => {
+    const index = rig.bones.findIndex((spec) => spec.name === name);
+    const at = rig.bones[index]!.at;
+    const best = dirs.map(() => ({ d: Number.NEGATIVE_INFINITY, i: -1 }));
+    for (let i = 0; i < pos.count; i++) {
+      if (si.getX(i) !== index || sw.getX(i) < 0.5) continue;
+      for (let k = 0; k < dirs.length; k++) {
+        const d = dirs[k]!.x * pos.getX(i) + dirs[k]!.y * pos.getY(i) + dirs[k]!.z * pos.getZ(i);
+        if (d > best[k]!.d) best[k] = { d, i };
+      }
+    }
+    const ids = [...new Set(best.filter((b) => b.i >= 0).map((b) => b.i))];
+    const points = new Float32Array(ids.length * 3);
+    ids.forEach((i, k) => points.set([pos.getX(i) - at.x, pos.getY(i) - at.y, pos.getZ(i) - at.z], k * 3));
+    return { bone: name, points };
+  });
 }
 
 /** Dust puffs (bones under the root), in model space. */
@@ -949,7 +991,8 @@ function buildRig(): AcrobatAssets {
   const tmp = new Color();
   paint(scrapG, (p, out) => out.copy(unitard(v(0, p.x * 1.4 + 0.5, 0), tmp)));
   const scrap = new PartBuilder().add(scrapG).build();
-  return { rig: r.build(), loose: pieces, scrap };
+  const rig = r.build();
+  return { rig, loose: pieces, scrap, probes: groundProbes(rig) };
 }
 
 // --- Model ---------------------------------------------------------------------------------
@@ -972,8 +1015,13 @@ const LOSE_AT = {
 } as const;
 type Fidget = "none" | "bow" | "twirl" | "cartwheel" | "juggle";
 const FIDGET_LENGTH: Record<Fidget, number> = { none: 0, bow: 1.5, twirl: 1.35, cartwheel: 1.7, juggle: 2.1 };
+/** Seconds after `vault()` when his feet leave the lawn, and how high the spring has lifted him by takeoff. */
+const PUSH_OFF = 0.36;
+const SPRING_UP = 0.45;
+/** How far the pointed toes of the launch pose lift him. */
+const TIPTOE = 0.12;
 /** The leap: crouch and spring, fly, then crash-land and pick himself up. */
-const VAULT_TIMING = { takeoff: 0.42, air: 0.9, recover: 1.9 } as const;
+const VAULT_TIMING = { takeoff: 0.42, air: 0.9, recover: 2.1 } as const;
 const RECOVER = VAULT_TIMING.recover;
 
 /** Something knocked loose, tumbling to the lawn. */
@@ -1045,6 +1093,7 @@ const _q = new Quaternion();
 const _s = new Vector3();
 const _m = new Matrix4();
 const _q2 = new Quaternion();
+const _inv = new Matrix4();
 
 /** Everything the leap pose needs, worked out once per frame. */
 interface LeapPose {
@@ -1059,6 +1108,10 @@ interface LeapPose {
   lie: number;
   knees: number;
   push: number;
+  /** How far up he has pushed himself (0 flat → 1 arms straight). */
+  rise: number;
+  /** The left leg swinging forward to plant its foot. */
+  step: number;
   kneel: number;
   woozy: number;
   dust: number;
@@ -1072,6 +1125,22 @@ interface LeapPose {
   /** Seconds since takeoff / since the belly-flop (-1 before). */
   sinceTakeoff: number;
   sinceSplat: number;
+  /**
+   * The same phases as limb-pose weights. Limb poses are blended one over the next, so each
+   * holds until the next has fully taken over and the standing pose never leaks through.
+   */
+  hHup: number;
+  hCrouch: number;
+  hLaunch: number;
+  hTuck: number;
+  hSplit: number;
+  hUhoh: number;
+  hFlail: number;
+  hSplat: number;
+  hPush: number;
+  hKneel: number;
+  hWoozy: number;
+  hDust: number;
 }
 
 export class AcrobatModel extends EnemyModelBase {
@@ -1081,8 +1150,9 @@ export class AcrobatModel extends EnemyModelBase {
   private readonly hipsY: number;
   private readonly restPos: Record<"browL" | "browR", Vector3>;
   private readonly lp: LeapPose = {
-    hup: 0, crouch: 0, launch: 0, tuck: 0, split: 0, uhoh: 0, flail: 0, splat: 0, lie: 0, knees: 0, push: 0, kneel: 0, woozy: 0, dust: 0, twirl: 0, stars: 0, air: 0,
+    hup: 0, crouch: 0, launch: 0, tuck: 0, split: 0, uhoh: 0, flail: 0, splat: 0, lie: 0, knees: 0, push: 0, rise: 0, step: 0, kneel: 0, woozy: 0, dust: 0, twirl: 0, stars: 0, air: 0,
     y: COG_Y, z: 0, spin: 0, sinceTakeoff: -1, sinceSplat: -1,
+    hHup: 0, hCrouch: 0, hLaunch: 0, hTuck: 0, hSplit: 0, hUhoh: 0, hFlail: 0, hSplat: 0, hPush: 0, hKneel: 0, hWoozy: 0, hDust: 0,
   };
   private readonly look = new Vector2();
   private readonly lookTarget = new Vector2();
@@ -1100,6 +1170,11 @@ export class AcrobatModel extends EnemyModelBase {
   private readonly grown: Record<"tearChest" | "tearHip" | "tearKnee" | "halo", number> = { tearChest: 0, tearHip: 0, tearKnee: 0, halo: 0 };
   private readonly debris: Debris[] = [];
   private readonly arms: [Arm, Arm] = [[0, 0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0]];
+  /** Left/right limb bones and the effect bones, looked up once (no per-frame string keys). */
+  private readonly limb: Record<"thigh" | "shin" | "foot" | "upperArm" | "forearm" | "hand" | "fingers", [Bone, Bone]>;
+  private readonly dustBones: Bone[];
+  private readonly probes: { bone: Bone; points: Float32Array }[];
+  private readonly starBones: Bone[];
   private readonly legs: [Leg, Leg] = [[0, 0, 0, 0], [0, 0, 0, 0]];
   // The leap.
   private leapT = -1;
@@ -1158,8 +1233,38 @@ export class AcrobatModel extends EnemyModelBase {
       curlL: new SpringJoint(b.curlL!, 48, 2.8),
       curlR: new SpringJoint(b.curlR!, 48, 2.8),
     };
+    const pair = (name: string): [Bone, Bone] => [b[`${name}L`]!, b[`${name}R`]!];
+    this.limb = {
+      thigh: pair("thigh"), shin: pair("shin"), foot: pair("foot"),
+      upperArm: pair("upperArm"), forearm: pair("forearm"), hand: pair("hand"), fingers: pair("fingers"),
+    };
+    this.probes = assets.probes.map((probe) => ({ bone: b[probe.bone]!, points: probe.points }));
+    this.dustBones = Array.from({ length: DUST }, (_, i) => b[`dust${i}`]!);
+    this.starBones = Array.from({ length: 3 }, (_, i) => b[`star${i}`]!);
     for (const k of ["tearChest", "tearHip", "tearKnee", "halo"]) b[k]!.scale.setScalar(1e-4);
-    for (let i = 0; i < DUST; i++) b[`dust${i}`]!.scale.setScalar(1e-4);
+    for (const bone of this.dustBones) bone.scale.setScalar(1e-4);
+  }
+
+  /** How far his lowest point (head, hand, knee or shoe) has sunk below the lawn (model units; 0 if none). */
+  private sunk(): number {
+    this.root.updateMatrixWorld(true);
+    _inv.copy(this.root.matrixWorld).invert();
+    let low = 0;
+    for (const probe of this.probes) {
+      const e = _m.multiplyMatrices(_inv, probe.bone.matrixWorld).elements;
+      const pts = probe.points;
+      for (let i = 0; i < pts.length; i += 3) {
+        const y = e[1]! * pts[i]! + e[5]! * pts[i + 1]! + e[9]! * pts[i + 2]! + e[13]!;
+        if (y < low) low = y;
+      }
+    }
+    return -low;
+  }
+
+  /** Grows a hidden extra (tear, stars) in or out of existence. */
+  private grow(key: keyof AcrobatModel["grown"], target: number, rate: number, dt: number): void {
+    this.grown[key] = damp(this.grown[key], target, rate, dt);
+    this.bones[key]!.scale.setScalar(Math.max(1e-4, this.grown[key]));
   }
 
   /** Accessories and costume pieces lost so far ("hat", "pomL", "stacheL", tears). */
@@ -1192,6 +1297,10 @@ export class AcrobatModel extends EnemyModelBase {
     this.leapW = 0;
     this.stagW = 0;
     this.crashT = -1;
+    // Hidden effects back where they started (they keep their last place while hidden).
+    this.grown.halo = 0;
+    this.bones.halo!.position.copy(HALO_AT);
+    for (let i = 0; i < DUST; i++) this.dustBones[i]!.position.set((i - 2) * 0.45, 0.08, 0);
     this.unstuck = this.lost.has("stacheL") ? 1 : 0;
     this.uncurl = this.lost.has("pomL") ? 1 : 0;
     this.settling = true;
@@ -1237,7 +1346,7 @@ export class AcrobatModel extends EnemyModelBase {
 
   protected override onKnockback(): void {
     this.fidget = "none";
-    this.springs.head.kick(-7, 3);
+    this.springs.head.kick(-2.5, 3);
     this.springs.tassel.kick(-8, 4);
     this.springs.stacheTipL.kick(-6, 4);
     this.springs.stacheTipR.kick(-6, -4);
@@ -1347,8 +1456,8 @@ export class AcrobatModel extends EnemyModelBase {
     mesh.name = "lost-scrap";
     const from = bone.matrixWorld.clone();
     const [back, side] = this.backAndSide();
-    const vel = back.clone().multiplyScalar(0.6).addScaledVector(side, (Math.random() * 2 - 1) * 0.8).add(v(0, 1.6 + Math.random() * 0.6, 0));
-    this.spawnDebris("scrap", mesh, from, vel, v(Math.random() * 7, Math.random() * 7, Math.random() * 7), 2.0, new Quaternion().setFromEuler(new Euler(0, Math.random() * TAU, 0)), 0.01, true);
+    const vel = back.clone().multiplyScalar(0.6).addScaledVector(side, (Math.random() * 2 - 1) * 0.8).add(v(0, 0.7 + Math.random() * 0.4, 0));
+    this.spawnDebris("scrap", mesh, from, vel, v(Math.random() * 7, Math.random() * 7, Math.random() * 7), 3.2, new Quaternion().setFromEuler(new Euler(0, Math.random() * TAU, 0)), 0.01, true);
   }
 
   private updateDebris(dt: number): void {
@@ -1360,7 +1469,7 @@ export class AcrobatModel extends EnemyModelBase {
         d.velocity.y -= (d.flutter ? 3.2 : 9.5) * dt;
         if (d.flutter) {
           // Cloth: air drag and a side-to-side sway.
-          d.velocity.y = Math.max(d.velocity.y, -0.9);
+          d.velocity.y = Math.max(d.velocity.y, -1.5);
           d.mesh.position.x += Math.sin(d.age * 7) * 0.25 * dt;
         }
         d.mesh.position.addScaledVector(d.velocity, dt);
@@ -1407,41 +1516,60 @@ export class AcrobatModel extends EnemyModelBase {
     const uu = on ? (vt - TO) / AIR : -1;
     const rr = on ? vt - TO - AIR : -10;
     L.hup = on * bump(vt, 0, 0.05, 0.1, 0.17);
-    L.crouch = on * bump(vt, 0.1, 0.21, TO - 0.1, TO - 0.01);
-    L.launch = on * bump(vt, TO - 0.12, TO - 0.02, TO + 0.05 * AIR, TO + 0.13 * AIR);
-    L.tuck = on * bump(uu, 0.07, 0.15, 0.42, 0.5);
-    L.split = on * bump(uu, 0.44, 0.53, 0.68, 0.76);
+    L.crouch = on * bump(vt, 0.1, 0.2, TO - 0.17, TO - 0.06);
+    L.launch = on * bump(vt, TO - 0.16, TO - 0.07, TO + 0.06 * AIR, TO + 0.16 * AIR);
+    L.tuck = on * bump(uu, 0.07, 0.16, 0.5, 0.58);
+    L.split = on * bump(uu, 0.52, 0.6, 0.68, 0.76);
     L.uhoh = on * bump(uu, 0.66, 0.71, 0.79, 0.84);
     L.flail = on * bump(uu, 0.78, 0.83, 0.92, 0.99);
     L.splat = on * smoothstep(0.9, 1.0, uu) * (1 - smoothstep(0.82, 1.08, rr));
     L.lie = on * (rr >= 0 ? 1 : 0) * (1 - smoothstep(0.82, 1.08, rr));
-    L.knees = rr >= 0 ? 1.45 * (1 - smoothstep(0.1, 0.42, rr)) + 0.22 + 0.45 * bump(rr, 0.52, 0.58, 0.62, 0.72) : 1.45;
-    L.push = on * bump(rr, 0.82, 1.0, 1.1, 1.26);
-    L.kneel = on * bump(rr, 1.1, 1.24, 1.3, 1.46);
-    L.woozy = on * bump(rr, 1.28, 1.4, 1.46, 1.6);
-    L.dust = on * bump(rr, 1.4, 1.48, 1.58, 1.66);
-    L.twirl = on * bump(rr, 1.58, 1.66, 1.8, RECOVER);
-    L.stars = on * smoothstep(0.02, 0.12, rr) * (1 - smoothstep(1.1, 1.4, rr));
+    // Face down, his lower legs flop up behind him (the big shoes in the air), then kick feebly.
+    L.knees = rr >= 0 ? 1.25 + 0.35 * (1 - smoothstep(0.1, 0.42, rr)) + 0.35 * bump(rr, 0.52, 0.58, 0.62, 0.72) : 1.6;
+    L.push = on * bump(rr, 0.82, 1.0, 1.1, 1.28);
+    L.rise = smoothstep(0.88, 1.12, rr);
+    L.step = on * bump(rr, 1.08, 1.17, 1.19, 1.3);
+    L.kneel = on * bump(rr, 1.12, 1.28, 1.36, 1.56);
+    L.woozy = on * bump(rr, 1.36, 1.54, 1.62, 1.74);
+    L.dust = on * bump(rr, 1.6, 1.68, 1.8, 1.88);
+    L.twirl = on * bump(rr, 1.8, 1.88, 2.0, RECOVER);
+    L.stars = on * smoothstep(0.02, 0.12, rr) * (1 - smoothstep(1.2, 1.5, rr));
     L.air = on * (uu > 0 && uu < 1 ? 1 : 0);
-    L.sinceTakeoff = on && vt >= TO ? vt - TO : -1;
+    L.sinceTakeoff = on && vt >= PUSH_OFF ? vt - PUSH_OFF : -1;
     L.sinceSplat = on && rr >= 0 ? rr : -1;
+    L.hHup = on * hold(vt, 0, 0.05, 0.2);
+    L.hCrouch = on * hold(vt, 0.1, 0.2, TO - 0.07);
+    L.hLaunch = on * hold(vt, TO - 0.16, TO - 0.07, TO + 0.16 * AIR);
+    L.hTuck = on * hold(uu, 0.07, 0.16, 0.6);
+    L.hSplit = on * hold(uu, 0.52, 0.6, 0.71);
+    L.hUhoh = on * hold(uu, 0.66, 0.71, 0.83);
+    L.hFlail = on * hold(uu, 0.78, 0.83, 1);
+    L.hSplat = on * (uu < 1 ? smoothstep(0.9, 1.0, uu) : rr < 1.0 ? 1 : 0);
+    L.hPush = on * hold(rr, 0.82, 1.0, 1.28);
+    L.hKneel = on * hold(rr, 1.12, 1.28, 1.54);
+    L.hWoozy = on * hold(rr, 1.36, 1.54, 1.68);
+    L.hDust = on * hold(rr, 1.6, 1.68, 1.88);
     if (!on) {
       L.y = COG_Y;
       L.z = 0;
       L.spin = 0;
       return L;
     }
-    // Height of the centre of gravity: up fast, hang at the top over the plant, then plummet.
-    const apex = Math.max(COG_Y + 1.0, vH + 1.15);
-    const y0 = COG_Y + 0.07;
-    // (On tiptoe at takeoff the long shoes point down: the launch pose lifts him clear.)
+    // Height of the centre of gravity: he springs straight up off the spot (the game holds him
+    // still until takeoff), soars to the top fast so he is clear before he reaches the plant,
+    // hangs there over it, then plummets.
+    const apex = Math.max(COG_Y + 1.1, vH + 1.15);
+    const y0 = COG_Y + SPRING_UP;
     let y: number;
-    if (vt < TO) y = COG_Y - 0.3 * L.crouch + 0.07 * L.hup + 0.07 * smoothstep(TO - 0.1, TO, vt);
-    else if (uu < 1) {
-      if (uu < 0.4) {
-        const k = uu / 0.4;
+    if (vt < TO) {
+      // (On tiptoe at the push-off the long shoes point down: the launch pose lifts him clear.)
+      const k = window01(vt, PUSH_OFF - 0.05, TO - PUSH_OFF + 0.05);
+      y = COG_Y - 0.3 * L.crouch + 0.07 * L.hup + TIPTOE * L.launch + (SPRING_UP - TIPTOE) * Math.pow(k, 1.6);
+    } else if (uu < 1) {
+      if (uu < 0.36) {
+        const k = uu / 0.36;
         y = y0 + (apex - y0) * (1 - (1 - k) * (1 - k));
-      } else if (uu < 0.78) y = apex + 0.07 * Math.sin((Math.PI * (uu - 0.4)) / 0.38);
+      } else if (uu < 0.78) y = apex + 0.07 * Math.sin((Math.PI * (uu - 0.36)) / 0.42);
       else {
         const k = (uu - 0.78) / 0.22;
         y = apex + (LIE_Y - apex) * k * k;
@@ -1451,25 +1579,29 @@ export class AcrobatModel extends EnemyModelBase {
       y = LIE_Y + (rr < 0.3 ? 0.15 * Math.sin((Math.PI * rr) / 0.3) : 0);
       y += (0.44 - LIE_Y) * smoothstep(0.85, 1.12, rr);
       y += (0.62 - 0.44) * smoothstep(1.1, 1.3, rr);
-      y += (COG_Y - 0.62) * smoothstep(1.3, 1.5, rr);
+      y += (COG_Y - 0.62) * smoothstep(1.38, 1.6, rr);
+      // Hup! He hops his left foot forward under him, and springs up onto his feet: his
+      // hips are too low to swing those enormous shoes through any other way.
+      y += 0.42 * bump(rr, 1.1, 1.18, 1.21, 1.28) + 0.4 * bump(rr, 1.38, 1.45, 1.48, 1.58);
     }
     // Flip: a forward somersault, upright for the split, then a topple onto his belly.
     let spin: number;
     if (vt < TO) spin = 0;
     else if (uu < 1) {
-      if (uu < 0.08) spin = 0.3 * (uu / 0.08);
-      else if (uu < 0.5) spin = 0.3 + (TAU - 0.3) * easeInOutSine((uu - 0.08) / 0.42);
+      // Leaning into the leap, then the somersault, tucked, high over the plant.
+      if (uu < 0.14) spin = 0.25 * (uu / 0.14);
+      else if (uu < 0.58) spin = 0.25 + (TAU - 0.25) * easeInOutSine((uu - 0.14) / 0.44);
       else if (uu < 0.78) spin = TAU;
       else spin = TAU + (Math.PI / 2) * Math.pow((uu - 0.78) / 0.22, 1.5);
     } else {
       spin = TAU + Math.PI / 2;
       spin -= (Math.PI / 2 - 0.9) * smoothstep(0.85, 1.12, rr);
       spin -= (0.9 - 0.15) * smoothstep(1.1, 1.3, rr);
-      spin -= 0.15 * smoothstep(1.3, 1.5, rr);
+      spin -= 0.15 * smoothstep(1.38, 1.6, rr);
     }
     L.y = y;
     L.spin = Math.atan2(Math.sin(spin), Math.cos(spin));
-    L.z = vt < TO ? -0.05 * L.crouch : uu < 1 ? LAND_Z * smoothstep(0.55, 1.0, uu) : LAND_Z * (1 - smoothstep(0.85, 1.5, rr));
+    L.z = vt < TO ? -0.05 * L.crouch : uu < 1 ? LAND_Z * smoothstep(0.55, 1.0, uu) : LAND_Z * (1 - smoothstep(0.85, 1.6, rr));
     return L;
   }
 
@@ -1506,7 +1638,7 @@ export class AcrobatModel extends EnemyModelBase {
     if (!this.settling && f.vault >= 0) {
       const TO = VAULT_TIMING.takeoff;
       const SPLAT = TO + VAULT_TIMING.air;
-      if (this.prevLeap < TO && f.vault >= TO) {
+      if (this.prevLeap < PUSH_OFF && f.vault >= PUSH_OFF) {
         this.footfall(0);
         this.footfall(1);
         this.springs.tassel.kick(6, 0);
@@ -1653,8 +1785,8 @@ export class AcrobatModel extends EnemyModelBase {
     const [lL, lR] = this.legs;
     // Standing: feet apart, a showman's stance, a little bounce on the heels.
     const breathe = Math.sin(t * 2.1) * m;
-    lL.splice(0, 4, -0.02, 0.07, 0.05, 0);
-    lR.splice(0, 4, 0.03, 0.07, 0.07, 0);
+    lL[0] = -0.02; lL[1] = 0.07; lL[2] = 0.05; lL[3] = 0;
+    lR[0] = 0.03; lR[1] = 0.07; lR[2] = 0.07; lR[3] = 0;
     // The strut: knees high, toes pointed, a spring in every step.
     for (let i = 0; i < 2; i++) {
       const gi = g + (i === 0 ? 0 : Math.PI);
@@ -1677,28 +1809,34 @@ export class AcrobatModel extends EnemyModelBase {
     // Cartwheel feint: the right leg kicks out to the side.
     mixLeg(lR, -0.1, 0.7, 0.1, 0.4, fLean);
     // Leap: hup on tiptoe, crouch, spring, tuck, split, flail, splat.
-    mixLeg(lL, -0.02, 0.05, 0.05, 0.3, L.hup * lw);
-    mixLeg(lR, 0.02, 0.05, 0.05, 0.3, L.hup * lw);
-    mixLeg(lL, -0.8, 0.08, 1.55, -0.4, L.crouch * lw);
-    mixLeg(lR, -0.8, 0.08, 1.55, -0.4, L.crouch * lw);
-    mixLeg(lL, 0.05, 0.02, 0.02, 0.45 + 0.3 * air, L.launch * lw);
-    mixLeg(lR, 0.08, 0.02, 0.02, 0.45 + 0.3 * air, L.launch * lw);
-    mixLeg(lL, -2.25, 0.1, 2.35, 0.6, L.tuck * lw);
-    mixLeg(lR, -2.25, 0.1, 2.35, 0.6, L.tuck * lw);
-    mixLeg(lL, -1.5, 0.04, 0.03, 0.7, L.split * lw);
-    mixLeg(lR, 1.25, 0.04, 0.12, 0.7, L.split * lw);
-    mixLeg(lL, -0.7, 0.15, 0.6, 0.3, L.uhoh * lw);
-    mixLeg(lR, -0.4, 0.15, 0.9, 0.3, L.uhoh * lw);
+    mixLeg(lL, -0.02, 0.05, 0.05, 0.3, L.hHup * lw);
+    mixLeg(lR, 0.02, 0.05, 0.05, 0.3, L.hHup * lw);
+    mixLeg(lL, -0.8, 0.08, 1.55, -0.4, L.hCrouch * lw);
+    mixLeg(lR, -0.8, 0.08, 1.55, -0.4, L.hCrouch * lw);
+    mixLeg(lL, 0.05, 0.02, 0.02, 0.45 + 0.3 * air, L.hLaunch * lw);
+    mixLeg(lR, 0.08, 0.02, 0.02, 0.45 + 0.3 * air, L.hLaunch * lw);
+    mixLeg(lL, -2.25, 0.1, 2.35, 0.6, L.hTuck * lw);
+    mixLeg(lR, -2.25, 0.1, 2.35, 0.6, L.hTuck * lw);
+    mixLeg(lL, -1.5, 0.04, 0.03, 0.7, L.hSplit * lw);
+    mixLeg(lR, 1.25, 0.04, 0.12, 0.7, L.hSplit * lw);
+    mixLeg(lL, -0.7, 0.15, 0.6, 0.3, L.hUhoh * lw);
+    mixLeg(lR, -0.4, 0.15, 0.9, 0.3, L.hUhoh * lw);
     const pedal = t * 19;
-    mixLeg(lL, -0.75 + 0.6 * Math.sin(pedal), 0.2, 1.0 + 0.8 * Math.sin(pedal + 1.6), 0.3, L.flail * lw);
-    mixLeg(lR, -0.75 - 0.6 * Math.sin(pedal), 0.2, 1.0 - 0.8 * Math.sin(pedal + 1.6), 0.3, L.flail * lw);
+    mixLeg(lL, -0.75 + 0.6 * Math.sin(pedal), 0.2, 1.0 + 0.8 * Math.sin(pedal + 1.6), 0.3, L.hFlail * lw);
+    mixLeg(lR, -0.75 - 0.6 * Math.sin(pedal), 0.2, 1.0 - 0.8 * Math.sin(pedal + 1.6), 0.3, L.hFlail * lw);
     const twitch = 0.1 * Math.sin(t * 23) * bump(L.sinceSplat, 0.5, 0.55, 0.65, 0.75);
-    mixLeg(lL, 0.05, 0.16, L.knees + twitch, 0.6, L.splat * lw);
-    mixLeg(lR, 0.05, 0.16, L.knees - twitch, 0.6, L.splat * lw);
-    mixLeg(lL, 0.25, 0.16, 0.25, 0.7, L.push * lw);
-    mixLeg(lR, 0.25, 0.16, 0.25, 0.7, L.push * lw);
-    mixLeg(lL, -1.6, 0.1, 1.45, 0.05, L.kneel * lw);
-    mixLeg(lR, -0.1, 0.12, 1.6, 0.6, L.kneel * lw);
+    mixLeg(lL, 0.05, 0.16, L.knees + twitch, 0.6, L.hSplat * lw);
+    mixLeg(lR, 0.05, 0.16, L.knees - twitch, 0.6, L.hSplat * lw);
+    // Up onto his knees (shoes still in the air), then one knee, the left foot planted.
+    // These are set in the lawn's frame (whatever his tilt, `sp`), so knees and feet stay put
+    // while he rights himself. A foot's pitch is about 0.92 × tilt + ankle; pointed toes (pitch
+    // ≈ 3.5) keep the long shoes up off the grass.
+    const sp = L.spin;
+    mixLeg(lL, 0.74 - sp, 0.14, 1.35, 3.33 - 0.92 * sp, L.hPush * lw);
+    mixLeg(lR, 0.74 - sp, 0.14, 1.35, 3.33 - 0.92 * sp, L.hPush * lw);
+    mixLeg(lL, -1.0 - sp, 0.12, 2.4, 3.39 - 0.92 * sp, L.step * lw);
+    mixLeg(lL, -1.81 - sp, 0.1, 1.81, -0.92 * sp, L.hKneel * lw);
+    mixLeg(lR, -sp, 0.12, 1.95, 3.24 - 0.92 * sp, L.hKneel * lw);
     mixLeg(lL, -0.05, 0.12, 0.25 + 0.2 * Math.sin(t * 9), 0, L.woozy * lw);
     mixLeg(lR, 0.05, 0.12, 0.25 + 0.2 * Math.sin(t * 9 + 2.5), 0, L.woozy * lw);
     // Defeat: a bow (right foot back), knees buckle, then legs up in the air (or kicked up behind) and wobbling.
@@ -1727,9 +1865,9 @@ export class AcrobatModel extends EnemyModelBase {
     if (this.crashT >= 0 && this.crashT < 0.6) squash = Math.cos(this.crashT * 24) * Math.exp(-this.crashT * 8);
     else this.crashT = -1;
     const cartRoll = 0.42 * fLean * (1 - fShrug);
-    b.cog!.position.set(0, cogY + bounce + 0.12 * L.launch * lw * (1 - air) + 0.04 * windup * E, cogZ + 0.12 * lunge * E);
+    b.cog!.position.set(0, cogY + bounce + 0.04 * windup * E, cogZ + 0.12 * lunge * E);
     b.cog!.rotation.set(
-      spinBase - 0.35 * fl * (0.4 + air) - 0.32 * reel + 0.06 * Math.sin(t * 3.1) * daze,
+      spinBase - 0.35 * fl * (0.4 + air) * (1 - 0.6 * reel) - 0.2 * reel + 0.06 * Math.sin(t * 3.1) * daze,
       0,
       cartRoll + 0.07 * Math.sin(t * 4.3) * (daze + L.woozy * lw) + 0.05 * Math.sin(t * 5) * wobble,
     );
@@ -1744,26 +1882,27 @@ export class AcrobatModel extends EnemyModelBase {
     const bob = (0.06 * Math.pow(1 - Math.abs(c), 2) - 0.025) * w + 0.008 * breathe * idle;
     b.hips!.position.set(0.02 * s * w, this.hipsY + bob - 0.04 * E - 0.05 * lunge * E - 0.05 * reel - 0.08 * daze - 0.05 * wobble, 0);
     b.hips!.rotation.set(0.06 * E + 0.1 * lunge * E - 0.1 * reel + 0.12 * fBow * fDip, twist, roll);
-    for (const [i, leg] of this.legs.entries()) {
+    const limb = this.limb;
+    for (let i = 0; i < 2; i++) {
+      const leg = this.legs[i]!;
       const sgn = i === 0 ? 1 : -1;
-      const Ls = i === 0 ? "L" : "R";
-      b[`thigh${Ls}`]!.rotation.set(leg[0] - b.hips!.rotation.x, 0, sgn * leg[1] - roll * 0.9);
-      b[`shin${Ls}`]!.rotation.x = leg[2];
-      b[`foot${Ls}`]!.rotation.x = -(leg[0] + leg[2]) * 0.92 + leg[3];
+      limb.thigh[i]!.rotation.set(leg[0] - b.hips!.rotation.x, 0, sgn * leg[1] - roll * 0.9);
+      limb.shin[i]!.rotation.x = leg[2];
+      limb.foot[i]!.rotation.x = -(leg[0] + leg[2]) * 0.92 + leg[3];
     }
 
     // --- Spine and chest: chest out like a ringmaster -------------------------------------------------
     const slump = 0.09 * wear;
     const proud = (1 - dying) * (1 - leaping * Math.max(0, 1 - L.woozy - L.dust - L.twirl));
     b.spine!.rotation.set(
-      -0.07 * proud + 0.1 * E + 0.4 * lunge * E - 0.2 * windup * E - 0.1 * fl + slump + 0.55 * fDip + 0.15 * fBow - 0.18 * reel + 0.1 * daze +
+      -0.07 * proud + 0.1 * E + 0.4 * lunge * E - 0.2 * windup * E - 0.1 * fl + slump + 0.55 * fDip + 0.15 * fBow - 0.1 * reel + 0.1 * daze +
         lw * (-0.1 * L.hup + 0.4 * L.crouch - 0.05 * L.launch + 0.45 * L.tuck - 0.12 * L.split + 0.2 * L.uhoh - 0.1 * L.flail - 0.15 * L.splat - 0.25 * L.push + 0.3 * L.kneel + 0.12 * L.woozy + 0.15 * L.dust) +
         0.7 * bow + 0.15 * wobble - 0.2 * fall * (1 - after) + 0.25 * gulpW * Math.sin(t * 9),
       0.08 * fJuggle * Math.sin(t * 5.5) + savour,
       -0.6 * roll + 0.2 * fLean * (1 - fShrug),
     );
     b.chest!.rotation.set(
-      -0.12 * proud * (1 - E * 0.5) + 0.05 * E - 0.15 * open * E + 0.3 * lunge * E - 0.15 * windup * E - 0.25 * fl + slump * 0.5 + 0.25 * fDip - 0.15 * reel +
+      -0.12 * proud * (1 - E * 0.5) + 0.05 * E - 0.15 * open * E + 0.3 * lunge * E - 0.15 * windup * E - 0.25 * fl + slump * 0.5 + 0.25 * fDip - 0.06 * reel +
         lw * (-0.18 * L.hup + 0.2 * L.crouch + 0.3 * L.tuck - 0.2 * L.split - 0.1 * L.flail - 0.15 * L.push + 0.1 * L.kneel) +
         0.25 * bow - 0.1 * fShrug,
       0.18 * c * w + 0.2 * fTwirl + 0.15 * flourish * E + savour * 0.5,
@@ -1773,8 +1912,7 @@ export class AcrobatModel extends EnemyModelBase {
     // --- Arms ---------------------------------------------------------------------------------------------
     const [aL, aR] = this.arms;
     // Base: hands on hips, a ringmaster at ease.
-    aL.splice(0, 8, ...AKIMBO);
-    aR.splice(0, 8, ...AKIMBO);
+    for (let k = 0; k < 8; k++) aL[k] = aR[k] = AKIMBO[k]!;
     aL[5] += 0.05 * breathe;
     aR[5] += 0.05 * breathe;
     // The strut: arms swinging in big arcs, hands flicking with a flourish.
@@ -1806,38 +1944,40 @@ export class AcrobatModel extends EnemyModelBase {
     mixArmTo(aR, TADA, e * (1 - ko));
     // Shoved: arms pinwheeling forward; dazed, they dangle and sway.
     const pin = t * 16;
-    mixArm(aL, 0, -1.7 + 1.1 * Math.sin(pin), 0.5, -0.3, 0, -0.3, 0, -0.3, reel);
-    mixArm(aR, 0, -1.7 + 1.1 * Math.sin(pin + 2.2), 0.5, -0.3, 0, -0.3, 0, -0.3, reel);
+    mixArm(aL, 0, -1.2 + 1.1 * Math.sin(pin), 1.25, -0.3, 0, -0.3, 0, -0.3, reel);
+    mixArm(aR, 0, -1.2 + 1.1 * Math.sin(pin + 2.2), 1.25, -0.3, 0, -0.3, 0, -0.3, reel);
     mixArm(aL, 0, 0.1 + 0.15 * Math.sin(t * 4), 0.25, -0.25, 0, 0.3, 0, 0.2, daze);
     mixArm(aR, 0, 0.1 - 0.15 * Math.sin(t * 4), 0.25, -0.25, 0, 0.3, 0, 0.2, daze);
     // The leap.
-    mixArmTo(aL, TADA, L.hup * lw);
-    mixArmTo(aR, TADA, L.hup * lw);
-    mixArm(aL, 0, 1.05, 0.25, -0.25, 0, -0.4, 0, 0.1, L.crouch * lw);
-    mixArm(aR, 0, 1.05, 0.25, -0.25, 0, -0.4, 0, 0.1, L.crouch * lw);
-    mixArm(aL, 0, -2.95, 0.12, -0.05, 0, -0.2, 0, -0.1, L.launch * lw);
-    mixArm(aR, 0, -2.95, 0.12, -0.05, 0, -0.2, 0, -0.1, L.launch * lw);
-    mixArm(aL, -0.8, -1.25, 0.3, -1.0, 0.4, 0.2, 0, 0.8, L.tuck * lw);
-    mixArm(aR, -0.8, -1.25, 0.3, -1.0, 0.4, 0.2, 0, 0.8, L.tuck * lw);
-    mixArmTo(aL, TADA, L.split * lw);
-    mixArmTo(aR, TADA, L.split * lw);
-    mixArm(aL, 0, -0.6, 1.6, -1.4, 1.2, -0.6, 0, -0.4, L.uhoh * lw);
-    mixArm(aR, 0, -0.6, 1.6, -1.4, 1.2, -0.6, 0, -0.4, L.uhoh * lw);
+    mixArmTo(aL, TADA, L.hHup * lw);
+    mixArmTo(aR, TADA, L.hHup * lw);
+    mixArm(aL, 0, 1.05, 0.25, -0.25, 0, -0.4, 0, 0.1, L.hCrouch * lw);
+    mixArm(aR, 0, 1.05, 0.25, -0.25, 0, -0.4, 0, 0.1, L.hCrouch * lw);
+    mixArm(aL, 0, -2.95, 0.12, -0.05, 0, -0.2, 0, -0.1, L.hLaunch * lw);
+    mixArm(aR, 0, -2.95, 0.12, -0.05, 0, -0.2, 0, -0.1, L.hLaunch * lw);
+    mixArm(aL, -0.8, -1.25, 0.3, -1.0, 0.4, 0.2, 0, 0.8, L.hTuck * lw);
+    mixArm(aR, -0.8, -1.25, 0.3, -1.0, 0.4, 0.2, 0, 0.8, L.hTuck * lw);
+    mixArmTo(aL, TADA, L.hSplit * lw);
+    mixArmTo(aR, TADA, L.hSplit * lw);
+    mixArm(aL, 0, -0.6, 1.6, -1.4, 1.2, -0.6, 0, -0.4, L.hUhoh * lw);
+    mixArm(aR, 0, -0.6, 1.6, -1.4, 1.2, -0.6, 0, -0.4, L.hUhoh * lw);
     const mill = t * 21;
-    mixArm(aL, 0, -1.6 + 1.5 * Math.sin(mill), 0.7 + 0.4 * Math.cos(mill), -0.3, 0, -0.4, 0, -0.4, L.flail * lw);
-    mixArm(aR, 0, -1.6 + 1.5 * Math.sin(mill + 2.5), 0.7 + 0.4 * Math.cos(mill + 2.5), -0.3, 0, -0.4, 0, -0.4, L.flail * lw);
+    mixArm(aL, 0, -1.6 + 1.5 * Math.sin(mill), 0.7 + 0.4 * Math.cos(mill), -0.3, 0, -0.4, 0, -0.4, L.hFlail * lw);
+    mixArm(aR, 0, -1.6 + 1.5 * Math.sin(mill + 2.5), 0.7 + 0.4 * Math.cos(mill + 2.5), -0.3, 0, -0.4, 0, -0.4, L.hFlail * lw);
     const fingers = 0.25 * Math.sin(t * 19) * bump(L.sinceSplat, 0.45, 0.5, 0.62, 0.7);
-    mixArm(aL, 0, 0.15, 2.5, -0.15, 0, -0.3, 0, 0.1 + fingers, L.splat * lw);
-    mixArm(aR, 0, 0.15, 2.5, -0.15, 0, -0.3, 0, 0.1 - fingers, L.splat * lw);
-    mixArm(aL, 0, -1.25, 0.3, -0.2, 0.8, -1.2, 0, -0.2, L.push * lw);
-    mixArm(aR, 0, -1.25, 0.3, -0.2, 0.8, -1.2, 0, -0.2, L.push * lw);
-    mixArm(aL, 0, -0.55, 0.15, -0.5, 0.6, 0.2, 0, 0.3, L.kneel * lw);
-    mixArm(aR, 0, -0.55, 0.15, -0.5, 0.6, 0.2, 0, 0.3, L.kneel * lw);
-    mixArm(aL, 0, 0.1 + 0.2 * Math.sin(t * 5), 0.2, -0.2, 0, 0.2, 0, 0.2, L.woozy * lw);
-    mixArm(aR, 0, 0.1 - 0.2 * Math.sin(t * 5), 0.2, -0.2, 0, 0.2, 0, 0.2, L.woozy * lw);
+    mixArm(aL, 0, 0.15, 2.5, -0.15, 0, -0.3, 0, 0.1 + fingers, L.hSplat * lw);
+    mixArm(aR, 0, 0.15, 2.5, -0.15, 0, -0.3, 0, 0.1 - fingers, L.hSplat * lw);
+    // Push-up: hands planted by his shoulders, elbows bent, then pressing straight.
+    const bent = 1 - L.rise;
+    mixArm(aL, 0, -1.25 + 0.8 * bent, 0.3 + 0.4 * bent, -0.2 - 1.3 * bent, 0.8, -1.2 + 0.5 * bent, 0, -0.2, L.hPush * lw);
+    mixArm(aR, 0, -1.25 + 0.8 * bent, 0.3 + 0.4 * bent, -0.2 - 1.3 * bent, 0.8, -1.2 + 0.5 * bent, 0, -0.2, L.hPush * lw);
+    mixArm(aL, 0, -0.55, 0.15, -0.5, 0.6, 0.2, 0, 0.3, L.hKneel * lw);
+    mixArm(aR, 0, -0.55, 0.15, -0.5, 0.6, 0.2, 0, 0.3, L.hKneel * lw);
+    mixArm(aL, 0, 0.1 + 0.2 * Math.sin(t * 5), 0.2, -0.2, 0, 0.2, 0, 0.2, L.hWoozy * lw);
+    mixArm(aR, 0, 0.1 - 0.2 * Math.sin(t * 5), 0.2, -0.2, 0, 0.2, 0, 0.2, L.hWoozy * lw);
     const pat = Math.sin(t * 28);
-    mixArm(aL, PAT[0], PAT[1] + 0.1 * pat, PAT[2], PAT[3] - 0.2 * pat, PAT[4], PAT[5], PAT[6], PAT[7], L.dust * lw);
-    mixArm(aR, -0.3, -0.05 - 0.15 * pat, 0.22, -0.55 + 0.25 * pat, 0, 0.4, 0, -0.1, L.dust * lw);
+    mixArm(aL, PAT[0], PAT[1] + 0.1 * pat, PAT[2], PAT[3] - 0.2 * pat, PAT[4], PAT[5], PAT[6], PAT[7], L.hDust * lw);
+    mixArm(aR, -0.3, -0.05 - 0.15 * pat, 0.22, -0.55 + 0.25 * pat, 0, 0.4, 0, -0.1, L.hDust * lw);
     mixArmTo(aL, AKIMBO, L.twirl * lw);
     mixArmTo(aR, TWIRL, L.twirl * lw);
     // Defeat: a sweeping bow, then arms flung out as he topples, splayed on the lawn.
@@ -1849,19 +1989,19 @@ export class AcrobatModel extends EnemyModelBase {
     mixArm(aL, 0, -0.3 + 0.4 * Math.sin(thrash * 1.1), 2.4 + 0.35 * Math.sin(thrash * 1.3), -0.4 - 0.4 * Math.sin(thrash), 0, -0.5, 0, -0.4, gulpW);
     mixArm(aR, 0, -0.3 - 0.4 * Math.sin(thrash * 1.1), 2.4 - 0.35 * Math.sin(thrash * 1.3), -0.4 + 0.4 * Math.sin(thrash), 0, -0.5, 0, -0.4, gulpW);
     const twirlHand = (fTwirl + L.twirl * lw + flourish * E) * Math.sin(t * 16) * 0.6;
-    for (const [i, a] of this.arms.entries()) {
-      const Ls = i === 0 ? "L" : "R";
+    for (let i = 0; i < 2; i++) {
+      const a = this.arms[i]!;
       const sgn = i === 0 ? 1 : -1;
       const flail = -0.5 * fl * (0.5 + air);
-      b[`upperArm${Ls}`]!.rotation.set(a[1] + flail, sgn * a[0], sgn * (a[2] + 0.25 * fl * air));
-      b[`forearm${Ls}`]!.rotation.set(a[3], sgn * a[4], 0);
-      b[`hand${Ls}`]!.rotation.set(a[5], i === 1 ? twirlHand : 0, sgn * a[6]);
-      b[`fingers${Ls}`]!.rotation.set(0.15 * a[7], 0, -sgn * 1.45 * a[7]);
+      limb.upperArm[i]!.rotation.set(a[1] + flail, sgn * a[0], sgn * (a[2] + 0.25 * fl * air));
+      limb.forearm[i]!.rotation.set(a[3], sgn * a[4], 0);
+      limb.hand[i]!.rotation.set(a[5], i === 1 ? twirlHand : 0, sgn * a[6]);
+      limb.fingers[i]!.rotation.set(0.15 * a[7], 0, -sgn * 1.45 * a[7]);
     }
 
     // --- Head ------------------------------------------------------------------------------------------
     b.neck!.rotation.x =
-      -0.08 * proud - 0.05 * E + 0.15 * lunge * E - 0.2 * windup * E - 0.2 * fl + 0.2 * fDip + 0.05 * wear - 0.2 * reel +
+      -0.08 * proud - 0.05 * E + 0.15 * lunge * E - 0.2 * windup * E - 0.2 * fl + 0.2 * fDip + 0.05 * wear - 0.02 * reel +
       lw * (-0.15 * L.hup - 0.25 * L.crouch + 0.35 * L.tuck - 0.12 * L.split + 0.45 * L.uhoh - 0.2 * L.flail - 0.45 * L.splat - 0.35 * L.push) +
       0.25 * bow - 0.15 * e;
     if (m > 0 && calm) {
@@ -1957,16 +2097,15 @@ export class AcrobatModel extends EnemyModelBase {
     this.springs.curlL.update(dt, 0.12 * Math.sin(g - 0.8) * w + 1.15 * this.uncurl + 0.2 * toeStream, 0.06 * Math.sin(g) * w);
     this.springs.curlR.update(dt, 0.12 * Math.sin(g - 0.8 + Math.PI) * w + 0.2 * toeStream + 0.15 * wear, -0.06 * Math.sin(g) * w);
 
+    // --- Keep his head, hands, knees and shoes out of the lawn as he sprawls and scrambles up ------------------------
+    if ((leaping || ko || this.stagW > 0.01) && !gulp) b.cog!.position.y += this.sunk() * (1 - sinkP);
+
     // --- Grown-in extras: tears, stars, dust ------------------------------------------------------------------
-    const grow = (key: keyof typeof this.grown, target: number, rate = 10) => {
-      this.grown[key] = damp(this.grown[key], target, rate, dt);
-      b[key]!.scale.setScalar(Math.max(1e-4, this.grown[key]));
-    };
-    grow("tearChest", this.lost.has("tearChest") ? 1 : 0, 12);
-    grow("tearHip", this.lost.has("tearHip") ? 1 : 0, 12);
-    grow("tearKnee", this.lost.has("tearKnee") ? 1 : 0, 12);
+    this.grow("tearChest", this.lost.has("tearChest") ? 1 : 0, 12, dt);
+    this.grow("tearHip", this.lost.has("tearHip") ? 1 : 0, 12, dt);
+    this.grow("tearKnee", this.lost.has("tearKnee") ? 1 : 0, 12, dt);
     const starsOn = Math.max(L.stars * lw, 0.75 * daze, after * (1 - sinkP) * (d < 0.95 ? 1 : 0));
-    grow("halo", starsOn > 0.02 ? starsOn : 0, 9);
+    this.grow("halo", starsOn > 0.02 ? starsOn : 0, 9, dt);
     if (this.grown.halo > 1e-3) {
       // Ride above his head (wherever it is), level with the lawn, spinning.
       b.head!.updateWorldMatrix(true, false);
@@ -1974,11 +2113,11 @@ export class AcrobatModel extends EnemyModelBase {
       b.root!.worldToLocal(_p);
       b.halo!.position.set(_p.x, _p.y + 0.36, _p.z);
       b.halo!.rotation.y = t * 4.4;
-      for (let i = 0; i < 3; i++) b[`star${i}`]!.rotation.set(0, -b.halo!.rotation.y, t * 3);
+      for (const star of this.starBones) star.rotation.set(0, -b.halo!.rotation.y, t * 3);
     }
     // Dust: a puff at each foot as he springs, a big cloud where he crashes down.
     for (let i = 0; i < DUST; i++) {
-      const bone = b[`dust${i}`]!;
+      const bone = this.dustBones[i]!;
       let size = 0;
       const ct = this.crashT;
       if (ct >= 0) {
@@ -1990,10 +2129,12 @@ export class AcrobatModel extends EnemyModelBase {
           bone.position.set(dir[0] * (1 + 0.6 * p), 0.04 + 0.12 * p, flip * dir[2] * (1 + 0.4 * p) + this.crashZ);
         }
       } else if (i >= 3 && L.sinceTakeoff >= 0 && L.sinceTakeoff < 0.4 && lw > 0) {
+        // Kicked up where he sprang from: it stays put while the game carries him off.
         const p = L.sinceTakeoff / 0.4;
         size = Math.sin(Math.PI * Math.pow(p, 0.6)) * 0.5;
         const sx = i === 3 ? 1 : -1;
-        bone.position.set(sx * (0.15 + 0.15 * p), 0.02 + 0.06 * p, 0.05);
+        const travel = f.vaultDistance * clamp01((f.vault - VAULT_TIMING.takeoff) / VAULT_TIMING.air);
+        bone.position.set(sx * (0.15 + 0.15 * p), 0.02 + 0.06 * p, 0.05 - travel);
       }
       bone.scale.setScalar(Math.max(1e-4, size));
     }

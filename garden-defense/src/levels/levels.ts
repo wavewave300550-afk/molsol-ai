@@ -358,12 +358,14 @@ export const LEVELS: readonly LevelDefinition[] = [
     theme: ["#ffd9ea", "#fff0cf"],
     scene: "party",
     preset: [
-      ...[0, 1, 2, 3, 4].map((row) => ({ species: "lantern-bloom", row, col: 0 })),
-      ...[0, 1, 2, 3, 4].map((row) => ({ species: "seed-blaster", row, col: 1 })),
+      // Lopsided on purpose: the outer lanes have no Blaster, and every Bastion
+      // is an Acrobat's springboard. Spotting the gaps is the level.
+      ...[0, 2, 4].map((row) => ({ species: "lantern-bloom", row, col: 0 })),
+      ...[1, 2, 3].map((row) => ({ species: "seed-blaster", row, col: 1 })),
       ...[0, 2, 4].map((row) => ({ species: "thorn-bastion", row, col: 7 })),
     ],
     tips: [
-      "Grandma planted Lanterns, Blasters and a few Thorn Bastions for you",
+      "Grandma's garden has gaps: the outer lanes have no Blasters yet!",
       "Acrobats will jump her Thorn Bastions: what's behind them?",
       "The shovel can dig up a plant that's in the wrong place",
     ],
