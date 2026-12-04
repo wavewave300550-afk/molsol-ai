@@ -6,14 +6,17 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#07060f" />
+  <meta name="theme-color" content="#0d0b20" />
   <title>Sigilfall: Otherworld Saga</title>
 </head>
 <body>
   <div id="app">
     <div id="gl"></div>
     <div id="ui"></div>
-    <div id="loading" class="loading"><div style="display:grid;place-items:center;gap:1rem"><div class="ring"></div><p>SUMMONING THE OTHERWORLD…</p></div></div>
+    <div id="loading" class="loading"><div class="ld">
+      <svg class="sig" viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="#ffe39a" stroke-width="1.6"><circle cx="50" cy="50" r="46" opacity=".55"/><circle cx="50" cy="50" r="38" stroke-dasharray="2 4"/><path d="M50 8 86 71H14Z" opacity=".8"/><path d="M50 92 14 29h72Z" opacity=".8"/><circle cx="50" cy="50" r="15"/></g><path d="M50 36l3.6 10.4L64 50l-10.4 3.6L50 64l-3.6-10.4L36 50l10.4-3.6z" fill="#fff3c4"/></svg>
+      <p>SIGILFALL</p><div class="pbar"><i style="width:5%"></i></div><small>Opening the Otherworld…</small>
+    </div></div>
   </div>
   <div class="rotate"><div class="phone"></div><p>Rotate your device to landscape</p></div>
   <script type="module" src="/src/main.ts"></script>

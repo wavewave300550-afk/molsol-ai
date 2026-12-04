@@ -1,5 +1,5 @@
 /**
- * Formation: pick five heroes (2 front, 3 back) before a battle.
+ * Formation: pick five heroes (2 front, 3 back) before a battle, or edit the saved team.
  */
 import { audio } from '../../audio/audio';
 import type { EnemyEntry } from '../../battle/types';
@@ -9,6 +9,18 @@ import { RACES, RACE_INFO, hasAdvantage, type Race } from '../../data/races';
 import type { Ctx, Screen } from '../app';
 import { el, fmt } from '../dom';
 import { ICON } from '../icons';
+import { raceChip, raceIcon } from '../widgets';
+
+/** Roster card shared by Formation and Characters. */
+export function heroCell(ctx: Ctx, id: string, o: { sel?: boolean; inTeam?: boolean; adv?: boolean; check?: boolean; attr?: string }): string {
+  const g = ctx.game;
+  const h = getHero(id);
+  const owned = g.owns(id);
+  const st = g.stars(id);
+  return `<button class="hcell${owned ? '' : ' locked'}${o.sel ? ' sel' : ''}${o.check ? ' in' : ''}" ${o.attr ?? ''} style="--rc:${RACE_INFO[h.race].color}" aria-label="${h.name}">
+    <span class="art"><img data-hero="${id}" alt="">${raceIcon(h.race)}${o.inTeam && !o.check ? '<span class="tag team">TEAM</span>' : ''}${o.adv ? `<span class="adv" title="Race advantage">${ICON.up}</span>` : ''}${st ? `<span class="st">${'★'.repeat(st)}</span>` : ''}${o.check ? `<span class="check"><i>${ICON.check}</i></span>` : ''}${owned ? '' : `<span class="lockic">${ICON.lock}</span>`}</span>
+    <span class="nm">${h.name.split(' ')[0]}</span></button>`;
+}
 
 export class FormationScreen implements Screen {
   readonly root: HTMLElement;
@@ -18,11 +30,13 @@ export class FormationScreen implements Screen {
   private selSlot: number | null = null;
   private filter: Race | 'all' = 'all';
   private enemyRaces: Race[];
+  private manage: boolean;
 
-  constructor(private ctx: Ctx, enemies: EnemyEntry[][], private label: string) {
+  constructor(private ctx: Ctx, enemies: EnemyEntry[][], private label: string, opts: { manage?: boolean } = {}) {
     this.result = new Promise((r) => (this.resolve = r));
     this.team = [...ctx.game.data.team];
     this.enemyRaces = [...new Set(enemies.flat().map((e) => getEnemy(e.enemyId).race))];
+    this.manage = !!opts.manage;
     this.root = el('div', 'screen formation');
   }
 
@@ -47,53 +61,62 @@ export class FormationScreen implements Screen {
 
   private render(): void {
     const g = this.ctx.game;
+    const scroll = this.root.querySelector('.f-roster .p-body')?.scrollTop ?? 0;
     const slot = (i: number) => {
       const id = this.team[i];
-      if (!id) return `<button class="slot${this.selSlot === i ? ' sel' : ''}" data-slot="${i}">${i < 2 ? 'FRONT' : 'BACK'}<br>+</button>`;
+      const row = i < 2 ? 'FRONT' : 'BACK';
+      if (!id) return `<button class="slot${this.selSlot === i ? ' sel' : ''}" data-slot="${i}" aria-label="Empty ${row.toLowerCase()} slot"><span><span class="plus">+</span>${row}</span></button>`;
       const h = getHero(id);
-      return `<button class="slot filled${this.selSlot === i ? ' sel' : ''}" data-slot="${i}" style="--rc:${RACE_INFO[h.race].color}"><img data-hero="${id}"><span class="x">✕</span><span class="sn">${h.name}</span></button>`;
+      return `<button class="slot filled${this.selSlot === i ? ' sel' : ''}" data-slot="${i}" style="--rc:${RACE_INFO[h.race].color}" aria-label="Remove ${h.name}"><img data-hero="${id}" alt="">${raceIcon(h.race)}<span class="x">${ICON.close}</span><span class="sn">${h.name.split(' ')[0]}</span></button>`;
     };
     const owned = HEROES.filter((h) => g.owns(h.id) && (this.filter === 'all' || h.race === this.filter))
       .sort((a, b) => Number(this.advantage(b.id)) - Number(this.advantage(a.id)) || g.heroPower(b.id) - g.heroPower(a.id));
+    const count = this.team.filter(Boolean).length;
     this.root.innerHTML = `
       <div class="left">
         <div class="f-head">
           <button class="icon-btn" data-a="back" aria-label="Back">${ICON.back}</button>
-          <div><div class="title">Formation</div><div class="muted" style="font-size:.75rem">${this.label}</div></div>
+          <div class="ttl"><div class="kicker">${this.manage ? `${ICON.team} Party` : `${ICON.swords} ${this.label}`}</div><div class="h-title">${this.manage ? 'Edit Team' : 'Formation'}</div></div>
           <div class="spacer"></div>
-          <div class="f-power"><small>TEAM POWER</small>${fmt(this.power())}</div>
+          <div class="f-power glass"><small>TEAM POWER</small><b>${fmt(this.power())}</b></div>
         </div>
-        <div class="adv-info">Enemy races: ${this.enemyRaces.map((r) => `<span class="race-badge" style="--rc:${RACE_INFO[r].color}">${RACE_INFO[r].name}</span>`).join(' ')}
-          <span class="muted">· ▲ marks heroes with race advantage (×1.25)</span></div>
-        <div class="f-grid" style="grid-template-rows:auto repeat(3, 4.6rem);grid-template-columns:repeat(2,5.4rem)">
-          <div class="rowlbl" style="grid-column:1">BACK ROW</div><div class="rowlbl" style="grid-column:2">FRONT ROW</div>
-          <div style="grid-column:1;grid-row:2">${slot(2)}</div>
-          <div style="grid-column:1;grid-row:3">${slot(3)}</div>
-          <div style="grid-column:1;grid-row:4">${slot(4)}</div>
-          <div style="grid-column:2;grid-row:2/span 2;display:flex;align-items:center">${slot(0)}</div>
-          <div style="grid-column:2;grid-row:3/span 2;display:flex;align-items:center">${slot(1)}</div>
+        ${this.enemyRaces.length ? `<div class="f-info glass"><span class="lbl">Enemies</span>${this.enemyRaces.map((r) => raceChip(r)).join('')}<span class="lbl" style="margin-left:.3rem"><span class="adv-mini">${ICON.up}</span> = advantage</span></div>` : `<div class="f-info glass"><span class="lbl">Tap a hero to add them · tap a slot to free it</span></div>`}
+        <div class="f-board">
+          <div class="f-grid glass">
+            <div class="rowlbl" style="grid-column:1">BACK ROW</div><div class="rowlbl" style="grid-column:2">FRONT ROW</div>
+            <div style="grid-column:1;grid-row:2">${slot(2)}</div>
+            <div style="grid-column:1;grid-row:3">${slot(3)}</div>
+            <div style="grid-column:1;grid-row:4">${slot(4)}</div>
+            <div class="fcell" style="grid-column:2;grid-row:2/span 2">${slot(0)}</div>
+            <div class="fcell" style="grid-column:2;grid-row:3/span 2">${slot(1)}</div>
+          </div>
         </div>
-        <div class="row" style="margin-top:auto">
-          <button class="btn ghost" data-a="autofill">Auto-Fill</button>
+        <div class="f-actions">
+          <button class="btn ghost" data-a="autofill">${ICON.sparkle} Auto-Fill</button>
+          <span class="f-count glass">${count}/5</span>
           <div class="spacer"></div>
-          <button class="btn primary big" data-a="go" ${this.team.some(Boolean) ? '' : 'disabled'}>${ICON.sword} Battle!</button>
+          <button class="btn primary big cta" data-a="go" ${count ? '' : 'disabled'}>${this.manage ? `${ICON.check} Save Team` : `${ICON.swords} Battle`}</button>
         </div>
       </div>
-      <div class="panel right">
-        <h2 style="font-size:1rem;margin-bottom:.3rem">Your Heroes <span class="muted" style="font-size:.7rem;font-family:var(--sans)">tap to add / remove</span></h2>
-        <div class="tabs" style="margin-bottom:.4rem">
-          <button class="tab${this.filter === 'all' ? ' on' : ''}" data-f="all">All</button>
-          ${RACES.map((r) => `<button class="tab${this.filter === r ? ' on' : ''}" data-f="${r}"><i class="race-dot" style="--rc:${RACE_INFO[r].color}"></i></button>`).join('')}
+      <div class="panel orn right f-roster">
+        <div class="p-head">
+          <div class="row"><div class="h-title" style="font-size:1.05rem;flex:1">Your Heroes</div><span class="chip">${g.ownedHeroes().length}</span></div>
+          <div class="filters scroll-x">
+            <button class="all${this.filter === 'all' ? ' on' : ''}" data-f="all">All</button>
+            ${RACES.map((r) => `<button class="${this.filter === r ? 'on' : ''}" data-f="${r}" aria-label="${RACE_INFO[r].name}">${raceIcon(r)}</button>`).join('')}
+          </div>
         </div>
-        <div class="roster scroll-y" style="flex:1;min-height:0">
-          ${owned.map((h) => `<button class="hcell${this.team.includes(h.id) ? ' in' : ''}${this.advantage(h.id) ? ' adv' : ''}" data-hero-cell="${h.id}" style="--rc:${RACE_INFO[h.race].color}">
-            <img data-hero="${h.id}"><span class="st">${'★'.repeat(g.stars(h.id))}</span><span class="rd"><i class="race-dot" style="--rc:${RACE_INFO[h.race].color}"></i></span><span class="nm">${h.name}</span></button>`).join('')}
+        <div class="p-body">
+          <div class="roster">${owned.map((h) => heroCell(this.ctx, h.id, { check: this.team.includes(h.id), adv: this.advantage(h.id), attr: `data-hero-cell="${h.id}"` })).join('') || '<div class="note">No heroes of this race yet.</div>'}</div>
         </div>
       </div>`;
+    this.root.querySelector('.f-roster .p-body')!.scrollTop = scroll;
     for (const img of this.root.querySelectorAll<HTMLImageElement>('img[data-hero]')) this.ctx.portraits.into(img, getHero(img.dataset.hero!), 'face');
     this.root.querySelector<HTMLButtonElement>('[data-a=back]')!.onclick = () => { audio.sfx('back'); this.resolve(false); };
-    this.root.querySelector<HTMLButtonElement>('[data-a=go]')!.onclick = () => {
-      if (!this.team.some(Boolean)) return;
+    const go = this.root.querySelector<HTMLButtonElement>('[data-a=go]')!;
+    go.onclick = () => {
+      if (!this.team.some(Boolean) || go.disabled) return;
+      go.disabled = true;
       audio.sfx('confirm');
       this.ctx.game.setTeam(this.team);
       this.resolve(true);
@@ -127,7 +150,7 @@ export class FormationScreen implements Screen {
         }
         let dest = this.selSlot != null && !this.team[this.selSlot] ? this.selSlot : this.team.indexOf(null);
         if (dest < 0 && this.selSlot != null) dest = this.selSlot;
-        if (dest < 0) { audio.sfx('error'); this.ctx.app.toast('Team is full — tap a slot to free it.'); return; }
+        if (dest < 0) { audio.sfx('error'); this.ctx.app.toast('Team is full · tap a slot to free it.', 'err'); return; }
         audio.sfx('confirm');
         this.team[dest] = id;
         this.selSlot = null;

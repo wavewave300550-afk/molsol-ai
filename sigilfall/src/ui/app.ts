@@ -13,7 +13,7 @@ import type { Portraits } from '../render/portraits';
 import type { Stage } from '../render/stage';
 import { BattleController, type BattleOutcome } from '../scenes/battle/battleController';
 import type { MenuView } from '../scenes/menuView';
-import { el, fmt } from './dom';
+import { el, fmt, sleep } from './dom';
 import { ICON } from './icons';
 import { AdventureScreen } from './screens/adventure';
 import { CharactersScreen } from './screens/characters';
@@ -52,7 +52,9 @@ export class App {
   private topbar: HTMLElement;
   private navbar: HTMLElement;
   private contentHost: HTMLElement;
+  private veil: HTMLElement;
   private screen: Screen | null = null;
+  private lastCounts: Record<string, number> = {};
   section: Section = 'adventure';
   private screens: Partial<Record<Section, Screen>> = {};
   private inBattle = false;
@@ -61,10 +63,12 @@ export class App {
     this.ui = ui;
     this.ctx = { game, stage, portraits, menu, app: this };
     this.shell = el('div', 'screen shell');
+    this.veil = el('div', 'veil');
     this.contentHost = el('div', 'content passthru');
     this.topbar = el('div', 'topbar');
     this.navbar = el('div', 'navbar');
-    this.shell.append(this.contentHost, this.topbar, this.navbar);
+    this.shell.append(this.veil, this.contentHost, this.topbar, this.navbar);
+    this.buildTop();
     this.buildNav();
     game.on('change', () => this.refreshTop());
     game.on('levelUp', ({ from, to }) => this.levelUpToast(from, to));
@@ -87,17 +91,34 @@ export class App {
   }
 
   // ------------------------------------------------------------------ top bar / nav
-  refreshTop(): void {
-    const g = this.ctx.game;
-    const xpPct = g.level >= MAX_LEVEL ? 100 : Math.min(100, (g.data.exp / g.expNeeded) * 100);
+  private buildTop(): void {
     this.topbar.innerHTML = `
-      <div class="acct"><div class="lv">${g.level}</div><div><div class="nm">Sigilbearer <span class="muted" style="font-size:.7rem">Lv ${g.level}${g.level >= MAX_LEVEL ? ' MAX' : ''}</span></div><div class="xp"><i style="width:${xpPct}%"></i></div></div></div>
+      <div class="acct glass"><div class="lv"></div><div class="info"><div class="nm"><span>Sigilbearer</span><small></small></div><div class="pbar"><i></i></div></div></div>
       <div class="spacer"></div>
-      <div class="cur" data-c="starstone">${ICON.starstone}<span>${fmt(g.count('starstone'))}</span></div>
-      <div class="cur" data-c="gold">${ICON.gold}<span>${fmt(g.count('gold'))}</span></div>
-      <div class="cur" data-c="scroll">${ICON.scroll}<span>${fmt(g.count('scroll'))}</span></div>
+      <div class="curs">${(['starstone', 'gold', 'scroll'] as const).map((c) => `<div class="cur glass" data-c="${c}">${ICON[c]}<span></span></div>`).join('')}</div>
       <button class="icon-btn" data-a="settings" aria-label="Settings">${ICON.gear}</button>`;
     this.topbar.querySelector<HTMLButtonElement>('[data-a=settings]')!.onclick = () => { audio.sfx('tap'); openSettings(this.ctx); };
+  }
+
+  refreshTop(): void {
+    const g = this.ctx.game;
+    const max = g.level >= MAX_LEVEL;
+    const xpPct = max ? 100 : Math.min(100, (g.data.exp / g.expNeeded) * 100);
+    const q = <T extends HTMLElement>(sel: string) => this.topbar.querySelector<T>(sel)!;
+    q('.acct .lv').textContent = String(g.level);
+    q('.acct .nm small').textContent = max ? 'Lv MAX' : `EXP ${Math.floor(xpPct)}%`;
+    q('.acct .pbar i').style.width = `${xpPct}%`;
+    for (const c of ['starstone', 'gold', 'scroll'] as const) {
+      const n = g.count(c);
+      const chip = q(`.cur[data-c=${c}]`);
+      chip.querySelector('span')!.textContent = fmt(n);
+      if (this.lastCounts[c] !== undefined && this.lastCounts[c] !== n) {
+        chip.classList.remove('bump');
+        void chip.offsetWidth;
+        chip.classList.add('bump');
+      }
+      this.lastCounts[c] = n;
+    }
     this.navbar.querySelector('[data-s=tower]')?.classList.toggle('locked', !this.towerUnlocked());
     const canSummon = !!g.summonCost(1);
     this.navbar.querySelector('[data-s=summon] .badge')?.classList.toggle('hidden', !canSummon);
@@ -115,20 +136,24 @@ export class App {
       ['tower', 'Tower', ICON.navTower],
       ['inventory', 'Inventory', ICON.navInventory],
     ];
+    const dock = el('nav', 'dock');
     for (const [id, label, icon] of items) {
-      const b = el('button', `nav${id === 'adventure' ? ' center' : ''}`, `${id === 'adventure' ? '<div class="emb"></div>' : ''}${icon}<span>${label}</span>${id === 'summon' ? '<i class="badge hidden"></i>' : ''}`);
+      const b = el('button', `nav${id === 'adventure' ? ' center' : ''}`, `${id === 'adventure' ? '<div class="emb"></div>' : ''}<span class="ni">${icon}${id === 'summon' ? '<i class="badge hidden"></i>' : ''}</span><span class="nl">${label}</span>`);
       b.dataset.s = id;
+      b.setAttribute('aria-label', label);
       b.onclick = () => {
         if (id === 'tower' && !this.towerUnlocked()) {
           audio.sfx('error');
-          this.toast('The Spire of Ascension opens after clearing Adventure 1-3.');
+          this.toast('The Spire of Ascension opens after clearing Adventure 1-3.', 'err');
           return;
         }
+        if (id === this.section && this.screen) { audio.sfx('tap', { volume: 0.4 }); return; }
         audio.sfx('tab');
         this.go(id);
       };
-      this.navbar.appendChild(b);
+      dock.appendChild(b);
     }
+    this.navbar.appendChild(dock);
   }
 
   go(section: Section): void {
@@ -150,6 +175,10 @@ export class App {
     this.screen = s;
     s.mount();
     this.ctx.stage.setView(this.ctx.menu);
+    // soft veil hides the 3D backdrop swap
+    this.veil.classList.remove('on');
+    void this.veil.offsetWidth;
+    this.veil.classList.add('on');
     audio.music(section === 'summon' ? 'summon' : section === 'tower' ? 'tower' : 'adventure');
   }
 
@@ -158,26 +187,53 @@ export class App {
   }
 
   // ------------------------------------------------------------------ feedback
-  toast(text: string): void {
-    const t = el('div', 'toast', text);
+  toast(text: string, kind: 'info' | 'err' | 'ok' = 'info'): void {
+    for (const old of this.ui.querySelectorAll('.toast')) old.remove();
+    const t = el('div', `toast ${kind}`, `${kind === 'err' ? ICON.info : kind === 'ok' ? ICON.check : ICON.sparkle}<span>${text}</span>`);
     this.ui.appendChild(t);
-    setTimeout(() => t.remove(), 2500);
+    setTimeout(() => t.remove(), 2700);
   }
 
   private levelUpToast(from: number, to: number): void {
     if (this.inBattle) return;
     audio.sfx('levelUp');
-    this.toast(`Account Level Up! Lv ${from} → ${to} — every hero grows stronger.`);
+    this.toast(`Account Level Up! Lv ${from} → ${to} · every hero grows stronger.`, 'ok');
+  }
+
+  /**
+   * Open a modal dialog. `panel` is the inner HTML of the dialog card; tapping the dimmed
+   * backdrop closes it when `dismiss` is set.
+   */
+  modal(panel: string, o: { cls?: string; dismiss?: boolean; onClose?: () => void } = {}): { root: HTMLElement; card: HTMLElement; close(silent?: boolean): void } {
+    const m = el('div', 'modal-back', `<div class="panel orn dialog ${o.cls ?? ''}">${panel}</div>`);
+    const card = m.firstElementChild as HTMLElement;
+    let open = true;
+    const close = (silent = false) => {
+      if (!open) return;
+      open = false;
+      if (!silent) audio.sfx('back');
+      m.classList.add('out');
+      m.style.pointerEvents = 'none';
+      setTimeout(() => m.remove(), 180);
+      o.onClose?.();
+    };
+    if (o.dismiss !== false) m.addEventListener('pointerdown', (e) => { if (e.target === m) close(); });
+    for (const b of m.querySelectorAll<HTMLButtonElement>('[data-a=close]')) b.onclick = () => close();
+    this.ui.appendChild(m);
+    return { root: m, card, close };
   }
 
   confirm(title: string, body: string, ok = 'Confirm', danger = false): Promise<boolean> {
     return new Promise((resolve) => {
-      const m = el('div', 'modal-back', `<div class="panel ornate small"><h2>${title}</h2><p style="font-size:.85rem;line-height:1.4">${body}</p>
-        <div class="row"><button class="btn ghost" data-a="no">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" data-a="yes">${ok}</button></div></div>`);
-      const done = (v: boolean) => { audio.sfx(v ? 'confirm' : 'back'); m.remove(); resolve(v); };
-      m.querySelector<HTMLButtonElement>('[data-a=no]')!.onclick = () => done(false);
-      m.querySelector<HTMLButtonElement>('[data-a=yes]')!.onclick = () => done(true);
-      this.ui.appendChild(m);
+      let answered = false;
+      const d = this.modal(`
+        <div class="p-head"><div class="h-title">${title}</div><div class="orn-line"></div></div>
+        <div class="p-body"><div class="note">${body}</div></div>
+        <div class="p-foot"><button class="btn soft" data-a="no">Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" data-a="yes">${ok}</button></div>`,
+      { cls: 'center', onClose: () => { if (!answered) resolve(false); } });
+      const done = (v: boolean) => { answered = true; audio.sfx(v ? 'confirm' : 'back'); d.close(true); resolve(v); };
+      d.root.querySelector<HTMLButtonElement>('[data-a=no]')!.onclick = () => done(false);
+      d.root.querySelector<HTMLButtonElement>('[data-a=yes]')!.onclick = () => done(true);
     });
   }
 
@@ -222,9 +278,14 @@ export class App {
     g.data.team.forEach((id, slot) => { if (id) heroes.push({ heroId: id, slot, level: g.level, stars: g.stars(id) }); });
     const host = el('div', 'screen battle-host');
     this.ui.appendChild(host);
+    const title = target.kind === 'stage' ? `<span class="num">${target.stage.id}</span> · ${target.stage.name}` : `Spire Floor <span class="num">${target.floor}</span>`;
+    // brief loading card while the battlefield is built
+    const load = el('div', 'battle-load', `<div class="bl"><div class="kicker">${ICON.swords} ${target.kind === 'stage' ? `${target.stage.boss ? 'Boss Stage' : 'Stage'} ${target.stage.id}` : 'Spire of Ascension'}</div><div class="h-title">${target.kind === 'stage' ? target.stage.name : `Floor <span class="num">${target.floor}</span>`}</div><div class="sig">${SIGIL_SVG}</div></div>`);
+    this.ui.appendChild(load);
+    await sleep(60);
     const isBoss = target.kind === 'stage' ? target.stage.boss : towerFloor(target.floor).boss;
     const ctrl = new BattleController(this.ctx.stage, this.ctx.portraits, host, {
-      title: target.kind === 'stage' ? `${target.stage.id} · ${target.stage.name}` : `Spire of Ascension · Floor ${target.floor}`,
+      title,
       theme: target.kind === 'stage' ? chapterTheme(target.stage) : 'tower',
       heroes, waves: enemies,
       seed: (Date.now() ^ (g.data.stats.battles * 2654435761)) >>> 0,
@@ -236,6 +297,8 @@ export class App {
     void isBoss;
     const dbg = (window as unknown as { sigilfall?: Record<string, unknown> }).sigilfall;
     if (dbg) dbg.battle = ctrl;
+    load.classList.add('out');
+    setTimeout(() => load.remove(), 360);
     let outcome: BattleOutcome = 'lose';
     try {
       outcome = await ctrl.run();
@@ -248,6 +311,7 @@ export class App {
     this.inBattle = false;
 
     let next: 'next' | 'retry' | 'menu' | 'formation' = 'menu';
+    ctrl.hud.clearBanner();
     if (outcome !== 'retreat') {
       next = await showResults(this.ctx, host, { won, reward, target, hasNext: this.hasNext(target) });
     }
@@ -285,6 +349,19 @@ export class App {
     return f <= TOWER_FLOORS && f === t.floor + 1 ? { kind: 'tower', floor: f } : null;
   }
 
+  /** Team editor (Formation in "manage" mode) opened from Characters. */
+  async editTeam(): Promise<void> {
+    this.setShellVisible(false);
+    const f = new FormationScreen(this.ctx, [], '', { manage: true });
+    this.ui.appendChild(f.root);
+    f.mount();
+    const saved = await f.result;
+    f.unmount();
+    this.setShellVisible(true);
+    this.go(this.section);
+    if (saved) this.toast('Team saved.', 'ok');
+  }
+
   async story(lines: DialogueLine[]): Promise<void> {
     this.setShellVisible(false);
     await playDialogue(this.ctx, lines, this.ui);
@@ -292,6 +369,9 @@ export class App {
     audio.music('adventure');
   }
 }
+
+/** The emblem used for loading spinners and the title backdrop. */
+export const SIGIL_SVG = `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="#ffe39a" stroke-width="1.6"><circle cx="50" cy="50" r="46" opacity=".55"/><circle cx="50" cy="50" r="38" stroke-dasharray="2 4"/><path d="M50 8 86 71H14Z" opacity=".8"/><path d="M50 92 14 29h72Z" opacity=".8"/><circle cx="50" cy="50" r="15"/></g><path d="M50 36l3.6 10.4L64 50l-10.4 3.6L50 64l-3.6-10.4L36 50l10.4-3.6z" fill="#fff3c4"/></svg>`;
 
 function chapterTheme(s: StageDef) {
   return CHAPTERS.find((c) => c.id === s.chapter)?.theme ?? 'verdant';

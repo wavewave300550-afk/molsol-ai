@@ -12,6 +12,7 @@ import type { HeroDef } from '../../data/types';
 import type { Portraits } from '../../render/portraits';
 import type { Stage } from '../../render/stage';
 import { el } from '../../ui/dom';
+import { ICON } from '../../ui/icons';
 import { BattleHud } from './battleHud';
 import { BattleView } from './battleView';
 import { chargeAura, hex, performAction, type ActCtx } from './choreo';
@@ -53,6 +54,8 @@ export class BattleController {
   private pauseEl: HTMLElement | null = null;
   private tutorialStep = 0;
   private offTap: (() => void) | null = null;
+  /** a field tap that landed just before the decision was awaited (kept briefly for responsiveness) */
+  private bufferedTap: { x: number; y: number; t: number } | null = null;
 
   constructor(private stage: Stage, private portraits: Portraits, private root: HTMLElement, private cfg: BattleConfig) {
     this.battle = new Battle({ heroes: cfg.heroes, waves: cfg.waves, seed: cfg.seed });
@@ -65,6 +68,7 @@ export class BattleController {
       onPause: () => this.pause(),
     });
     this.view = new BattleView(cfg.theme, this.hud.unitLayer, this.hud.flashEl);
+    this.hud.wait = (sec) => this.view.clock.wait(sec);
     stage.setView(this.view);
     this.hud.setAuto(this.auto);
     this.hud.setSpeed(this.speed);
@@ -129,15 +133,26 @@ export class BattleController {
   }
 
   private onTapField(e: PointerEvent): void {
-    if (!this.decide || !this.waitingActor) return;
+    if (this.finished || this.pauseEl) return;
+    if (!this.decide || !this.waitingActor) {
+      // the hero's turn is about to start: remember the tap instead of dropping it
+      if (!this.auto) this.bufferedTap = { x: e.clientX, y: e.clientY, t: performance.now() };
+      return;
+    }
+    this.tryAttackAt(e.clientX, e.clientY);
+  }
+
+  private tryAttackAt(x: number, y: number): boolean {
+    if (!this.decide || !this.waitingActor) return false;
     const rect = this.stage.canvas.getBoundingClientRect();
-    const uid = this.view.pick(e.clientX, e.clientY, rect, this.waitingActor.side === 'hero' ? 'enemy' : 'hero');
-    if (uid == null) return;
+    const uid = this.view.pick(x, y, rect, this.waitingActor.side === 'hero' ? 'enemy' : 'hero');
+    if (uid == null) return false;
     audio.sfx('tap');
     this.lastTarget = uid;
     const d = this.decide;
     this.decide = null;
     d({ kind: 'attack', uid });
+    return true;
   }
 
   private toggleAuto(): void {
@@ -164,12 +179,15 @@ export class BattleController {
     if (this.pauseEl || this.finished) return;
     audio.sfx('tap');
     this.view.paused = true;
+    this.hud.setPaused(true);
     const p = el('div', 'modal-back pause-menu', `
-      <div class="panel ornate small">
-        <h2>Paused</h2>
-        <button class="btn primary" data-a="resume">Resume</button>
-        <button class="btn danger" data-a="retreat">Retreat</button>
-        <p class="muted">Retreating ends the battle without rewards.</p>
+      <div class="panel orn dialog center">
+        <div class="p-head"><div class="kicker" style="justify-content:center">${ICON.hourglass} Battle Paused</div><div class="h-title">${this.cfg.title}</div><div class="orn-line"></div></div>
+        <div class="p-body">
+          <button class="btn primary big" data-a="resume">${ICON.play} Resume</button>
+          <button class="btn soft" data-a="retreat">${ICON.back} Retreat</button>
+          <div class="note">Retreating ends the battle without rewards.</div>
+        </div>
       </div>`);
     p.querySelector<HTMLButtonElement>('[data-a=resume]')!.onclick = () => this.unpause();
     p.querySelector<HTMLButtonElement>('[data-a=retreat]')!.onclick = () => {
@@ -186,6 +204,7 @@ export class BattleController {
     this.pauseEl?.remove();
     this.pauseEl = null;
     this.view.paused = false;
+    this.hud.setPaused(false);
   }
 
   // ------------------------------------------------------------------ main loop
@@ -208,7 +227,7 @@ export class BattleController {
     await Promise.all(drops);
     this.refreshCards();
     this.refreshOrder();
-    await this.hud.banner(this.battle.waveCount > 1 ? `WAVE 1/${this.battle.waveCount}` : 'BATTLE START', 'wave', 1000);
+    await this.hud.banner(this.battle.waveCount > 1 ? `WAVE 1/${this.battle.waveCount}` : 'BATTLE START', 'wave start', 1000, this.cfg.title);
     await this.applyEvents(this.battle.start());
 
     let outcome: BattleOutcome = 'lose';
@@ -219,6 +238,7 @@ export class BattleController {
       if (o === 'wave') { await this.nextWave(); continue; }
       if (o === 'win' || o === 'lose') { outcome = o; break; }
 
+      if (this.auto) this.queueAutoUlts();
       await this.drainUlts();
       if (this.retreat) continue;
       o = this.battle.outcome();
@@ -235,8 +255,14 @@ export class BattleController {
       await this.flushDeaths();
 
       if (begin.canAct && actor.alive && this.battle.foes(actor).length) {
-        if (actor.side === 'hero') await this.heroTurn(actor);
-        else await this.enemyTurn(actor);
+        if (actor.side === 'hero') {
+          let acted = await this.heroTurn(actor);
+          // an ultimate cast during this hero's decision cleared the wave: the turn carries over
+          while (!acted && !this.retreat && actor.alive && this.battle.outcome() === 'wave') {
+            await this.nextWave();
+            acted = await this.heroTurn(actor);
+          }
+        } else await this.enemyTurn(actor);
       } else if (!begin.canAct && actor.alive) {
         await this.wait(0.35);
       }
@@ -256,11 +282,11 @@ export class BattleController {
       await this.wait(0.3);
       for (const u of this.battle.heroes()) if (u.alive) void this.v(u.uid)?.anim.play('victory');
       void this.view.wideOn('hero', 0.8);
-      await this.hud.banner('VICTORY', 'victory', 1700);
+      await this.hud.banner('VICTORY', 'victory', 1700, 'All foes defeated');
     } else if (outcome === 'lose') {
       audio.music(null);
       audio.sfx('defeat');
-      await this.hud.banner('DEFEAT', 'defeat', 1700);
+      await this.hud.banner('DEFEAT', 'defeat', 1700, 'Your party has fallen');
     }
     return outcome;
   }
@@ -275,9 +301,9 @@ export class BattleController {
     if (boss) {
       audio.music('boss');
       audio.sfx('advantage', { pitch: 0.6 });
-      await this.hud.banner('⚠ BOSS ⚠', 'boss', 1500);
+      await this.hud.banner('BOSS BATTLE', 'boss', 1500, spawned.find((u) => u.isBoss)?.def.name ?? '');
     } else {
-      await this.hud.banner(`WAVE ${this.battle.wave + 1}/${this.battle.waveCount}`, 'wave', 1000);
+      await this.hud.banner(`WAVE ${this.battle.wave + 1}/${this.battle.waveCount}`, 'wave', 1000, 'Reinforcements approach');
     }
     const drops: Promise<void>[] = [];
     spawned.forEach((u, i) => {
@@ -293,33 +319,43 @@ export class BattleController {
   }
 
   // ------------------------------------------------------------------ turns
-  private async heroTurn(actor: BattleUnit): Promise<void> {
+  private queueAutoUlts(): void {
+    for (const h of this.battle.living('hero')) if (this.battle.wantsUltimate(h) && !this.ultQueue.includes(h.uid)) this.ultQueue.push(h.uid);
+  }
+
+  /** @returns true once the hero has performed its normal attack */
+  private async heroTurn(actor: BattleUnit): Promise<boolean> {
     while (actor.alive && this.battle.foes(actor).length && !this.retreat) {
       if (this.auto) {
-        for (const h of this.battle.living('hero')) if (this.battle.wantsUltimate(h) && !this.ultQueue.includes(h.uid)) this.ultQueue.push(h.uid);
+        this.queueAutoUlts();
         if (this.ultQueue.length) { await this.drainUlts(); continue; }
         await this.wait(0.12);
         await this.stageAction(this.battle.normal(actor, null));
-        return;
+        return true;
       }
       // manual: wait for a tap on an enemy (or an ultimate / auto toggle)
       const d = await this.awaitDecision(actor);
-      if (d.kind === 'abort') return;
+      if (d.kind === 'abort') return false;
       if (d.kind === 'ult') { await this.drainUlts(); continue; }
       if (d.kind === 'auto') continue;
       if (!this.battle.foes(actor).some((f) => f.uid === d.uid)) continue;
       await this.stageAction(this.battle.normal(actor, d.uid));
-      return;
+      return true;
     }
+    return false;
   }
 
   private awaitDecision(actor: BattleUnit): Promise<Decision> {
     this.waitingActor = actor;
     for (const f of this.battle.foes(actor)) this.v(f.uid)?.setTargetable(true);
     this.updateHint();
-    return new Promise<Decision>((resolve) => {
+    const p = new Promise<Decision>((resolve) => {
       this.decide = resolve;
-    }).finally(() => {
+    });
+    const b = this.bufferedTap;
+    this.bufferedTap = null;
+    if (b && performance.now() - b.t < 450) this.tryAttackAt(b.x, b.y);
+    return p.finally(() => {
       this.waitingActor = null;
       for (const v of this.view.units.values()) v.setTargetable(false);
       this.hud.hint(null);
@@ -350,7 +386,16 @@ export class BattleController {
     while (this.ultQueue.length && !this.retreat) {
       const uid = this.ultQueue.shift()!;
       const u = this.battle.units.find((x) => x.uid === uid);
-      if (!u || !this.canUlt(u)) continue;
+      if (!u) continue;
+      if (!this.canUlt(u)) {
+        // stunned, drained or knocked out before it could fire: say so instead of failing silently
+        const p = this.hud.cardPoint(uid);
+        if (p && u.alive && this.battle.foes(u).length) {
+          this.hud.pop(p.x, p.y - 6, this.battle.isStunned(u) ? 'STUNNED' : 'ULT CANCELLED', 'debuff');
+          audio.sfx('error', { volume: 0.35 });
+        }
+        continue;
+      }
       if (this.battle.outcome()) { this.ultQueue.length = 0; break; }
       await this.doUltimate(u);
       if (this.battle.outcome() === 'wave') break;
@@ -359,8 +404,13 @@ export class BattleController {
   }
 
   private async doUltimate(u: BattleUnit): Promise<void> {
+    this.hud.hint(null);
     const focus = u.side === 'hero' && this.lastTarget != null && this.battle.foes(u).some((f) => f.uid === this.lastTarget) ? this.lastTarget : null;
     const res = this.battle.ultimate(u, focus);
+    // the engine zeroes energy before the strikes; show that now so energy gained by the
+    // ultimate itself (kills, crits, passives) isn't wiped by a late reset event
+    const resetAt = res.post.findIndex((e) => e.t === 'energy' && e.dst === u.uid && e.energy === 0);
+    if (resetAt >= 0) this.applyEvent(res.post.splice(resetAt, 1)[0]);
     this.refreshCards();
     const view = this.v(u.uid);
     if (!view) return;
@@ -375,13 +425,12 @@ export class BattleController {
     const stopAura = chargeAura(ctx);
     void view.anim.play('charge', { fade: 0.15 });
     await this.wait(isHero ? 0.5 : 0.3);
-    const ts = this.view.clock.timeScale;
     const img = isHero ? (this.portraits.peek(u.def.id, 'bust') ?? this.portraits.peek(u.def.id, 'face') ?? '') : (this.portraits.peek(u.def.id, 'face') ?? '');
     audio.sfx('cutIn');
     await this.hud.cutIn({
       name: u.def.name, title: u.def.title, ult: u.def.ultimate.name,
       quote: isHero ? (u.def as HeroDef).quote ?? '' : '', race: u.def.race, img, enemy: !isHero,
-      dur: (isHero ? 1.25 : u.isBoss ? 1.0 : 0.8) / ts,
+      dur: isHero ? 1.25 : u.isBoss ? 1.0 : 0.8,
     });
     stopAura();
     this.view.spotlight(null);
@@ -389,6 +438,7 @@ export class BattleController {
     // ---- the strike itself
     await performAction(ctx);
     await this.applyEvents(res.post, 0.05);
+    this.syncEnergy();
     await Promise.all([this.view.dim(0, 0.35), this.view.cameraHome(0.5)]);
     await this.flushDeaths();
     this.refreshOrder();
@@ -412,10 +462,19 @@ export class BattleController {
     };
   }
 
+  /** keep every energy bar equal to the engine's value once an action has fully played out */
+  private syncEnergy(): void {
+    for (const u of this.battle.units) {
+      const v = this.v(u.uid);
+      if (v && v.energy !== u.energy) v.setEnergy(u.energy);
+    }
+  }
+
   private async stageAction(res: ActionResult): Promise<void> {
     const ctx = this.makeCtx(res, false);
     await performAction(ctx);
     await this.applyEvents(res.post, 0.04);
+    this.syncEnergy();
     await this.flushDeaths();
     this.refreshOrder();
   }

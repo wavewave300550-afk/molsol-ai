@@ -36,3 +36,8 @@ export function onTap(target: HTMLElement, fn: (e: PointerEvent) => void): () =>
     target.removeEventListener('pointerup', u);
   };
 }
+
+/** Wrap digit runs in `.num` so serif display text keeps readable numerals (Cinzel's "1" reads as "I"). */
+export function numerals(html: string): string {
+  return html.replace(/(<[^>]*>)|(\d[\d,./:]*\d|\d)/g, (m, tag) => (tag ? m : `<span class="num">${m}</span>`));
+}

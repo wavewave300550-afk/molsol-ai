@@ -431,7 +431,7 @@ export class Battle {
     if (!t.alive || amount <= 0) return;
     const real = Math.min(amount, t.maxHp - t.hp);
     t.hp += real;
-    this.emit({ t: 'heal', src: src.uid, dst: t.uid, amount: Math.round(amount), hp: t.hp });
+    this.emit({ t: 'heal', src: src.uid, dst: t.uid, amount: Math.round(real), hp: t.hp });
   }
 
   addEnergy(u: BattleUnit, delta: number): void {

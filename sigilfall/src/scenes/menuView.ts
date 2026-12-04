@@ -127,8 +127,9 @@ export class MenuView implements View {
       case 'title': {
         this.useEnv('altar');
         const ids = ['kaito', 'lucien', 'aldric'];
-        ids.forEach((id, i) => this.addActor(id, 'hero', new THREE.Vector3((i - 1) * 2.6, 0, i === 1 ? -0.5 : 0.3), (1 - i) * 0.4));
-        this.goal(new THREE.Vector3(0, 3.2, 8.6), new THREE.Vector3(0, 2.75, 0));
+        ids.forEach((id, i) => this.addActor(id, 'hero', new THREE.Vector3((i - 1) * 2.15, 0, i === 1 ? -0.5 : 0.3), (1 - i) * 0.35 - 0.2));
+        // frame the trio on the right so the logo owns the left half of the screen
+        this.goal(new THREE.Vector3(-2.5, 3.1, 9.4), new THREE.Vector3(-2.5, 2.6, 0));
         break;
       }
       case 'adventure': this.buildAdventure(mode); break;
@@ -390,7 +391,10 @@ export class MenuView implements View {
     this.camPos.lerp(this.camGoalPos, k);
     this.camLook.lerp(this.camGoalLook, k);
     this.orbit = Math.sin(this.time * 0.15) * 0.35;
-    const p = this.camPos.clone().add(new THREE.Vector3(Math.sin(this.time * 0.2) * 0.3, Math.sin(this.time * 0.27) * 0.1, 0));
+    // narrower screens (iPhone SE / 8 at 16:9) pull the camera back so wide dioramas stay framed
+    const fit = Math.max(1, 2.1 / Math.max(0.5, this.w / Math.max(1, this.h)));
+    const base = fit > 1 ? this.camLook.clone().add(this.camPos.clone().sub(this.camLook).multiplyScalar(fit)) : this.camPos.clone();
+    const p = base.add(new THREE.Vector3(Math.sin(this.time * 0.2) * 0.3, Math.sin(this.time * 0.27) * 0.1, 0));
     if (this.mode.kind === 'title') p.x += this.orbit * 2;
     this.camera.position.copy(p);
     this.camera.lookAt(this.camLook.clone().add(new THREE.Vector3(this.panelShift, 0, 0)));

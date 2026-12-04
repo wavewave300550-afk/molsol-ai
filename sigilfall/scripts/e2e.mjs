@@ -188,7 +188,7 @@ try {
     await page.click('.results [data-a=menu]');
     await skipDialogue();
     await page.waitForSelector('.screen.adventure', { timeout: 10_000 });
-    await page.waitForSelector('.adv-continue:not(.hidden)', { timeout: 5000 });
+    await page.waitForSelector('.adv-foot:not(.hidden) [data-a=continue]', { timeout: 5000 });
   });
 
   await step('summon ×1', async () => {
@@ -199,7 +199,7 @@ try {
     await page.waitForSelector('.reveal', { timeout: 30_000 });
     await page.waitForTimeout(600);
     await page.click('.reveal', { position: { x: 20, y: 20 } });
-    await page.click('.reveal .btn', { timeout: 8000 });
+    await page.click('.reveal [data-a=ok]', { timeout: 8000 });
     await page.waitForSelector('.reveal', { state: 'detached', timeout: 5000 });
     const after = await game();
     assert(after.items.starstone + (after.items.scroll ?? 0) < before.items.starstone + (before.items.scroll ?? 0) + 1000, 'cost not paid');
@@ -216,7 +216,7 @@ try {
     const heroes = await page.$$eval('.reveal .rcard.hero', (c) => c.length);
     assert(heroes >= 1, '×10 must contain at least one hero');
     await page.click('.reveal', { position: { x: 20, y: 20 } });
-    await page.click('.reveal .btn', { timeout: 8000 });
+    await page.click('.reveal [data-a=ok]', { timeout: 8000 });
     await page.waitForSelector('.reveal', { state: 'detached', timeout: 5000 });
     const after = await ev(() => window.sigilfall.game.data.pity);
     assert(JSON.stringify(after) !== JSON.stringify(before) || heroes > 0, 'pity untouched');
@@ -236,11 +236,13 @@ try {
     });
     await page.click(`.screen.characters .hcell[data-h="${id}"]`);
     const stars = await ev((i) => window.sigilfall.game.stars(i), id);
+    await page.click('.screen.characters .ch-detail [data-t=awaken]');
     await page.click('.screen.characters [data-a=awaken]');
     const now = await ev((i) => window.sigilfall.game.stars(i), id);
     assert(now === stars + 1, `awaken failed: ${stars} → ${now}`);
     await page.click('.screen.characters [data-a=wheel]');
-    await page.click('.modal-back [data-a=ok]');
+    await page.click('.modal-back [data-a=close]');
+    await page.waitForSelector('.modal-back', { state: 'detached', timeout: 5000 });
   });
 
   await step('inventory tome use', async () => {
@@ -248,7 +250,8 @@ try {
     await page.click('.screen.inventory [data-i=tome_s]');
     const before = await game();
     assert(before.items.tome_s > 0, 'no tomes to test with');
-    await page.click('.screen.inventory [data-u=max]');
+    await page.click('.screen.inventory [data-q=max]');
+    await page.click('.screen.inventory [data-u=use]');
     const after = await game();
     assert(after.items.tome_s === 0, 'tomes not consumed');
     assert(after.level > before.level || after.exp > before.exp, 'no EXP gained');
@@ -266,6 +269,7 @@ try {
     assert(r === 'VICTORY', `tower: ${r}`);
     const g = await game();
     assert(g.tower >= 1, `tower progress not saved (${g.tower})`);
+    assert(!(await page.$('.results [data-a=retry]')), 'tower victory must not offer a reward-less replay');
     await page.click('.results [data-a=menu]');
     await page.waitForSelector('.screen.tower', { timeout: 10_000 });
   });
@@ -275,6 +279,7 @@ try {
   await step('settings export / reset / import', async () => {
     snapshot = await game();
     await page.click('.topbar [data-a=settings]');
+    await page.click('.modal-back [data-t=data]');
     code = await page.inputValue('.code-box');
     assert(code.length > 20, 'empty export code');
     await page.click('.modal-back [data-a=reset]');
@@ -283,6 +288,7 @@ try {
     const wiped = await game();
     assert(wiped.level === 1 && !wiped.cleared['1-1'], 'reset did not wipe progress');
     await page.click('.topbar [data-a=settings]');
+    await page.click('.modal-back [data-t=data]');
     await page.click('.modal-back [data-a=import]');
     await page.fill('.code-box', code);
     await page.click('.modal-back [data-a=import]');

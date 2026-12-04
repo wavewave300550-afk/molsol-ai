@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { BattleUnit, Status } from '../../battle/types';
 import { ENERGY_MAX } from '../../data/balance';
 import { RACE_INFO } from '../../data/races';
+import { RACE_ICON, STATUS_ICON } from '../../ui/icons';
 import { Animator } from '../../render/anim/animator';
 import { createMiniature, type MiniModel } from '../../render/models';
 import type { Clock } from '../../core/tween';
@@ -31,6 +32,8 @@ export class UnitView {
   private shFill: HTMLDivElement;
   private enFill: HTMLDivElement | null = null;
   private stEl: HTMLDivElement;
+  private stHtml = '';
+  private pinned = false;
   private ring: THREE.Mesh;
   private targetRing: THREE.Mesh;
   private flashAmt = 0;
@@ -73,12 +76,14 @@ export class UnitView {
 
     // ---- overlay
     const el = document.createElement('div');
+    // bosses get a wide bar pinned to the top of the screen instead of a floating one
+    this.pinned = !!unit.isBoss;
     el.className = `ubar ${unit.side}${unit.isBoss ? ' boss' : ''}`;
     const race = RACE_INFO[def.race];
     el.innerHTML = `
-      <div class="ub-top"><span class="ub-race" style="--rc:${race.color}">${race.sigil}</span><span class="ub-lv">Lv${unit.level}</span>${unit.isBoss ? `<span class="ub-name">${def.name}</span>` : ''}</div>
+      <div class="ub-top"><span class="race-ic" style="--rc:${race.color}">${RACE_ICON[def.race]}</span>${unit.isBoss ? `<span class="ub-name">${def.name}</span>` : ''}<span class="ub-lv">Lv${unit.level}</span></div>
       <div class="ub-hp"><div class="ub-lag"></div><div class="ub-fill"></div><div class="ub-sh"></div></div>
-      ${'<div class="ub-en"><div class="ub-enf"></div></div>'}
+      <div class="ub-en"><div class="ub-enf"></div></div>
       <div class="ub-st"></div>`;
     this.hpFill = el.querySelector('.ub-fill')!;
     this.hpLag = el.querySelector('.ub-lag')!;
@@ -155,10 +160,13 @@ export class UnitView {
     const chips: string[] = [];
     for (const s of st) {
       if (s.kind === 'shield') continue;
-      const lbl = s.kind === 'buff' ? `${(s.stat ?? '').toUpperCase()}▲` : s.kind === 'debuff' ? `${(s.stat ?? '').toUpperCase()}▼` : s.kind === 'burn' ? '🔥' : s.kind === 'stun' ? '✦' : s.kind === 'regen' ? '✚' : '';
-      chips.push(`<span class="chip ${s.kind}">${lbl}</span>`);
+      const turns = s.kind === 'stun' ? '' : `<i>${Math.max(1, s.turns)}</i>`;
+      if (s.kind === 'buff' || s.kind === 'debuff') {
+        chips.push(`<span class="st-chip txt ${s.kind}">${(s.stat ?? '').toUpperCase()}${s.kind === 'buff' ? '▲' : '▼'}${turns}</span>`);
+      } else chips.push(`<span class="st-chip ${s.kind}">${STATUS_ICON[s.kind] ?? ''}${turns}</span>`);
     }
-    this.stEl.innerHTML = chips.slice(0, 5).join('');
+    const html = chips.slice(0, 5).join('');
+    if (html !== this.stHtml) { this.stHtml = html; this.stEl.innerHTML = html; }
     const stunned = st.some((s) => s.kind === 'stun');
     if (stunned && !this.stunFx) this.addStunFx();
     if (!stunned && this.stunFx) { this.stunFx.removeFromParent(); this.stunFx = null; }
@@ -203,6 +211,14 @@ export class UnitView {
       this.hpLag.style.transform = `scaleX(${Math.max(0, this.hp / this.unit.maxHp)})`;
     }
     // project the overlay
+    if (this.pinned) {
+      this.el.style.opacity = this.dead ? '0' : '';
+      this.topWorld(tmpV).project(camera);
+      this.screen.visible = !this.dead && this.group.visible;
+      this.screen.x = (tmpV.x * 0.5 + 0.5) * w;
+      this.screen.y = (-tmpV.y * 0.5 + 0.5) * h;
+      return;
+    }
     this.topWorld(tmpV);
     tmpV.project(camera);
     const vis = !this.dead && tmpV.z < 1 && this.group.visible;

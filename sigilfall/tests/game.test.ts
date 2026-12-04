@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Game, MemoryStorage, SAVE_KEY, defaultSave, migrate } from '../src/game/state';
 import { ALL_STAGES } from '../src/data/campaign';
 import { HEROES } from '../src/data/heroes';
-import { MAX_LEVEL, expToNext } from '../src/data/balance';
+import { DUPLICATE_SHARDS, MAX_LEVEL, expToNext } from '../src/data/balance';
 import { Rng } from '../src/core/rng';
 import { SUMMON_TABLE, rollSummons } from '../src/game/summon';
 
@@ -61,6 +61,41 @@ describe('progression', () => {
     expect(g.stars('kaito')).toBe(1);
     expect(g.heroStats('kaito').atk).toBeGreaterThan(atk0);
     expect(g.canAwaken('kaito')).toBe(false);
+  });
+
+  it('a first-clear hero you already own becomes awakening shards', () => {
+    const g = new Game(new MemoryStorage());
+    g.grantHero('fenrik'); // e.g. summoned before clearing 1-1
+    const shards = g.data.heroes.fenrik.shards;
+    const r = g.completeStage(ALL_STAGES[0].id, true)!;
+    expect(r.hero).toBe('fenrik');
+    expect(r.heroShards).toBe(DUPLICATE_SHARDS);
+    expect(g.data.heroes.fenrik.shards).toBe(shards + DUPLICATE_SHARDS);
+    // a hero that is new is reported as such
+    const g2 = new Game(new MemoryStorage());
+    expect(g2.completeStage(ALL_STAGES[0].id, true)!.heroShards).toBeUndefined();
+  });
+
+  it('tower replays count as wins but pay nothing', () => {
+    const g = new Game(new MemoryStorage());
+    expect(g.completeTower(1, true)).not.toBeNull();
+    const wins = g.data.stats.wins;
+    const gold = g.count('gold');
+    expect(g.completeTower(1, true)).toBeNull();
+    expect(g.data.stats.wins).toBe(wins + 1);
+    expect(g.count('gold')).toBe(gold);
+    expect(g.data.tower).toBe(1);
+  });
+
+  it('four small tomes always complete a level (rounding up)', () => {
+    for (let lv = 1; lv < 40; lv++) {
+      const g = new Game(new MemoryStorage());
+      g.addExp(Array.from({ length: lv - 1 }, (_, i) => expToNext(i + 1)).reduce((s, n) => s + n, 0));
+      expect(g.level).toBe(lv);
+      g.addItem('tome_s', 4);
+      expect(g.useItem('tome_s', 4).ok).toBe(true);
+      expect(g.level).toBe(lv + 1);
+    }
   });
 
   it('tomes grant exp and are consumed', () => {
@@ -167,6 +202,7 @@ describe('save system', () => {
     const d = defaultSave();
     const m = migrate({ ...d, team: ['kaito', 'kaito', 'nobody', null, 'aldric'] })!;
     expect(m.team[2]).toBeNull();
+    expect(m.team.filter(Boolean)).toEqual(['kaito', 'aldric']);
   });
 
   it('team setter removes duplicates and unowned heroes', () => {

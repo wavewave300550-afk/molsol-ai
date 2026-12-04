@@ -6,10 +6,11 @@ import { stageExp, stageGold } from '../../data/balance';
 import { CHAPTERS, stageEnemies, type ChapterDef, type StageDef } from '../../data/campaign';
 import { getEnemy } from '../../data/enemies';
 import { getHero } from '../../data/heroes';
-import { RACE_INFO, strongAgainst, type Race } from '../../data/races';
+import { RACES, RACE_INFO, strongAgainst, type Race } from '../../data/races';
 import type { Ctx, Screen } from '../app';
-import { el, fmt } from '../dom';
+import { el } from '../dom';
 import { ICON } from '../icons';
+import { closeBtn, heroTile, itemTile, raceChip, raceIcon, sec } from '../widgets';
 
 export class AdventureScreen implements Screen {
   readonly root: HTMLElement;
@@ -17,8 +18,7 @@ export class AdventureScreen implements Screen {
   private nodesEl: HTMLElement;
   private chapterEl: HTMLElement;
   private panelHost: HTMLElement;
-  private continueBtn: HTMLButtonElement;
-  private storyBtn: HTMLButtonElement;
+  private footEl: HTMLElement;
   private offFrame: (() => void) | null = null;
   private selected: StageDef | null = null;
 
@@ -27,19 +27,11 @@ export class AdventureScreen implements Screen {
     this.root = el('div', 'screen adventure');
     this.nodesEl = el('div', 'passthru');
     this.nodesEl.style.cssText = 'position:absolute;inset:0;';
-    this.chapterEl = el('div', 'panel adv-chapter');
+    this.chapterEl = el('div', 'panel orn adv-chapter');
+    this.footEl = el('div', 'adv-foot');
     this.panelHost = el('div', 'passthru');
     this.panelHost.style.cssText = 'position:absolute;inset:0;';
-    this.continueBtn = el('button', 'btn primary big adv-continue') as HTMLButtonElement;
-    this.storyBtn = el('button', 'btn ghost small adv-story', '📜 Chapter Story') as HTMLButtonElement;
-    this.root.append(this.nodesEl, this.chapterEl, this.continueBtn, this.storyBtn, this.panelHost);
-    this.continueBtn.onclick = () => {
-      audio.sfx('confirm');
-      const cur = this.ctx.game.currentStage();
-      if (cur.chapter !== this.chapter.id) { this.chapter = CHAPTERS.find((c) => c.id === cur.chapter)!; this.render(); }
-      this.select(cur);
-    };
-    this.storyBtn.onclick = () => this.replayStory();
+    this.root.append(this.nodesEl, this.chapterEl, this.footEl, this.panelHost);
   }
 
   mount(): void {
@@ -59,52 +51,71 @@ export class AdventureScreen implements Screen {
     this.root.remove();
   }
 
-  private render(): void {
+  /** `scene` rebuilds the 3D diorama (chapter changes); otherwise only the DOM is refreshed. */
+  private render(scene = true): void {
     const g = this.ctx.game;
     const ch = this.chapter;
     const cleared = ch.stages.filter((s) => g.isCleared(s.id)).length;
     const curStage = g.currentStage();
     const currentIdx = ch.stages.findIndex((s) => s.id === curStage.id);
-    this.ctx.menu.setMode({
+    if (scene) this.ctx.menu.setMode({
       kind: 'adventure', theme: ch.theme,
       nodes: ch.stages.map((s) => ({ boss: s.boss, cleared: g.isCleared(s.id), unlocked: g.isStageUnlocked(s.id) })),
       current: currentIdx >= 0 ? currentIdx : ch.stages.length - 1,
       leader: g.data.team.find((x) => !!x) ?? null,
       boss: ch.stages[ch.stages.length - 1].waves.flat().find((id) => id && getEnemy(id).isBoss) ?? 'grimmaw',
     });
+    if (scene && this.selected) this.ctx.menu.focusNode(this.selected.index);
     const prev = CHAPTERS.find((c) => c.id === ch.id - 1);
     const next = CHAPTERS.find((c) => c.id === ch.id + 1);
+    const nextOpen = !!next && g.isChapterUnlocked(next.id);
     this.chapterEl.innerHTML = `
-      <div class="ch-num">CHAPTER ${ch.id}</div>
-      <div class="ch-name">${ch.name}</div>
-      <div class="ch-region">${ch.region}</div>
-      <div class="ch-prog"><div class="bar"><i style="width:${(cleared / ch.stages.length) * 100}%"></i></div>${cleared}/${ch.stages.length}</div>
-      <div class="ch-arrows">
-        <button class="btn small ghost" data-a="prev" ${prev ? '' : 'disabled'}>◂ Ch.${prev?.id ?? ''}</button>
-        <button class="btn small ghost" data-a="next" ${next && g.isChapterUnlocked(next.id) ? '' : 'disabled'}>${next && !g.isChapterUnlocked(next.id) ? '🔒 ' : ''}Ch.${next?.id ?? ''} ▸</button>
+      <div class="kicker">${ICON.map} Chapter ${ch.id}</div>
+      <div class="chap-name">${ch.name}</div>
+      <div class="chap-region">${ch.region}</div>
+      <div class="chap-nav">
+        <button class="icon-btn light sm" data-a="prev" aria-label="Previous chapter" ${prev ? '' : 'disabled'}>${ICON.chevL}</button>
+        <div class="chap-prog"><div class="pbar"><i style="width:${(cleared / ch.stages.length) * 100}%"></i></div><span>${cleared}/${ch.stages.length}</span></div>
+        <button class="icon-btn light sm" data-a="next" aria-label="Next chapter" ${next ? '' : 'disabled'}>${next && !nextOpen ? ICON.lock : ICON.chevR}</button>
       </div>`;
-    this.chapterEl.querySelector<HTMLButtonElement>('[data-a=prev]')!.onclick = () => { if (prev) { audio.sfx('tab'); this.chapter = prev; this.closePanel(); this.render(); } };
-    this.chapterEl.querySelector<HTMLButtonElement>('[data-a=next]')!.onclick = () => { if (next) { audio.sfx('tab'); this.chapter = next; this.closePanel(); this.render(); } };
+    this.chapterEl.querySelector<HTMLButtonElement>('[data-a=prev]')!.onclick = () => { if (prev) { audio.sfx('tab'); this.chapter = prev; this.closePanel(false); this.render(); } };
+    this.chapterEl.querySelector<HTMLButtonElement>('[data-a=next]')!.onclick = () => {
+      if (!next) return;
+      if (!nextOpen) { audio.sfx('error'); this.ctx.app.toast(`Clear ${ch.stages[ch.stages.length - 1].id} to open Chapter ${next.id}.`, 'err'); return; }
+      audio.sfx('tab'); this.chapter = next; this.closePanel(false); this.render();
+    };
 
     this.nodesEl.innerHTML = '';
     ch.stages.forEach((s, i) => {
       const unlocked = g.isStageUnlocked(s.id);
       const done = g.isCleared(s.id);
-      const n = el('button', `node${s.boss ? ' boss' : ''}${done ? ' cleared' : ''}${!unlocked ? ' locked' : ''}${s.id === curStage.id && !done ? ' current' : ''}`,
-        `${s.boss ? ICON.skull : !unlocked ? ICON.lock : `${ch.id}-${i + 1}`}${done ? `<span class="ck">${ICON.check}</span>` : ''}<span class="lbl">${s.name}</span>`);
+      const current = s.id === curStage.id && !done;
+      const n = el('button', `node${s.boss ? ' boss' : ''}${done ? ' cleared' : ''}${!unlocked ? ' locked' : ''}${current ? ' current' : ''}${this.selected?.id === s.id ? ' sel' : ''}`,
+        `${s.boss ? ICON.skull : !unlocked ? ICON.lock : `${ch.id}-${i + 1}`}${done ? `<span class="ck">${ICON.check}</span>` : ''}${current ? '<span class="flag">NEXT</span>' : ''}${current || this.selected?.id === s.id ? `<span class="lbl">${s.name}</span>` : ''}`);
       n.dataset.i = String(i);
+      n.setAttribute('aria-label', `Stage ${s.id} ${s.name}`);
       n.onclick = () => {
-        if (!unlocked) { audio.sfx('error'); this.ctx.app.toast('Clear the previous stage first.'); return; }
+        if (!unlocked) { audio.sfx('error'); this.ctx.app.toast('Clear the previous stage first.', 'err'); return; }
         audio.sfx('tap');
         this.select(s);
       };
       this.nodesEl.appendChild(n);
     });
+
+    // bottom-left: continue CTA + chapter story
     const cur = g.currentStage();
     const allDone = g.isCleared(cur.id);
-    this.continueBtn.innerHTML = allDone ? `${ICON.sword} Replay ${cur.id}` : `${ICON.play} Continue · ${cur.id}`;
-    this.continueBtn.classList.toggle('hidden', !!this.selected);
-    this.storyBtn.classList.toggle('hidden', !!this.selected);
+    this.footEl.innerHTML = `
+      <button class="btn primary big adv-continue" data-a="continue">${allDone ? ICON.retry : ICON.play}<span class="stack">${allDone ? 'Replay' : 'Continue'}<span class="sub">${cur.id} · ${cur.name}</span></span></button>
+      <button class="btn ghost adv-story" data-a="story">${ICON.book} Story</button>`;
+    this.footEl.querySelector<HTMLButtonElement>('[data-a=continue]')!.onclick = () => {
+      audio.sfx('confirm');
+      const c = this.ctx.game.currentStage();
+      if (c.chapter !== this.chapter.id) { this.chapter = CHAPTERS.find((x) => x.id === c.chapter)!; this.render(); }
+      this.select(c);
+    };
+    this.footEl.querySelector<HTMLButtonElement>('[data-a=story]')!.onclick = () => void this.replayStory();
+    this.footEl.classList.toggle('hidden', !!this.selected);
     this.placeNodes();
   }
 
@@ -121,54 +132,68 @@ export class AdventureScreen implements Screen {
     }
   }
 
-  private closePanel(): void {
+  private closePanel(focus = true): void {
     this.selected = null;
     this.panelHost.innerHTML = '';
-    this.ctx.menu.focusNode(null);
-    this.continueBtn.classList.remove('hidden');
-    this.storyBtn.classList.remove('hidden');
+    if (focus) this.ctx.menu.focusNode(null);
+    this.footEl.classList.remove('hidden');
+    for (const n of this.nodesEl.querySelectorAll('.node.sel')) n.classList.remove('sel');
   }
 
   private select(s: StageDef): void {
     const g = this.ctx.game;
     this.selected = s;
-    this.continueBtn.classList.add('hidden');
-    this.storyBtn.classList.add('hidden');
+    this.footEl.classList.add('hidden');
     this.ctx.menu.focusNode(s.index);
+    this.render(false);
     const first = !g.isCleared(s.id);
     const waves = stageEnemies(s);
     const counts = new Map<string, number>();
     for (const w of waves) for (const e of w) counts.set(e.enemyId, (counts.get(e.enemyId) ?? 0) + 1);
     const races = new Set<Race>();
     for (const id of counts.keys()) races.add(getEnemy(id).race);
-    const counters = new Set<Race>();
-    for (const r of races) for (const h of ['human', 'dragon', 'beast', 'ghost', 'light', 'dark', 'dimension'] as Race[]) if (strongAgainst(h).includes(r)) counters.add(h);
+    const counters = RACES.filter((h) => [...races].some((r) => strongAgainst(h).includes(r)));
     const fr = s.firstReward;
-    const firstRw = [
-      `<span class="rw first">${ICON.starstone}${fr.starstone}</span>`,
-      fr.scroll ? `<span class="rw first">${ICON.scroll}${fr.scroll}</span>` : '',
-      fr.prism ? `<span class="rw first">${ICON.prism}${fr.prism}</span>` : '',
-      fr.hero && !g.owns(fr.hero) ? `<span class="rw first" style="--rc:${RACE_INFO[getHero(fr.hero).race].color}"><img data-hero="${fr.hero}">${getHero(fr.hero).name}</span>` : '',
+    let d = 0;
+    const next = () => (d += 60);
+    const tiles = [
+      ...(first ? [
+        fr.hero ? heroTile(fr.hero, 'FIRST', g.owns(fr.hero) ? '+10 Shards' : '', next()) : '',
+        itemTile('starstone', fr.starstone, 'FIRST', next()),
+        fr.scroll ? itemTile('scroll', fr.scroll, 'FIRST', next()) : '',
+        fr.prism ? itemTile('prism', fr.prism, 'FIRST', next()) : '',
+      ] : []),
+      itemTile('exp', stageExp(s.recLevel, first), '', next()),
+      itemTile('gold', stageGold(s.recLevel, first), '', next()),
     ].join('');
-    const p = el('div', 'panel side-panel', `
-      <button class="icon-btn close" aria-label="Close">✕</button>
-      <div class="stage-id">${s.boss ? 'BOSS STAGE · ' : 'STAGE '}${s.id}</div>
-      <div class="stage-name">${s.name}</div>
-      <div class="kv"><span>Recommended Level</span><b style="color:${g.level >= s.recLevel ? '#9aff8a' : '#ff9a8a'}">Lv ${s.recLevel}</b></div>
-      <div class="kv"><span>Your Level</span><b>Lv ${g.level}</b></div>
-      <div class="kv"><span>Waves</span><b>${waves.length}</b></div>
-      <h3>Enemies</h3>
-      <div class="foes">${[...counts.entries()].map(([id, n]) => { const e = getEnemy(id); return `<div class="foe${e.isBoss ? ' boss' : ''}" style="--rc:${RACE_INFO[e.race].color}" title="${e.name}"><img data-enemy="${id}"><span class="n">${n > 1 ? '×' + n : ''}</span></div>`; }).join('')}</div>
-      <div class="adv-hint">Races: ${[...races].map((r) => `<span class="race-badge" style="--rc:${RACE_INFO[r].color}">${RACE_INFO[r].name}</span>`).join(' ')}</div>
-      <div class="adv-hint">Advantage: ${[...counters].map((r) => `<b style="color:${RACE_INFO[r].color}">${RACE_INFO[r].name}</b>`).join(', ')} deal ×1.25</div>
-      <h3>${first ? 'First Clear Rewards' : 'Rewards'}</h3>
-      <div class="rewards">${first ? firstRw : ''}<span class="rw">${ICON.exp}${fmt(stageExp(s.recLevel, first))}</span><span class="rw">${ICON.gold}${fmt(stageGold(s.recLevel, first))}</span></div>
-      <div class="panel-foot">
-        ${s.intro || s.outro ? '<button class="btn ghost" data-a="story">Story</button>' : ''}
-        <button class="btn primary big" data-a="go">${ICON.sword} Battle</button>
-      </div>`);
-    p.querySelector<HTMLButtonElement>('.close')!.onclick = () => { audio.sfx('back'); this.closePanel(); };
-    p.querySelector<HTMLButtonElement>('[data-a=go]')!.onclick = () => { audio.sfx('confirm'); void this.ctx.app.startBattle({ kind: 'stage', stage: s }); };
+    const lvOk = g.level >= s.recLevel;
+    const p = el('div', 'panel orn side right stage-panel', `
+      ${closeBtn()}
+      <div class="p-head">
+        <div class="kicker${s.boss ? ' boss' : ''}">${s.boss ? `${ICON.skull} Boss Stage` : `${ICON.swords} Stage`} ${s.id}</div>
+        <div class="h-title stage-name">${s.name}</div>
+        <div class="lv-row">
+          <span class="chip ${lvOk ? 'ok' : 'bad'}" title="Recommended level">${ICON.up} Rec. Lv ${s.recLevel}</span>
+          <span class="chip">${ICON.flame} ${waves.length} Wave${waves.length > 1 ? 's' : ''}</span>
+        </div>
+      </div>
+      <div class="p-body">
+        ${sec('Enemies')}
+        <div class="foes">${[...counts.entries()].map(([id, n]) => { const e = getEnemy(id); return `<div class="foe${e.isBoss ? ' boss' : ''}" style="--rc:${RACE_INFO[e.race].color}" title="${e.name}"><img data-enemy="${id}" alt="">${raceIcon(e.race)}<span class="n">${n > 1 ? '×' + n : ''}</span></div>`; }).join('')}</div>
+        <div class="adv-line">${ICON.sword} Strong here: ${counters.map((r) => raceChip(r)).join('')}<span class="muted">×1.25 dmg</span></div>
+        ${sec(first ? 'First Clear Rewards' : 'Replay Rewards')}
+        <div class="tiles">${tiles}</div>
+        ${s.intro || s.outro ? `<button class="btn soft small" data-a="story" style="margin-top:.75rem">${ICON.book} Watch stage story</button>` : ''}
+      </div>
+      <div class="p-foot"><button class="btn primary big cta" data-a="go">${ICON.swords} Battle</button></div>`);
+    p.querySelector<HTMLButtonElement>('[data-a=close]')!.onclick = () => { audio.sfx('back'); this.closePanel(); };
+    const go = p.querySelector<HTMLButtonElement>('[data-a=go]')!;
+    go.onclick = () => {
+      if (go.disabled) return;
+      go.disabled = true;
+      audio.sfx('confirm');
+      void this.ctx.app.startBattle({ kind: 'stage', stage: s }).finally(() => { go.disabled = false; });
+    };
     const story = p.querySelector<HTMLButtonElement>('[data-a=story]');
     if (story) story.onclick = async () => {
       audio.sfx('tap');
@@ -186,7 +211,7 @@ export class AdventureScreen implements Screen {
     const g = this.ctx.game;
     const lines = this.chapter.stages.flatMap((s) => (g.isCleared(s.id) ? [...(s.intro ?? []), ...(s.outro ?? [])] : g.isStageUnlocked(s.id) ? s.intro ?? [] : []));
     if (!lines.length) { this.ctx.app.toast('No story unlocked yet in this chapter.'); return; }
-    lines.unshift({ who: 'narrator', text: `Chapter ${this.chapter.id} — ${this.chapter.name}. ${this.chapter.blurb}` });
+    lines.unshift({ who: 'narrator', text: `Chapter ${this.chapter.id}: ${this.chapter.name}. ${this.chapter.blurb}` });
     await this.ctx.app.story(lines);
   }
 }

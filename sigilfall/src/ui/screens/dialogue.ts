@@ -9,6 +9,7 @@ import { HERO_MAP } from '../../data/heroes';
 import { RACE_INFO } from '../../data/races';
 import type { Ctx } from '../app';
 import { el } from '../dom';
+import { ICON } from '../icons';
 
 export function playDialogue(ctx: Ctx, lines: DialogueLine[], host: HTMLElement): Promise<void> {
   audio.music('title'); // the story theme plays under every scene
@@ -16,8 +17,8 @@ export function playDialogue(ctx: Ctx, lines: DialogueLine[], host: HTMLElement)
     const root = el('div', 'vn');
     const bustL = el('img', 'bust l hidden');
     const bustR = el('img', 'bust r hidden');
-    const box = el('div', 'box', '<div class="who"></div><div class="txt"></div><div class="nxt">▼</div>');
-    const skip = el('button', 'btn small ghost skip', 'Skip ▸▸');
+    const box = el('div', 'box', '<div class="who"></div><div class="txt"></div><div class="nxt"></div>');
+    const skip = el('button', 'btn small ghost skip', `Skip ${ICON.speed}`);
     root.append(bustL, bustR, box, skip);
     host.appendChild(root);
     const whoEl = box.querySelector<HTMLElement>('.who')!;
@@ -28,10 +29,15 @@ export function playDialogue(ctx: Ctx, lines: DialogueLine[], host: HTMLElement)
     let shown = 0;
     let lastHeroSide: 'l' | 'r' = 'l';
 
+    let ended = false;
     const finish = () => {
+      if (ended) return;
+      ended = true;
       cancelAnimationFrame(typing);
-      root.remove();
-      resolve();
+      root.style.transition = 'opacity .25s';
+      root.style.opacity = '0';
+      root.style.pointerEvents = 'none';
+      setTimeout(() => { root.remove(); resolve(); }, 220);
     };
 
     const type = () => {
@@ -67,7 +73,9 @@ export function playDialogue(ctx: Ctx, lines: DialogueLine[], host: HTMLElement)
       if (def) {
         const img = hero ? bustL : bustR;
         const other = hero ? bustR : bustL;
+        const fresh = img.classList.contains('hidden');
         img.classList.remove('hidden', 'dim');
+        if (fresh) { img.classList.remove('enter'); void img.offsetWidth; img.classList.add('enter'); }
         other.classList.add('dim');
         ctx.portraits.into(img, def, 'bust', hero ? 'hero' : 'enemy');
         lastHeroSide = hero ? 'l' : 'r';
@@ -85,7 +93,7 @@ export function playDialogue(ctx: Ctx, lines: DialogueLine[], host: HTMLElement)
     };
 
     root.addEventListener('pointerup', (e) => {
-      if (e.target === skip) return;
+      if ((e.target as HTMLElement).closest('.skip')) return;
       next();
     });
     skip.onclick = (e) => {

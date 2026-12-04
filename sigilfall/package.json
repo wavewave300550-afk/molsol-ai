@@ -12,12 +12,14 @@
     "test": "vitest run",
     "sim": "vite-node scripts/simulate.ts",
     "e2e": "node scripts/e2e.mjs",
+    "layout": "node scripts/layout.mjs",
     "audio-check": "node scripts/audio-check.mjs --quick"
   },
   "dependencies": {
     "three": "^0.181.0"
   },
   "devDependencies": {
+    "@fontsource-variable/nunito": "^5.3.0",
     "@fontsource/bangers": "^5.3.0",
     "@fontsource/cinzel": "^5.3.0",
     "@types/three": "^0.181.0",

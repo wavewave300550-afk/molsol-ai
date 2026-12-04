@@ -57,6 +57,8 @@ export interface RewardSummary {
   scroll: number;
   prism: number;
   hero?: string;
+  /** set when the first-clear hero was already owned and became awakening shards */
+  heroShards?: number;
   firstClear: boolean;
   levelBefore: number;
   levelAfter: number;
@@ -131,13 +133,24 @@ export function migrate(raw: unknown): SaveData | null {
   for (const id of Object.keys(merged.heroes)) if (!HERO_MAP[id]) delete merged.heroes[id];
   if (!Object.keys(merged.heroes).length) for (const id of STARTER_HEROES) merged.heroes[id] = { stars: 0, shards: 0, obtained: Date.now() };
   merged.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(merged.level)));
+  const seenIds = new Set<string>();
   merged.team = Array.from({ length: 5 }, (_, i) => {
     const id = Array.isArray(r.team) ? r.team[i] : null;
-    return id && merged.heroes[id] ? id : null;
+    if (!id || !merged.heroes[id] || seenIds.has(id)) return null;
+    seenIds.add(id);
+    return id;
   });
   if (!merged.team.some(Boolean)) merged.team = defaultSave().team.map((id) => (id && merged.heroes[id] ? id : null));
   for (const k of Object.keys(merged.items) as ItemId[]) merged.items[k] = Math.max(0, Math.floor(merged.items[k] || 0));
   return merged;
+}
+
+function isUsable(txt: string): boolean {
+  try {
+    return !!migrate(JSON.parse(txt));
+  } catch {
+    return false;
+  }
 }
 
 type GameEvents = { change: SaveData; levelUp: { from: number; to: number } };
@@ -154,19 +167,16 @@ export class Game extends Emitter<GameEvents> {
 
   // ------------------------------------------------------------------ persistence
   load(): SaveData | null {
-    try {
-      const txt = this.storage.getItem(SAVE_KEY);
-      if (!txt) return null;
-      return migrate(JSON.parse(txt));
-    } catch {
-      // try the backup slot
+    const read = (key: string): SaveData | null => {
       try {
-        const bak = this.storage.getItem(SAVE_KEY + '.bak');
-        return bak ? migrate(JSON.parse(bak)) : null;
+        const txt = this.storage.getItem(key);
+        return txt ? migrate(JSON.parse(txt)) : null;
       } catch {
         return null;
       }
-    }
+    };
+    // fall back to the backup slot when the main save is missing, corrupt or unusable
+    return read(SAVE_KEY) ?? read(SAVE_KEY + '.bak');
   }
 
   save(): void {
@@ -174,7 +184,8 @@ export class Game extends Emitter<GameEvents> {
     try {
       const txt = JSON.stringify(this.data);
       const prev = this.storage.getItem(SAVE_KEY);
-      if (prev) this.storage.setItem(SAVE_KEY + '.bak', prev);
+      // only rotate a save that is still usable into the backup slot
+      if (prev && prev !== txt && isUsable(prev)) this.storage.setItem(SAVE_KEY + '.bak', prev);
       this.storage.setItem(SAVE_KEY, txt);
     } catch {
       /* storage full or blocked: keep playing in memory */
@@ -240,7 +251,7 @@ export class Game extends Emitter<GameEvents> {
     let from = this.data.level;
     let used = 0;
     for (let i = 0; i < n && this.data.level < MAX_LEVEL; i++) {
-      const gain = Math.round(expToNext(this.data.level) * (id === 'tome_s' ? 0.25 : 1));
+      const gain = Math.ceil(expToNext(this.data.level) * (id === 'tome_s' ? 0.25 : 1));
       total += gain;
       this.addExp(gain);
       used++;
@@ -381,21 +392,22 @@ export class Game extends Emitter<GameEvents> {
       starstone: first ? fr.starstone : 0,
       scroll: first ? fr.scroll ?? 0 : 0,
       prism: first ? fr.prism ?? 0 : 0,
-      hero: first && fr.hero && !this.owns(fr.hero) ? fr.hero : undefined,
+      hero: first && fr.hero ? fr.hero : undefined,
     };
+    const dupShards = r.hero && this.owns(r.hero) ? DUPLICATE_SHARDS : 0;
     this.data.cleared[stageId] = (this.data.cleared[stageId] ?? 0) + 1;
     const lv = this.grant(r);
     this.commit();
-    return { ...r, firstClear: first, levelBefore: lv.from, levelAfter: lv.to };
+    return { ...r, heroShards: dupShards || undefined, firstClear: first, levelBefore: lv.from, levelAfter: lv.to };
   }
 
   completeTower(floor: number, won: boolean): RewardSummary | null {
     this.data.stats.battles++;
+    if (won) this.data.stats.wins++;
     if (!won || floor !== this.data.tower + 1) {
       this.commit();
       return null;
     }
-    this.data.stats.wins++;
     const f = towerFloor(floor);
     this.data.tower = floor;
     const r = { ...f.reward, hero: undefined };

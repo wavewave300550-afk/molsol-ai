@@ -24,6 +24,24 @@ Dev URL shortcuts: `?skiptitle` goes straight to the menus, and `?battle=1-1` (o
 | Auto / speed | **AUTO** and **×1/×2** buttons, available from the start and remembered |
 | Pause / retreat | ❚❚ at the top left |
 
+## Interface (v1.1)
+
+The UI is a light anime-fantasy skin over the 3D world: ivory panels with gold filigree, Cinzel display type, Nunito body type and numerals, race-coloured icons, and soft animated feedback. The anime-style UI sounds are kept quiet.
+
+- **Built for iPhone landscape**, from the 568×320 iPhone SE to the 932×430 Pro Max.
+  - The layout respects notches and home-indicator safe areas, and type scales with screen height.
+  - Every screen keeps its main action pinned in a panel footer that never scrolls away: **Battle**, **Challenge**, **Summon**, **Use** and **Awaken**.
+  - Long lists scroll inside their panel, and the bottom navigation never covers content.
+- **Navigation:** five sections (Summon · Characters · **Adventure** · Tower · Inventory). Adventure is the raised centre tab.
+  - Screens cross-fade, and the top bar shows account level, EXP and currencies.
+  - Settings opens as a tabbed dialog: Audio, Battle, Save Data and About.
+- **Characters:** a compact roster on the left and tabbed details (Stats, Skills, Awaken, Profile) on the right. The selected 3D hero stands in the open centre stage, and you can drag to rotate them.
+- **Battle HUD:**
+  - portrait cards with HP and energy bars and an animated **ULT** state;
+  - a **NEXT** turn-order rail and wave pips;
+  - a pinned boss bar, status chips with turn counts, and damage numbers that mark race-advantage hits;
+  - cut-ins and banners that follow ×2 speed and freeze while paused.
+
 ## Game systems
 
 - **Combat:** two teams of five, with 2 in front and 3 in back. Heroes stand on the left and enemies on the right, seen through an angled 3D camera. Turn order uses an action-value timeline driven by **SPD**, and the rail at the top shows who acts next.
@@ -41,8 +59,10 @@ Dev URL shortcuts: `?skiptitle` goes straight to the menus, and `?battle=1-1` (o
   - Rates: SSR hero 8%; Prism Shard ×5 7%; Grand Tome 10%; Tome ×2 25%; Gold ×3000 30%; Starstone ×30 20%.
   - A hero is guaranteed within 40 pulls, and every ×10 contains at least one hero.
 - **Adventure:** 5 chapters × 6 stages with VN-style story scenes, recommended levels, boss stages and first-clear rewards, including new heroes.
+  - If you already own a first-clear hero (for example, from a summon), it is converted into awakening shards.
   - Replays give reduced rewards. No energy or stamina gate is used.
-- **Tower (Spire of Ascension):** 100 escalating floors that unlock after Adventure 1-3, with a warden boss every 10th floor.
+- **Tower (Spire of Ascension):** 100 escalating floors that unlock after Adventure 1-3, with a warden boss (+1 level) every 10th floor.
+  - Floors are climbed in order. Cleared floors can be inspected, and each floor's rewards are paid once.
 - **Inventory:** currencies, tomes (usable) and prisms (awakening material).
 - **Save:** autosaves to `localStorage`, with a backup slot and an in-memory fallback in sandboxed frames.
   - Settings can export and import a save code and reset progress.
@@ -76,7 +96,31 @@ npm run sim        # Monte-Carlo balance report for every stage and tower floor
 npm run e2e        # Playwright playtest of the whole game (see scripts/e2e.mjs)
 npm run e2e -- --dist --shots shots/   # same, against the single-file build, with screenshots
 npm run audio-check  # renders every synthesized SFX/music track and tests unlock/suspend behaviour
+npm run layout       # iPhone landscape layout audit (see below)
 ```
+
+`npm run layout` (`scripts/layout.mjs`) opens every screen and dialog at five iPhone landscape sizes:
+
+| Model | Viewport | Safe areas |
+| --- | --- | --- |
+| SE | 568×320 | none |
+| 8 | 667×375 | none |
+| 13 mini | 812×375 | notch |
+| 14 | 844×390 | notch |
+| 15 Pro Max | 932×430 | notch |
+
+It checks every important control, including each Battle button:
+
+- it lies inside the safe area;
+- it is at least 32 px in each direction;
+- it is not covered by another element, which the script tests with `elementFromPoint`;
+- its label is not clipped.
+
+The script also flags panels that collide with the top bar, the bottom navigation or each other, and dialogs that don't fit. Options:
+
+- `--only 568x320` audits a single viewport;
+- `--shots dir/` saves a screenshot per screen;
+- `--url http://…` audits an already running server.
 
 The E2E run covers the following, and fails on any runtime error:
 

@@ -9,60 +9,78 @@ import type { RewardSummary } from '../../game/state';
 import type { BattleTarget, Ctx } from '../app';
 import { el, fmt } from '../dom';
 import { ICON } from '../icons';
+import { itemTile } from '../widgets';
 
-export function showResults(ctx: Ctx, host: HTMLElement, o: { won: boolean; reward: RewardSummary | null; target: BattleTarget; hasNext: boolean }): Promise<'next' | 'retry' | 'menu' | 'formation'> {
+export type ResultChoice = 'next' | 'retry' | 'menu' | 'formation';
+
+export function showResults(ctx: Ctx, host: HTMLElement, o: { won: boolean; reward: RewardSummary | null; target: BattleTarget; hasNext: boolean }): Promise<ResultChoice> {
   return new Promise((resolve) => {
     const g = ctx.game;
     const r = o.reward;
     const root = el('div', `results ${o.won ? 'win' : 'lose'}`);
-    const items: string[] = [];
+    const tower = o.target.kind === 'tower';
+    let d = 350;
+    const step = () => (d += 90);
+    const tiles: string[] = [];
     if (r) {
-      if (r.gold) items.push(`<span class="rw">${ICON.gold}${fmt(r.gold)}</span>`);
-      if (r.starstone) items.push(`<span class="rw first">${ICON.starstone}${fmt(r.starstone)}</span>`);
-      if (r.scroll) items.push(`<span class="rw first">${ICON.scroll}${r.scroll}</span>`);
-      if (r.prism) items.push(`<span class="rw first">${ICON.prism}${r.prism}</span>`);
+      if (r.gold) tiles.push(itemTile('gold', r.gold, '', step()));
+      if (r.starstone) tiles.push(itemTile('starstone', r.starstone, r.firstClear && !tower ? 'FIRST' : '', step()));
+      if (r.scroll) tiles.push(itemTile('scroll', r.scroll, r.firstClear && !tower ? 'FIRST' : '', step()));
+      if (r.prism) tiles.push(itemTile('prism', r.prism, r.firstClear && !tower ? 'FIRST' : '', step()));
     }
-    const lvUp = r && r.levelAfter > r.levelBefore;
+    const lvUp = !!r && r.levelAfter > r.levelBefore;
     const xpPct = g.level >= MAX_LEVEL ? 100 : (g.data.exp / expToNext(g.level)) * 100;
     const heroHtml = r?.hero ? (() => {
       const h = getHero(r.hero!);
-      return `<div class="newhero" style="--rc:${RACE_INFO[h.race].color}"><img data-hero="${h.id}"><div><div style="font-family:var(--comic);font-size:1rem;color:#ff9ae6">NEW HERO JOINED!</div><b>${h.name}</b> <span class="muted" style="font-size:.75rem">${h.title}</span></div></div>`;
+      return r.heroShards
+        ? `<div class="newhero" style="--rc:${RACE_INFO[h.race].color}"><img data-hero="${h.id}" alt=""><div><div class="t">ALREADY IN YOUR PARTY</div><b>${h.name}</b><div class="note">Converted into <b>+${r.heroShards} shards</b> for Awakening.</div></div></div>`
+        : `<div class="newhero" style="--rc:${RACE_INFO[h.race].color}"><img data-hero="${h.id}" alt=""><div><div class="t">NEW HERO JOINED!</div><b>${h.name}</b><div class="note">${h.title}</div></div></div>`;
     })() : '';
-    const label = o.target.kind === 'stage' ? `${o.target.stage.id} · ${o.target.stage.name}` : `Spire Floor ${o.target.floor}`;
+    const label = o.target.kind === 'stage' ? `Stage ${o.target.stage.id} · ${o.target.stage.name}` : `Spire of Ascension · Floor ${o.target.floor}`;
+    const towerReplay = tower && o.won && !r;
     root.innerHTML = `
-      <div class="panel ornate">
-        <p class="big">${o.won ? 'VICTORY' : 'DEFEAT'}</p>
-        <div class="muted" style="text-align:center;font-size:.8rem;margin-bottom:.4rem">${label}${r?.firstClear && o.target.kind === 'stage' ? ' · <b style="color:var(--gold2)">FIRST CLEAR</b>' : ''}</div>
-        ${o.won && r ? `
-          <div class="xpline">${ICON.exp}<b>+${fmt(r.exp)}</b><div class="bar"><i></i></div><span>Lv ${g.level}</span></div>
-          ${lvUp ? `<div class="lvup">ACCOUNT LEVEL UP! Lv ${r.levelBefore} → ${r.levelAfter}</div><div class="muted" style="text-align:center;font-size:.72rem">All heroes rise to Lv ${r.levelAfter}.</div>` : ''}
-          <div class="rewards" style="justify-content:center;margin:.4rem 0">${items.join('')}</div>
-          ${heroHtml}` : `
-          <ul class="tips">
-            <li>Exploit the <b>race wheel</b>: Human › Dragon › Beast › Ghost › Human. Light & Dark beat all four; Dimension beats Light & Dark.</li>
-            <li>Read <b>Tomes of Insight</b> from the Inventory to raise your account level.</li>
-            <li><b>Summon</b> new heroes and <b>awaken</b> duplicates in Characters.</li>
-            <li>Hold ultimates for the right moment — tap a glowing portrait to strike out of turn.</li>
-          </ul>`}
-        <div class="row" style="margin-top:.6rem">
-          ${o.won ? `<button class="btn ghost" data-a="menu">${o.target.kind === 'stage' ? 'Map' : 'Spire'}</button><button class="btn ghost" data-a="retry">Replay</button>${o.hasNext ? `<button class="btn primary" data-a="next" style="flex:1">Next ▸</button>` : ''}`
-            : `<button class="btn ghost" data-a="menu">Leave</button><button class="btn ghost" data-a="formation">Formation</button><button class="btn primary" data-a="retry" style="flex:1">Retry</button>`}
+      <div class="panel orn res-card">
+        <div class="res-banner">
+          <p class="big">${o.won ? 'VICTORY' : 'DEFEAT'}</p>
+          <i class="wing"></i>
+          <div class="lbl">${label}${r?.firstClear && !tower ? '<span class="tag first">FIRST CLEAR</span>' : ''}</div>
+        </div>
+        <div class="p-body">
+          ${o.won && r ? `
+            <div class="xpline">${ICON.exp}<b>+${fmt(r.exp)}</b><div class="pbar"><i style="width:0%"></i></div><span>Lv ${g.level}${g.level >= MAX_LEVEL ? ' MAX' : ''}</span></div>
+            ${lvUp ? `<div class="lvup"><b>ACCOUNT LEVEL UP!  Lv <span class="num">${r.levelBefore}</span> → <span class="num">${r.levelAfter}</span></b><span>Every hero rises to Lv ${r.levelAfter}.</span></div>` : ''}
+            ${tiles.length ? `<div class="sec">Rewards</div><div class="tiles">${tiles.join('')}</div>` : ''}
+            ${heroHtml}` : towerReplay ? `<div class="note" style="text-align:center;margin-top:.4rem">This floor was already cleared, so no rewards this time.</div>` : `
+            <ul class="tips">
+              <li>${ICON.wheel}<span>Use the <b>race wheel</b>: Human › Dragon › Beast › Ghost › Human. Light & Dark beat all four; Dimension beats Light & Dark.</span></li>
+              <li>${ICON.book}<span>Read <b>Tomes of Insight</b> in the Inventory to raise your account level.</span></li>
+              <li>${ICON.navSummon}<span><b>Summon</b> new heroes and <b>awaken</b> duplicates in Characters.</span></li>
+              <li>${ICON.bolt}<span>Tap a glowing portrait to unleash an <b>ultimate</b> at any moment, even mid-turn.</span></li>
+            </ul>`}
+        </div>
+        <div class="p-foot">
+          ${o.won
+            ? `<button class="btn soft" data-a="menu">${ICON.map} ${tower ? 'Spire' : 'Map'}</button>${tower ? '' : `<button class="btn soft" data-a="retry">${ICON.retry} Replay</button>`}${o.hasNext ? `<button class="btn primary big" data-a="next">Next ${ICON.chevR}</button>` : ''}`
+            : `<button class="btn soft" data-a="menu">${ICON.back} Leave</button><button class="btn soft" data-a="formation">${ICON.team} Team</button><button class="btn primary big" data-a="retry">${ICON.retry} Retry</button>`}
         </div>
       </div>`;
     host.appendChild(root);
     for (const img of root.querySelectorAll<HTMLImageElement>('img[data-hero]')) ctx.portraits.into(img, getHero(img.dataset.hero!), 'face');
-    const bar = root.querySelector<HTMLElement>('.xpline .bar i');
-    if (bar) setTimeout(() => { bar.style.width = `${xpPct}%`; }, 150);
+    const bar = root.querySelector<HTMLElement>('.xpline .pbar i');
+    if (bar) setTimeout(() => { bar.style.width = `${xpPct}%`; }, 250);
     if (o.won) {
-      audio.sfx('reward', { delay: 0.3 });
+      audio.sfx('reward', { delay: 0.35 });
       if (lvUp) audio.sfx('levelUp', { delay: 0.9 });
-      if (r?.hero) audio.sfx('revealSSR', { delay: 1.2 });
+      if (r?.hero && !r.heroShards) audio.sfx('revealSSR', { delay: 1.2 });
     }
+    let chosen = false;
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-a]')) {
       b.onclick = () => {
+        if (chosen) return;
+        chosen = true;
         audio.sfx(b.dataset.a === 'menu' ? 'back' : 'confirm');
         root.remove();
-        resolve(b.dataset.a as 'next' | 'retry' | 'menu' | 'formation');
+        resolve(b.dataset.a as ResultChoice);
       };
     }
   });

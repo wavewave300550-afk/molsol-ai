@@ -1,10 +1,7 @@
 /**
  * Sigilfall: Otherworld Saga — entry point.
  */
-import '@fontsource/cinzel/latin-700.css';
-import '@fontsource/cinzel/latin-900.css';
-import '@fontsource/bangers/latin-400.css';
-import './ui/styles.css';
+import './ui/styles.css'; // also declares the bundled web fonts (Nunito, Cinzel, Bangers)
 import { audio } from './audio/audio';
 import { getStage } from './data/campaign';
 import { HEROES } from './data/heroes';
@@ -18,11 +15,14 @@ async function boot(): Promise<void> {
   const glHost = document.getElementById('gl')!;
   const ui = document.getElementById('ui')!;
   const loading = document.getElementById('loading');
+  const bar = loading?.querySelector<HTMLElement>('.pbar i');
+  const progress = (k: number) => { if (bar) bar.style.width = `${Math.round(k * 100)}%`; };
+  progress(0.15);
   let stage: Stage;
   try {
     stage = new Stage(glHost);
   } catch (e) {
-    if (loading) loading.innerHTML = '<p>WebGL is required to play Sigilfall.<br>Please enable hardware acceleration.</p>';
+    if (loading) loading.innerHTML = '<div class="ld"><p>WEBGL REQUIRED</p><small>Please enable hardware acceleration to play Sigilfall.</small></div>';
     throw e;
   }
   const game = new Game();
@@ -31,8 +31,13 @@ async function boot(): Promise<void> {
   menu.setMode({ kind: 'title' }, true);
   stage.setView(menu);
   // pre-render hero portraits while the title is shown
-  const warm = HEROES.map((h) => portraits.get(h, 'face'));
+  progress(0.35);
+  let done = 0;
+  const warm = HEROES.map((h) => portraits.get(h, 'face').then(() => progress(0.35 + (0.6 * ++done) / HEROES.length)));
   await Promise.race([Promise.all(warm), new Promise((r) => setTimeout(r, 4000))]);
+  // make sure the UI fonts are ready so the first screen doesn't reflow
+  await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1200))]);
+  progress(1);
   const app = new App(game, stage, portraits, menu, ui);
   (window as unknown as { sigilfall: unknown }).sigilfall = { game, stage, app, menu, portraits };
   document.addEventListener('visibilitychange', () => {
