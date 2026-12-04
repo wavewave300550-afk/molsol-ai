@@ -8,18 +8,22 @@
  *
  * Every method is a silent no-op when Web Audio is unavailable; nothing here throws.
  */
-import { MusicDirector } from './music';
-import { SfxPlayer } from './sfx';
-import { type Mixer, createMixer } from './synth';
+import { type Mixer, createMixer } from './mixer';
+import { MusicDirector, musicOutOf } from './music';
+import { prewarm } from './samples';
+import { SfxPlayer, sfxSampleKeys } from './sfx';
 
 export type SfxName =
   // UI
   | 'tap' | 'confirm' | 'back' | 'tab' | 'error' | 'reward' | 'levelUp' | 'unlock' | 'coin'
+  | 'select' | 'panelOpen' | 'panelClose' | 'sparkle' | 'footstep' | 'rarityUp'
   // battle
   | 'swing' | 'slash' | 'heavyHit' | 'hit' | 'crit' | 'arrow' | 'magicCast' | 'magicHit'
   | 'fire' | 'thunder' | 'dark' | 'holy' | 'ice' | 'rift' | 'heal' | 'shield' | 'buff' | 'debuff'
   | 'death' | 'ultReady' | 'cutIn' | 'ultimateBoom' | 'turnStart' | 'stun' | 'advantage'
   | 'victory' | 'defeat'
+  | 'whoosh' | 'charge' | 'impact' | 'explosion' | 'beam' | 'shatter' | 'portal' | 'pillar'
+  | 'slowmo' | 'finisher'
   // summon
   | 'summonCharge' | 'summonBurst' | 'reveal' | 'revealSSR';
 
@@ -203,8 +207,13 @@ class WebAudioManager implements AudioManager {
       const mixer = createMixer(ctx, this.musicVol, this.sfxVol);
       this.ctx = ctx;
       this.mixer = mixer;
-      this.player = new SfxPlayer(ctx, mixer.sfxIn, mixer.sfxWet);
-      this.director = new MusicDirector(ctx, mixer.musicIn, mixer.musicWet);
+      this.player = new SfxPlayer(ctx, mixer);
+      this.director = new MusicDirector(ctx, musicOutOf(mixer));
+      try {
+        prewarm(ctx, sfxSampleKeys());
+      } catch {
+        /* generated lazily on first use instead */
+      }
     } catch {
       this.failed = true;
       try {

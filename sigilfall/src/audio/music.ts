@@ -1,10 +1,16 @@
 /**
  * Procedural music engine: compiles the hand-written song data in songs.ts into per-step event
- * lists, then plays them with a lookahead scheduler (setInterval ~25 ms, ~0.2 s ahead on the
- * AudioContext clock). Tracks loop seamlessly and crossfade when switched.
+ * lists, then plays them with a lookahead scheduler (one setInterval at ~40 ms that schedules
+ * ~0.3 s ahead on the AudioContext clock: no timer per note). Tracks may have an intro that is
+ * played once, then the body loops seamlessly; switching tracks crossfades.
+ *
+ * Every part gets a persistent chain: [shared instrument fx] → level → [stereo widener | pan]
+ * → song out, plus hall / room reverb sends, and a shared vibrato LFO for sustained voices.
  */
 import type { MusicTrack } from './audio';
-import { CHORD_INST, NOTE_INST, type ChordInst, type NoteInst } from './instruments';
+import { CHORD_INST, INST_FX, NOTE_INST, PART_FX, sampleKeyFor, type ChordInst, type InstName, type NoteInst } from './instruments';
+import type { Mixer } from './mixer';
+import { prewarm } from './samples';
 import { SONGS, type PartDef, type SongDef } from './songs';
 import { type Bus, clamp, gainNode } from './synth';
 
@@ -33,14 +39,18 @@ const QUAL: Record<string, number[]> = {
   m7: [0, 3, 7, 10],
   sus2: [0, 2, 7],
   sus4: [0, 5, 7],
+  '7sus4': [0, 5, 7, 10],
   add9: [0, 4, 7, 14],
   madd9: [0, 3, 7, 14],
   dim: [0, 3, 6],
+  m7b5: [0, 3, 6, 10],
   aug: [0, 4, 8],
   '6': [0, 4, 7, 9],
   m6: [0, 3, 7, 9],
   '5': [0, 7],
   '9': [0, 4, 7, 10, 14],
+  maj9: [0, 4, 7, 11, 14],
+  m9: [0, 3, 7, 10, 14],
 };
 
 const acc = (s: string | undefined): number => (s === '#' ? 1 : s === 'b' ? -1 : 0);
@@ -143,6 +153,14 @@ const hash = (n: number): number => {
   return x - Math.floor(x);
 };
 
+/** per-bar dynamics digit → velocity scale ('.' = silent) */
+const dynScale = (ch: string | undefined): number => {
+  if (ch === undefined) return 1;
+  if (ch === '.') return 0;
+  const d = parseInt(ch, 10);
+  return Number.isFinite(d) ? 0.3 + 0.7 * (d / 9) : 1;
+};
+
 // ---------------------------------------------------------------------------------------------
 // Compilation
 
@@ -160,11 +178,16 @@ export interface CompiledSong {
   stepsPerBar: number;
   bars: number;
   totalSteps: number;
-  /** loop length in seconds */
+  /** step the loop returns to (end of the intro) */
+  loopStep: number;
+  /** full length (intro + body) in seconds */
   duration: number;
+  /** loop body length in seconds */
+  loopDuration: number;
   gain: number;
   parts: PartDef[];
   events: Ev[][];
+  sampleKeys: string[];
   errors: string[];
 }
 
@@ -180,6 +203,7 @@ export function compileSong(name: string, def: SongDef): CompiledSong {
     .filter((s, i, a) => s.length > 0 || i < a.length - 1);
   const bars = barStrs.length;
   const total = bars * spb;
+  const intro = clamp(Math.round(def.intro ?? 0), 0, Math.max(0, bars - 1));
   const fallback = parseChord('C') as Chord;
   const chordAt: Chord[] = new Array<Chord>(total).fill(fallback);
   barStrs.forEach((bs, bi) => {
@@ -195,12 +219,15 @@ export function compileSong(name: string, def: SongDef): CompiledSong {
   });
 
   const events: Ev[][] = Array.from({ length: total }, () => []);
-  const add = (pos: number, e: Omit<Ev, 'dt'>, human: boolean): Ev => {
+  const keys = new Set<string>();
+  const add = (pos: number, e: Omit<Ev, 'dt'>, human: boolean, dyn: number): Ev | null => {
     const wrapped = ((pos % total) + total) % total;
     const step = Math.floor(wrapped + 1e-6);
     const frac = Math.max(0, wrapped - step);
-    const h = human ? hash(step * 31 + e.p * 7) * 0.007 : 0;
-    const ev: Ev = { ...e, vel: clamp(e.vel * (human ? 0.94 + hash(step * 13 + e.p) * 0.1 : 1), 0, 1), dt: frac * stepDur + h };
+    const h = human ? hash(step * 31 + e.p * 7) * 0.008 : 0;
+    const vel = clamp(e.vel * dyn * (human ? 0.94 + hash(step * 13 + e.p) * 0.1 : 1), 0, 1.1);
+    if (vel <= 0) return null;
+    const ev: Ev = { ...e, vel, dt: frac * stepDur + h };
     events[step].push(ev);
     return ev;
   };
@@ -214,14 +241,37 @@ export function compileSong(name: string, def: SongDef): CompiledSong {
       if (!s.length || bars % s.length !== 0) errors.push(`${label}: bar mask length ${s.length} does not fit ${bars} bars`);
       mask = mask.map((_, i) => s[i % Math.max(1, s.length)] === 'x');
     }
+    // dyn is indexed per bar; for melodies it counts from the part's own start bar (`at`)
+    let dyn: string | null = null;
+    const dynFrom = p.mode === 'mel' ? (p.at ?? 0) : 0;
+    if (p.dyn) {
+      dyn = p.dyn.replace(/\s+/g, '');
+      if (!dyn.length || (p.mode !== 'mel' && bars % dyn.length !== 0)) errors.push(`${label}: dyn length ${dyn.length} does not fit ${bars} bars`);
+      if (/[^0-9.]/.test(dyn)) errors.push(`${label}: dyn may only contain digits and '.'`);
+    }
+    const dynAt = (pos: number): number => {
+      const bar = Math.floor(pos / spb) % bars;
+      const k = dyn ? (((bar - dynFrom) % dyn.length) + dyn.length) % dyn.length : 0;
+      return (mask[bar] ? 1 : 0) * (dyn ? dynScale(dyn[k]) : 1) * (p.vel ?? 1);
+    };
     const tr = p.transpose ?? 0;
+    const push = (pos: number, e: Omit<Ev, 'dt'>, human: boolean): Ev | null => {
+      for (const m of e.ms) {
+        const k = sampleKeyFor(p.inst, m);
+        if (k) keys.add(k);
+      }
+      return add(pos, e, human, dynAt(pos));
+    };
 
     if (p.mode === 'mel') {
       if (!p.notes) return void errors.push(`${label}: missing notes`);
       let pos = (p.at ?? 0) * spb;
       let barStart = pos;
       let last = 4;
-      let lastEv: Ev | null = null;
+      let lastEv: { len: number } | null = null;
+      // pitch centre of the line for contour-following dynamics
+      const all = [...p.notes.matchAll(/([A-G][#b]?-?\d)/g)].map((x) => parsePitch(x[1]) ?? 60);
+      const centre = all.length ? all.reduce((a, b) => a + b, 0) / all.length : 60;
       for (const tok of p.notes.replace(/\|/g, ' | ').trim().split(/\s+/)) {
         if (tok === '|') {
           const n = pos - barStart;
@@ -244,8 +294,13 @@ export function compileSong(name: string, def: SongDef): CompiledSong {
           const ms = m[1].split('+').map(parsePitch);
           if (ms.some((x) => x === null)) errors.push(`${label}: bad pitch "${tok}"`);
           else if (pos < total) {
-            const vel = 0.8 + (pos % def.stepsPerBeat === 0 ? 0.1 : 0) + (m[3] ? 0.12 : 0);
-            lastEv = add(pos, { p: pi, ms: (ms as number[]).map((x) => x + tr), len, vel }, true);
+            const inBar = pos % spb;
+            const beat = inBar % def.stepsPerBeat === 0;
+            const contour = clamp(((ms[0] as number) - centre) / 12, -1, 1) * 0.08;
+            const vel =
+              0.76 + (inBar === 0 ? 0.08 : beat ? 0.04 : 0) + (len >= def.stepsPerBeat * 2 ? 0.04 : len < def.stepsPerBeat * 0.5 ? -0.05 : 0) + contour + (m[3] ? 0.12 : 0);
+            // ties (`_`) extend the event pushed here
+            lastEv = push(pos, { p: pi, ms: (ms as number[]).map((x) => x + tr), len, vel }, true);
           }
         }
         pos += len;
@@ -263,16 +318,14 @@ export function compileSong(name: string, def: SongDef): CompiledSong {
       const flush = (end: number): void => {
         if (start >= 0 && cur) {
           prev = voiceChord(cur, lo, hi, prev, p.voices ?? 0);
-          add(start, { p: pi, ms: prev.map((x) => x + tr), len: end - start, vel: 0.8 }, false);
+          push(start, { p: pi, ms: prev.map((x) => x + tr), len: end - start, vel: 0.8 }, false);
         }
         start = -1;
         cur = null;
       };
       for (let s = 0; s < total; s++) {
-        if (!mask[Math.floor(s / spb)]) {
-          flush(s);
-          continue;
-        }
+        if (!mask[Math.floor(s / spb)] || (s === intro * spb && intro > 0)) flush(s);
+        if (!mask[Math.floor(s / spb)]) continue;
         const c = chordAt[s];
         if (start < 0 || !cur || c.key !== cur.key) {
           flush(s);
@@ -299,7 +352,7 @@ export function compileSong(name: string, def: SongDef): CompiledSong {
     let prevVoicing: number[] | null = null;
     for (let bar = 0; bar < bars; bar++) {
       if (!mask[bar]) continue;
-      const toks = fill && (bar + 1) % fillEvery === 0 ? fill : main;
+      const toks = fill && (bar + 1 - (p.fillOffset ?? 0)) % fillEvery === 0 ? fill : main;
       const patBars = Math.max(1, Math.round((toks.length * rate) / spb));
       const offset = (bar % patBars) * spb;
       for (let k = 0; k < toks.length; k++) {
@@ -341,12 +394,27 @@ export function compileSong(name: string, def: SongDef): CompiledSong {
           errors.push(`${label}: bad grid token "${tk}"`);
           continue;
         }
-        add(pos, { p: pi, ms, len, vel }, p.mode !== 'drum');
+        push(pos, { p: pi, ms, len, vel }, p.mode !== 'drum');
       }
     }
   });
 
-  return { name, stepDur, stepsPerBar: spb, bars, totalSteps: total, duration: total * stepDur, gain: def.gain ?? 1, parts: def.parts, events, errors };
+  const duration = total * stepDur;
+  return {
+    name,
+    stepDur,
+    stepsPerBar: spb,
+    bars,
+    totalSteps: total,
+    loopStep: intro * spb,
+    duration,
+    loopDuration: (total - intro * spb) * stepDur,
+    gain: def.gain ?? 1,
+    parts: def.parts,
+    events,
+    sampleKeys: [...keys],
+    errors,
+  };
 }
 
 const compiled = new Map<MusicTrack, CompiledSong>();
@@ -367,37 +435,131 @@ export function validateSongs(): string[] {
 // ---------------------------------------------------------------------------------------------
 // Playback
 
-/** Plays one compiled song into `dest` (dry) and `wetDest` (reverb send). */
+/** instruments whose sustained voices tap a shared vibrato LFO */
+const VIB = new Set<InstName>(['flute', 'ocarina', 'oboe', 'strings', 'brass', 'horn', 'lowBrass', 'choir', 'choirNote', 'strPad', 'brassChord', 'hornChord', 'lowBrassChord']);
+
+export interface MusicOut {
+  dry: AudioNode;
+  hall: AudioNode;
+  room: AudioNode;
+}
+
+export function musicOutOf(m: Mixer): MusicOut {
+  return { dry: m.musicDry, hall: m.musicHall, room: m.musicRoom };
+}
+
+/** Plays one compiled song into the music buses. */
 export class SongPlayer {
   readonly out: GainNode;
-  readonly wet: GainNode;
+  readonly hall: GainNode;
+  readonly room: GainNode;
   private readonly buses: Bus[];
+  private readonly nodes: AudioNode[] = [];
+  private readonly oscs: OscillatorNode[] = [];
   private step: number;
   private t0 = NaN;
   private readonly disabled = new Set<number>();
+  private disposed = false;
 
   constructor(
     private readonly ctx: BaseAudioContext,
     readonly song: CompiledSong,
-    dest: AudioNode,
-    wetDest: AudioNode,
+    dest: MusicOut,
     startStep = 0,
   ) {
     this.out = gainNode(ctx, 1);
-    this.wet = gainNode(ctx, 1);
-    this.out.connect(dest);
-    this.wet.connect(wetDest);
+    this.hall = gainNode(ctx, 1);
+    this.room = gainNode(ctx, 1);
+    this.out.connect(dest.dry);
+    this.hall.connect(dest.hall);
+    this.room.connect(dest.room);
+    const now = ctx.currentTime;
     this.buses = song.parts.map((p) => {
-      const g = gainNode(ctx, p.vol * song.gain);
-      g.connect(this.out);
-      if (p.send && p.send > 0) {
-        const s = gainNode(ctx, p.send);
-        g.connect(s);
-        s.connect(this.wet);
+      const input = gainNode(ctx, 1);
+      this.nodes.push(input);
+      let node: AudioNode = input;
+      const fxName = INST_FX[p.inst];
+      if (fxName) {
+        const fx = PART_FX[fxName](ctx);
+        input.connect(fx.input);
+        node = fx.output;
+        this.nodes.push(...fx.nodes);
+        this.oscs.push(...fx.oscs);
       }
-      return { ctx, out: g, verb: null };
+      const vol = gainNode(ctx, p.vol * song.gain);
+      node.connect(vol);
+      this.nodes.push(vol);
+      let outNode: AudioNode = vol;
+      if (p.width && p.width > 0) outNode = this.widener(vol, p.width, p.pan ?? 0);
+      else if (p.pan && typeof ctx.createStereoPanner === 'function') {
+        const pn = ctx.createStereoPanner();
+        pn.pan.value = clamp(p.pan, -1, 1);
+        vol.connect(pn);
+        outNode = pn;
+        this.nodes.push(pn);
+      }
+      outNode.connect(this.out);
+      for (const [amt, dest2] of [
+        [p.send ?? 0, this.hall],
+        [p.room ?? 0, this.room],
+      ] as const) {
+        if (amt > 0) {
+          const s = gainNode(ctx, amt);
+          outNode.connect(s);
+          s.connect(dest2);
+          this.nodes.push(s);
+        }
+      }
+      let lfoOut: AudioNode | null = null;
+      if (VIB.has(p.inst)) {
+        const o = ctx.createOscillator();
+        o.frequency.value = 5.1 + ((p.inst.length * 37) % 9) * 0.07;
+        this.oscs.push(o);
+        lfoOut = o;
+      }
+      return { ctx, out: input, verb: null, room: null, lfo: lfoOut, shared: !!fxName };
     });
+    for (const o of this.oscs) o.start(now);
     this.step = startStep;
+    prewarm(ctx, song.sampleKeys);
+  }
+
+  /** Stereo ensemble chorus: two anti-phase modulated short delays (L/R) around the dry signal. */
+  private widener(src: AudioNode, amount: number, pan: number): AudioNode {
+    const { ctx } = this;
+    const out = gainNode(ctx, 1);
+    const dry = gainNode(ctx, 1 / (1 + amount * 0.45));
+    src.connect(dry);
+    if (pan && typeof ctx.createStereoPanner === 'function') {
+      const pn = ctx.createStereoPanner();
+      pn.pan.value = clamp(pan, -1, 1);
+      dry.connect(pn);
+      pn.connect(out);
+      this.nodes.push(pn);
+    } else dry.connect(out);
+    const merger = ctx.createChannelMerger(2);
+    const dl = ctx.createDelay(0.05);
+    dl.delayTime.value = 0.0105;
+    const dr = ctx.createDelay(0.05);
+    dr.delayTime.value = 0.0165;
+    const o = ctx.createOscillator();
+    o.frequency.value = 0.27 + amount * 0.1;
+    const ml = gainNode(ctx, 0.0021);
+    const mr = gainNode(ctx, -0.0026);
+    o.connect(ml);
+    o.connect(mr);
+    ml.connect(dl.delayTime);
+    mr.connect(dr.delayTime);
+    src.connect(dl);
+    src.connect(dr);
+    dl.connect(merger, 0, 0);
+    dr.connect(merger, 0, 1);
+    const wet = gainNode(ctx, (amount * 0.8) / (1 + amount * 0.45));
+    merger.connect(wet);
+    wet.connect(out);
+    this.oscs.push(o);
+    this.nodes.push(out, dry, merger, dl, dr, ml, mr, wet);
+    return out;
   }
 
   /** Enable / disable a part (disabled parts schedule nothing; used for soloing). */
@@ -411,8 +573,16 @@ export class SongPlayer {
     this.t0 = t - this.step * this.song.stepDur;
   }
 
+  /** Map an absolute step to a step in the event table (intro once, then the body loops). */
+  private index(step: number): number {
+    const { totalSteps: total, loopStep } = this.song;
+    if (step < total) return step;
+    return loopStep + ((step - loopStep) % (total - loopStep));
+  }
+
   /** Schedule every step whose time is before `until`. Steps that are already late are skipped (no bursts). */
   schedule(until: number, now: number): void {
+    if (this.disposed) return;
     const sd = this.song.stepDur;
     if (isNaN(this.t0)) this.start(Math.max(now, 0) + 0.06);
     let t = this.t0 + this.step * sd;
@@ -422,7 +592,7 @@ export class SongPlayer {
     }
     let guard = 0;
     while (t < until && guard++ < 50000) {
-      const evs = this.song.events[this.step % this.song.totalSteps];
+      const evs = this.song.events[this.index(this.step)];
       for (const e of evs) this.play(e, t);
       this.step++;
       t = this.t0 + this.step * sd;
@@ -433,18 +603,26 @@ export class SongPlayer {
     if (this.disabled.has(e.p)) return;
     const p = this.song.parts[e.p];
     const bus = this.buses[e.p];
-    const when = t + e.dt;
+    const drum = p.mode === 'drum';
+    // live micro-variation on top of the compiled humanisation (keeps loops from sounding frozen)
+    const when = t + e.dt + (Math.random() - 0.5) * (drum ? 0.003 : 0.005);
+    const vel = e.vel * (1 + (Math.random() - 0.5) * 0.05);
     const dur = e.len * this.song.stepDur;
-    if (isChordInst(p.inst)) CHORD_INST[p.inst](bus, when, e.ms, dur, e.vel);
-    else {
-      const fn = NOTE_INST[p.inst as NoteInst];
-      for (const m of e.ms) fn(bus, when, m, dur, e.vel);
+    try {
+      if (isChordInst(p.inst)) CHORD_INST[p.inst](bus, when, e.ms, dur, vel);
+      else {
+        const fn = NOTE_INST[p.inst as NoteInst];
+        const strum = p.strum ?? 0;
+        e.ms.forEach((m, i) => fn(bus, when + i * strum, m, dur - i * strum, vel));
+      }
+    } catch {
+      /* a single bad note must never stop the scheduler */
     }
   }
 
   fade(to: number, dur: number): void {
     const now = this.ctx.currentTime;
-    for (const g of [this.out, this.wet]) {
+    for (const g of [this.out, this.hall, this.room]) {
       const p = g.gain;
       const v = p.value;
       p.cancelScheduledValues(now);
@@ -454,17 +632,28 @@ export class SongPlayer {
   }
 
   dispose(): void {
-    try {
-      this.out.disconnect();
-      this.wet.disconnect();
-    } catch {
-      /* ignore */
+    if (this.disposed) return;
+    this.disposed = true;
+    const now = this.ctx.currentTime;
+    for (const o of this.oscs) {
+      try {
+        o.stop(now + 0.05);
+      } catch {
+        /* ignore */
+      }
+    }
+    for (const n of [this.out, this.hall, this.room, ...this.nodes]) {
+      try {
+        n.disconnect();
+      } catch {
+        /* ignore */
+      }
     }
   }
 }
 
-const LOOKAHEAD = 0.2;
-const TICK_MS = 25;
+const LOOKAHEAD = 0.3;
+const TICK_MS = 40;
 const XFADE_OUT = 1.2;
 const XFADE_IN = 1.0;
 const START_FADE = 0.35;
@@ -477,8 +666,7 @@ export class MusicDirector {
 
   constructor(
     private readonly ctx: BaseAudioContext,
-    private readonly dest: AudioNode,
-    private readonly wet: AudioNode,
+    private readonly dest: MusicOut,
   ) {}
 
   get track(): MusicTrack | null {
@@ -496,9 +684,8 @@ export class MusicDirector {
       this.cur = null;
     }
     if (name) {
-      const p = new SongPlayer(this.ctx, getSong(name), this.dest, this.wet);
-      p.out.gain.value = 0;
-      p.wet.gain.value = 0;
+      const p = new SongPlayer(this.ctx, getSong(name), this.dest);
+      for (const g of [p.out, p.hall, p.room]) g.gain.value = 0;
       p.fade(1, hadPrev ? XFADE_IN : START_FADE);
       this.cur = { name, p };
     }
@@ -516,7 +703,7 @@ export class MusicDirector {
         f.p.dispose();
         return false;
       }
-      f.p.schedule(until, now);
+      f.p.schedule(Math.min(until, f.until), now);
       return true;
     });
     if (!this.cur && !this.fading.length) this.stopTimer();

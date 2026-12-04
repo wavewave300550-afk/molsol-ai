@@ -22,6 +22,8 @@ export const Ease = {
   },
   outExpo: (t: number) => (t === 1 ? 1 : 1 - Math.pow(2, -10 * t)),
   inExpo: (t: number) => (t === 0 ? 0 : Math.pow(2, 10 * t - 10)),
+  inOutSine: (t: number) => -(Math.cos(Math.PI * t) - 1) / 2,
+  outQuint: (t: number) => 1 - Math.pow(1 - t, 5),
 };
 
 interface Task {

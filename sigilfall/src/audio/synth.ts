@@ -1,16 +1,24 @@
 /**
- * Shared Web Audio synthesis helpers for Sigilfall.
+ * Core Web Audio synthesis helpers for Sigilfall.
  *
- * Everything here works on any BaseAudioContext (live AudioContext or OfflineAudioContext),
- * so sounds can be rendered offline for tests. All voices are built from cheap native nodes
- * (oscillators, biquads, gains, one cached noise buffer) to stay light on iPhone CPUs.
+ * Everything here works on any BaseAudioContext (live AudioContext or OfflineAudioContext), so
+ * sounds can be rendered offline for tests. Voices are built from cheap native nodes
+ * (oscillators, biquads, gains, cached noise buffers) and every finished voice detaches itself
+ * from the graph, so the audio thread cost stays bounded on iPhone.
  */
 
-/** Where a voice writes: a dry destination plus an optional reverb send input. */
+/** Where a voice writes: a dry destination plus optional reverb sends. */
 export interface Bus {
   ctx: BaseAudioContext;
   out: AudioNode;
+  /** large-hall reverb send input */
   verb: AudioNode | null;
+  /** small-room reverb send input */
+  room?: AudioNode | null;
+  /** shared unit-amplitude sine LFO (music parts) that voices may tap for vibrato */
+  lfo?: AudioNode | null;
+  /** the instrument's shared part effect (formant bank / pad filter) already sits after `out` */
+  shared?: boolean;
 }
 
 export type Wave = Exclude<OscillatorType, 'custom'> | PeriodicWave;
@@ -18,16 +26,25 @@ export type Wave = Exclude<OscillatorType, 'custom'> | PeriodicWave;
 export type Pts = ReadonlyArray<readonly [number, number]>;
 
 // ---------------------------------------------------------------------------------------------
-// Source collection (lets the SFX voice manager stop stolen voices early)
+// Source collection (lets the SFX voice manager count and stop voices early)
 
 let sink: AudioScheduledSourceNode[] | null = null;
+let created = 0;
 export function setSourceSink(s: AudioScheduledSourceNode[] | null): void {
   sink = s;
 }
 /** Register a source node so a stolen SFX voice can stop it early. */
 export function reg<T extends AudioScheduledSourceNode>(n: T): T {
+  created++;
   if (sink) sink.push(n);
   return n;
+}
+/** Diagnostics: number of source nodes created through `reg` since the last reset. */
+export function getSourceCount(): number {
+  return created;
+}
+export function resetSourceCount(): void {
+  created = 0;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -36,18 +53,21 @@ export function reg<T extends AudioScheduledSourceNode>(n: T): T {
 export const mtof = (m: number): number => 440 * Math.pow(2, (m - 69) / 12);
 export const rnd = (a: number, b: number): number => a + Math.random() * (b - a);
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
+/** multiply by a random factor in [1 - amt, 1 + amt] */
+export const jit = (x: number, amt: number): number => x * (1 + (Math.random() * 2 - 1) * amt);
+export const dbToGain = (db: number): number => Math.pow(10, db / 20);
 export function pick<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length) % arr.length];
 }
 
 // ---------------------------------------------------------------------------------------------
-// Cached buffers / waves (one per context)
+// Cached buffers / waves / curves (one per context)
 
 const noiseCache = new WeakMap<BaseAudioContext, AudioBuffer>();
 const crackleCache = new WeakMap<BaseAudioContext, AudioBuffer>();
 const waveCache = new WeakMap<BaseAudioContext, Map<string, PeriodicWave>>();
 
-/** 2 s of mono white noise, generated once per context. */
+/** 2 s of stereo-decorrelated white noise, generated once per context. */
 export function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
   let b = noiseCache.get(ctx);
   if (!b) {
@@ -84,11 +104,17 @@ export function crackleBuffer(ctx: BaseAudioContext): AudioBuffer {
 
 const WAVES = {
   // soft breathy flute: strong fundamental, weak upper partials
-  flute: [0, 1, 0.24, 0.09, 0.04, 0.015],
+  flute: [0, 1, 0.2, 0.08, 0.035, 0.012, 0.006],
   // round ocarina, almost a sine
   ocarina: [0, 1, 0.07, 0.035, 0.01],
-  // warm reed-ish / horn colour for pads
+  // warm reed-ish / horn colour
   warm: [0, 1, 0.42, 0.22, 0.12, 0.07, 0.04, 0.02],
+  // oboe: nasal, strong 2nd-4th harmonics
+  reed: [0, 0.55, 0.9, 0.75, 0.5, 0.28, 0.2, 0.12, 0.08, 0.05, 0.03],
+  // french horn: round, few upper harmonics
+  horn: [0, 1, 0.55, 0.3, 0.16, 0.08, 0.04, 0.02],
+  // soft "vocal" source for the choir (saw-like but tamed highs)
+  vox: [0, 1, 0.5, 0.33, 0.25, 0.2, 0.16, 0.13, 0.11, 0.09, 0.08, 0.07, 0.06, 0.05, 0.045, 0.04],
 } as const;
 export type WaveName = keyof typeof WAVES;
 
@@ -115,15 +141,66 @@ function setWave(o: OscillatorNode, w: Wave): void {
   else o.setPeriodicWave(w);
 }
 
+const curveCache = new Map<string, Float32Array<ArrayBuffer>>();
+function curve(key: string, n: number, f: (x: number) => number): Float32Array<ArrayBuffer> {
+  let c = curveCache.get(key);
+  if (!c) {
+    c = new Float32Array(new ArrayBuffer(n * 4));
+    for (let i = 0; i < n; i++) c[i] = f((i / (n - 1)) * 2 - 1);
+    curveCache.set(key, c);
+  }
+  return c;
+}
+
+/** tanh saturation curve normalised to unity peak (`k` = drive). */
+export function driveCurve(k: number): Float32Array<ArrayBuffer> {
+  const kk = Math.round(k * 10) / 10;
+  return curve(`drive${kk}`, 2048, (x) => Math.tanh(x * kk) / Math.tanh(kk));
+}
+
+/** Amplitude bit-crusher curve (`bits` resolution, mid-rise). */
+export function crushCurve(bits: number): Float32Array<ArrayBuffer> {
+  const steps = Math.pow(2, bits - 1);
+  return curve(`crush${bits}`, 4096, (x) => Math.round(x * steps) / steps);
+}
+
+/** Transparent below 0.85, soft knee above, hard ceiling ~0.98. Used as the final safety stage. */
+export function softClipCurve(): Float32Array<ArrayBuffer> {
+  const knee = 0.85;
+  const room = 0.13;
+  return curve('softclip', 4096, (x) => {
+    const a = Math.abs(x);
+    const y = a <= knee ? a : knee + room * Math.tanh((a - knee) / room);
+    return x < 0 ? -y : y;
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Node helpers
+
+/** Run `fn` once `src` has ended (chains with any earlier handler). */
+export function onEnd(src: AudioScheduledSourceNode, fn: () => void): void {
+  const prev = src.onended;
+  src.onended = (ev) => {
+    try {
+      if (typeof prev === 'function') prev.call(src, ev);
+    } catch {
+      /* ignore */
+    }
+    try {
+      fn();
+    } catch {
+      /* ignore */
+    }
+  };
+}
 
 /**
  * Detach a finished note from the graph as soon as `src` ends. Without this, filters keep being
  * processed for their (sometimes long) tail and the audio thread cost grows over time.
  */
 export function autoRelease(src: AudioScheduledSourceNode, ...nodes: AudioNode[]): void {
-  src.onended = () => {
+  onEnd(src, () => {
     for (const n of nodes) {
       try {
         n.disconnect();
@@ -131,7 +208,7 @@ export function autoRelease(src: AudioScheduledSourceNode, ...nodes: AudioNode[]
         /* already disconnected */
       }
     }
-  };
+  });
 }
 
 export function gainNode(ctx: BaseAudioContext, v: number): GainNode {
@@ -140,37 +217,62 @@ export function gainNode(ctx: BaseAudioContext, v: number): GainNode {
   return g;
 }
 
+const hasPanner = (ctx: BaseAudioContext): boolean => typeof ctx.createStereoPanner === 'function';
+
 /**
- * Connect `node` to the bus (optionally panned) plus an optional reverb send.
+ * Connect `node` to the bus (optionally panned / pan-swept) plus optional hall and room sends.
  * Returns the nodes that now hold connections into the bus (for autoRelease).
  */
-export function toOut(b: Bus, node: AudioNode, send = 0, pan = 0): AudioNode[] {
+export function toOut(b: Bus, node: AudioNode, send = 0, pan = 0, room = 0, panTo?: { t: number; to: number; dur: number }): AudioNode[] {
   let n = node;
   const held: AudioNode[] = [node];
-  if (pan !== 0 && typeof b.ctx.createStereoPanner === 'function') {
+  if ((pan !== 0 || panTo) && hasPanner(b.ctx)) {
     const p = b.ctx.createStereoPanner();
     p.pan.value = clamp(pan, -1, 1);
+    if (panTo) {
+      p.pan.setValueAtTime(clamp(pan, -1, 1), panTo.t);
+      p.pan.linearRampToValueAtTime(clamp(panTo.to, -1, 1), panTo.t + Math.max(0.01, panTo.dur));
+    }
     n.connect(p);
     n = p;
     held.push(p);
   }
   n.connect(b.out);
-  if (send > 0 && b.verb) {
-    if (send >= 0.999) n.connect(b.verb);
+  const sendTo = (dest: AudioNode | null | undefined, amt: number): void => {
+    if (!(amt > 0) || !dest) return;
+    if (amt >= 0.999) n.connect(dest);
     else {
-      const g = gainNode(b.ctx, send);
+      const g = gainNode(b.ctx, amt);
       n.connect(g);
-      g.connect(b.verb);
+      g.connect(dest);
       held.push(g);
     }
-  }
+  };
+  sendTo(b.verb, send);
+  sendTo(b.room, room);
   return held;
+}
+
+const paramBusy = new WeakSet<AudioParam>();
+
+/**
+ * Start an envelope at 0 from time `t`. The param's intrinsic value is zeroed too: a GainNode
+ * defaults to 1, and when `t` sits a hair past a sample boundary Chromium may render the source's
+ * first frame one frame before the setValueAtTime event applies, letting a full-scale sample
+ * through (an audible click).
+ */
+function zeroFrom(p: AudioParam, t: number): void {
+  if (!paramBusy.has(p)) {
+    p.value = 0;
+    paramBusy.add(p);
+  }
+  p.setValueAtTime(0, t);
 }
 
 /** Percussive envelope: 0 → v in `a`, hold `h`, exponential decay over `d`. Returns end time. */
 export function perc(p: AudioParam, t: number, a: number, d: number, v: number, h = 0): number {
   const pk = Math.max(v, 1e-4);
-  p.setValueAtTime(0, t);
+  zeroFrom(p, t);
   p.linearRampToValueAtTime(pk, t + a);
   if (h > 0) p.setValueAtTime(pk, t + a + h);
   const end = t + a + h + d;
@@ -180,26 +282,31 @@ export function perc(p: AudioParam, t: number, a: number, d: number, v: number, 
 }
 
 /** Sustained envelope: attack, decay to sustain level, release after `dur`. Returns stop time. */
-export function adsr(
-  p: AudioParam,
-  t: number,
-  a: number,
-  d: number,
-  s: number,
-  v: number,
-  dur: number,
-  r: number,
-): number {
+export function adsr(p: AudioParam, t: number, a: number, d: number, s: number, v: number, dur: number, r: number): number {
   const pk = Math.max(v, 1e-4);
   const tr = Math.max(t + dur, t + a + 0.01);
-  p.setValueAtTime(0, t);
+  zeroFrom(p, t);
   p.linearRampToValueAtTime(pk, t + a);
   if (s < 0.999) p.setTargetAtTime(pk * s, t + a, Math.max(d, 0.003) / 3);
   p.setTargetAtTime(0, tr, Math.max(r, 0.005) / 5);
   return tr + r * 1.3 + 0.01;
 }
 
+/** Swell envelope: slow rise to `v` at t+a (curved), then fast release `r`. Returns stop time. */
+export function swellEnv(p: AudioParam, t: number, a: number, v: number, r: number): number {
+  const pk = Math.max(v, 1e-4);
+  zeroFrom(p, t);
+  p.setTargetAtTime(pk, t, a / 1.6);
+  p.setValueAtTime(pk, t + a);
+  p.setTargetAtTime(0, t + a, Math.max(r, 0.005) / 4);
+  return t + a + r * 1.4 + 0.01;
+}
+
 function ramp(p: AudioParam, t: number, v0: number, to: number | undefined, glide: number, pts?: Pts): void {
+  if (!paramBusy.has(p)) {
+    p.value = v0;
+    paramBusy.add(p);
+  }
   p.setValueAtTime(v0, t);
   if (pts) {
     for (const [dt, v] of pts) p.exponentialRampToValueAtTime(Math.max(v, 0.01), t + Math.max(dt, 0.001));
@@ -209,20 +316,13 @@ function ramp(p: AudioParam, t: number, v0: number, to: number | undefined, glid
 }
 
 /** Sine LFO into `target` (returns the depth gain so more params can be connected). */
-export function lfo(
-  ctx: BaseAudioContext,
-  target: AudioParam,
-  t: number,
-  end: number,
-  rate: number,
-  depth: number,
-  delay = 0,
-): GainNode {
+export function lfo(ctx: BaseAudioContext, target: AudioParam, t: number, end: number, rate: number, depth: number, delay = 0, type: OscillatorType = 'sine'): GainNode {
   const o = reg(ctx.createOscillator());
+  o.type = type;
   o.frequency.value = rate;
   const g = ctx.createGain();
   if (delay > 0) {
-    g.gain.setValueAtTime(0, t);
+    zeroFrom(g.gain, t);
     g.gain.linearRampToValueAtTime(depth, t + delay);
   } else g.gain.value = depth;
   o.connect(g);
@@ -231,6 +331,39 @@ export function lfo(
   o.stop(end + 0.02);
   autoRelease(o, g);
   return g;
+}
+
+/**
+ * Vibrato for a sustained voice: taps the bus' shared LFO when present (one depth gain per note,
+ * no extra oscillator), else creates a private LFO. `targets` are detune params (cents).
+ */
+export function vibrato(b: Bus, targets: AudioParam[], t: number, end: number, cents: number, delay: number, rate = 5.4, src?: AudioScheduledSourceNode): void {
+  if (!(cents > 0) || !targets.length) return;
+  const { ctx } = b;
+  if (b.lfo && src) {
+    const g = ctx.createGain();
+    zeroFrom(g.gain, t);
+    g.gain.linearRampToValueAtTime(0, t + delay * 0.4);
+    g.gain.linearRampToValueAtTime(cents, t + delay);
+    const lfoNode = b.lfo;
+    lfoNode.connect(g);
+    for (const p of targets) g.connect(p);
+    onEnd(src, () => {
+      try {
+        lfoNode.disconnect(g);
+      } catch {
+        /* ignore */
+      }
+      try {
+        g.disconnect();
+      } catch {
+        /* ignore */
+      }
+    });
+    return;
+  }
+  const g = lfo(ctx, targets[0], t, end, rate * rnd(0.94, 1.06), cents, delay);
+  for (let i = 1; i < targets.length; i++) g.connect(targets[i]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -242,7 +375,11 @@ export interface EnvOpts {
   /** decay seconds (to silence) */ d: number;
   /** peak gain */ v: number;
   pan?: number;
-  send?: number;
+  /** pan sweep target (reached at the end of the sound) */ panTo?: number;
+  /** hall send */ send?: number;
+  /** room send */ room?: number;
+  /** tanh drive amount (adds a WaveShaper) */ drive?: number;
+  /** amplitude bit-crush (adds a WaveShaper) */ crush?: number;
 }
 export interface FiltOpts {
   flt?: BiquadFilterType;
@@ -251,6 +388,7 @@ export interface FiltOpts {
   fglide?: number;
   fpts?: Pts;
   fq?: number;
+  /** filter gain (peaking / shelf types) */ fgain?: number;
 }
 export interface ToneOpts extends EnvOpts, FiltOpts {
   type?: Wave;
@@ -269,68 +407,100 @@ function makeFilter(ctx: BaseAudioContext, t: number, dur: number, o: FiltOpts):
   const f = ctx.createBiquadFilter();
   f.type = o.flt;
   f.Q.value = o.fq ?? (o.flt === 'bandpass' ? 1 : 0.7);
+  if (o.fgain !== undefined) f.gain.value = o.fgain;
   ramp(f.frequency, t, o.ff ?? 1000, o.fto, o.fglide ?? dur, o.fpts);
   return f;
+}
+
+/** Optional drive / crush stage. */
+function shaper(ctx: BaseAudioContext, o: EnvOpts): WaveShaperNode | null {
+  if (!o.drive && !o.crush) return null;
+  const s = ctx.createWaveShaper();
+  s.curve = o.crush ? crushCurve(o.crush) : driveCurve(o.drive as number);
+  return s;
+}
+
+function finish(b: Bus, src: AudioScheduledSourceNode, node: AudioNode, t: number, end: number, o: EnvOpts, extra: AudioNode[]): void {
+  const { ctx } = b;
+  const a = o.a ?? 0.003;
+  const h = o.h ?? 0;
+  let n = node;
+  const held: AudioNode[] = [...extra];
+  const sh = shaper(ctx, o);
+  if (sh) {
+    n.connect(sh);
+    n = sh;
+    held.push(sh);
+  }
+  const g = ctx.createGain();
+  perc(g.gain, t, a, o.d, o.v, h);
+  n.connect(g);
+  held.push(...toOut(b, g, o.send, o.pan, o.room, o.panTo !== undefined ? { t, to: o.panTo, dur: end - t } : undefined));
+  autoRelease(src, ...held);
 }
 
 /** One oscillator through an optional filter with a percussive envelope. Returns end time. */
 export function tone(b: Bus, t: number, o: ToneOpts): number {
   const { ctx } = b;
   const a = o.a ?? 0.004;
-  const h = o.h ?? 0;
-  const end = t + a + h + o.d;
+  const end = t + a + (o.h ?? 0) + o.d;
   const osc = reg(ctx.createOscillator());
   setWave(osc, o.type ?? 'sine');
   ramp(osc.frequency, t, o.f, o.to, o.glide ?? end - t, o.pts);
   if (o.detune) osc.detune.value = o.detune;
   if (o.vib) lfo(ctx, osc.detune, t, end, o.vibRate ?? 5.5, o.vib, o.vibDelay ?? 0);
   let node: AudioNode = osc;
+  const extra: AudioNode[] = [];
   const f = makeFilter(ctx, t, end - t, o);
   if (f) {
     node.connect(f);
     node = f;
+    extra.push(f);
   }
-  const g = ctx.createGain();
-  perc(g.gain, t, a, o.d, o.v, h);
-  node.connect(g);
-  const held = toOut(b, g, o.send, o.pan);
-  if (f) held.push(f);
+  finish(b, osc, node, t, end, { ...o, a }, extra);
   osc.start(t);
   osc.stop(end + 0.02);
-  autoRelease(osc, ...held);
   return end;
 }
 
 export interface NoiseOpts extends EnvOpts, FiltOpts {
   /** playback rate of the noise buffer (lower = darker / grainier) */ rate?: number;
   crackle?: boolean;
+  /** optional second filter stage (e.g. highpass + lowpass = band) */ flt2?: BiquadFilterType;
+  ff2?: number;
+  fq2?: number;
 }
 
 /** Filtered noise burst / sweep. Returns end time. */
 export function noise(b: Bus, t: number, o: NoiseOpts): number {
   const { ctx } = b;
   const a = o.a ?? 0.002;
-  const h = o.h ?? 0;
-  const end = t + a + h + o.d;
+  const end = t + a + (o.h ?? 0) + o.d;
   const buf = o.crackle ? crackleBuffer(ctx) : noiseBuffer(ctx);
   const src = reg(ctx.createBufferSource());
   src.buffer = buf;
   src.loop = true;
   if (o.rate) src.playbackRate.value = o.rate;
   let node: AudioNode = src;
+  const extra: AudioNode[] = [];
   const f = makeFilter(ctx, t, end - t, o);
   if (f) {
     node.connect(f);
     node = f;
+    extra.push(f);
   }
-  const g = ctx.createGain();
-  perc(g.gain, t, a, o.d, o.v, h);
-  node.connect(g);
-  const held = toOut(b, g, o.send, o.pan);
-  if (f) held.push(f);
+  if (o.flt2) {
+    const f2 = ctx.createBiquadFilter();
+    f2.type = o.flt2;
+    f2.frequency.value = o.ff2 ?? 4000;
+    f2.Q.value = o.fq2 ?? 0.7;
+    node.connect(f2);
+    node = f2;
+    extra.push(f2);
+  }
+  finish(b, src, node, t, end, { ...o, a }, extra);
   src.start(t, Math.random() * (buf.duration * 0.8));
   src.stop(end + 0.02);
-  autoRelease(src, ...held);
   return end;
 }
 
@@ -346,14 +516,18 @@ export interface FmOpts extends EnvOpts {
   /** final index as a fraction of the initial one */ iend?: number;
   vib?: number;
   vibRate?: number;
+  /** tremolo depth 0..1 */ trem?: number;
+  tremRate?: number;
+  flt?: BiquadFilterType;
+  ff?: number;
+  fq?: number;
 }
 
 /** Two-operator FM voice (bells, plucks, metallic rings). Returns end time. */
 export function fm(b: Bus, t: number, o: FmOpts): number {
   const { ctx } = b;
   const a = o.a ?? 0.002;
-  const h = o.h ?? 0;
-  const end = t + a + h + o.d;
+  const end = t + a + (o.h ?? 0) + o.d;
   const car = reg(ctx.createOscillator());
   setWave(car, o.type ?? 'sine');
   const mod = reg(ctx.createOscillator());
@@ -374,16 +548,87 @@ export function fm(b: Bus, t: number, o: FmOpts): number {
   mod.connect(mg);
   mg.connect(car.frequency);
   if (o.vib) lfo(ctx, car.detune, t, end, o.vibRate ?? 6, o.vib);
-  const g = ctx.createGain();
-  perc(g.gain, t, a, o.d, o.v, h);
-  car.connect(g);
-  const held = toOut(b, g, o.send, o.pan);
+  let node: AudioNode = car;
+  const extra: AudioNode[] = [mg];
+  if (o.trem) {
+    const tg = gainNode(ctx, 1 - o.trem * 0.5);
+    lfo(ctx, tg.gain, t, end, o.tremRate ?? 8, o.trem * 0.5);
+    node.connect(tg);
+    node = tg;
+    extra.push(tg);
+  }
+  if (o.flt) {
+    const f = ctx.createBiquadFilter();
+    f.type = o.flt;
+    f.frequency.value = o.ff ?? 3000;
+    f.Q.value = o.fq ?? 0.7;
+    node.connect(f);
+    node = f;
+    extra.push(f);
+  }
+  finish(b, car, node, t, end, { ...o, a }, extra);
   car.start(t);
   mod.start(t);
   car.stop(end + 0.02);
   mod.stop(end + 0.02);
-  autoRelease(car, mg, ...held);
   return end;
+}
+
+export interface SampleOpts {
+  v: number;
+  rate?: number;
+  /** playback-rate glide target (pitch bend) */ rateTo?: number;
+  rateGlide?: number;
+  offset?: number;
+  /** stop after this many seconds (with a short fade) */ dur?: number;
+  fade?: number;
+  pan?: number;
+  send?: number;
+  room?: number;
+  flt?: BiquadFilterType;
+  ff?: number;
+  fto?: number;
+  fq?: number;
+}
+
+/** Play a (generated) sample buffer. Returns end time. */
+export function sample(b: Bus, t: number, buf: AudioBuffer | null, o: SampleOpts): number {
+  if (!buf) return t;
+  const { ctx } = b;
+  const src = reg(ctx.createBufferSource());
+  src.buffer = buf;
+  const rate = o.rate ?? 1;
+  src.playbackRate.setValueAtTime(rate, t);
+  if (o.rateTo !== undefined) src.playbackRate.exponentialRampToValueAtTime(Math.max(0.01, o.rateTo), t + (o.rateGlide ?? 0.3));
+  const offset = clamp(o.offset ?? 0, 0, Math.max(0, buf.duration - 0.01));
+  const natural = (buf.duration - offset) / Math.max(0.01, o.rateTo !== undefined ? Math.min(rate, o.rateTo) : rate);
+  const len = o.dur !== undefined ? Math.min(o.dur, natural) : natural;
+  const g = ctx.createGain();
+  g.gain.value = o.v;
+  g.gain.setValueAtTime(o.v, t);
+  if (o.dur !== undefined && o.dur < natural) {
+    const fd = o.fade ?? 0.06;
+    g.gain.setValueAtTime(o.v, t + Math.max(0, len - fd));
+    g.gain.linearRampToValueAtTime(0, t + len);
+  }
+  let node: AudioNode = src;
+  const held: AudioNode[] = [];
+  if (o.flt) {
+    const f = ctx.createBiquadFilter();
+    f.type = o.flt;
+    f.Q.value = o.fq ?? 0.7;
+    f.frequency.setValueAtTime(o.ff ?? 2000, t);
+    if (o.fto !== undefined) f.frequency.exponentialRampToValueAtTime(Math.max(20, o.fto), t + len);
+    node.connect(f);
+    node = f;
+    held.push(f);
+  }
+  node.connect(g);
+  held.push(...toOut(b, g, o.send, o.pan, o.room));
+  src.start(t, offset);
+  src.stop(t + len + 0.01);
+  autoRelease(src, ...held);
+  return t + len;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -394,7 +639,7 @@ export function bell(
   b: Bus,
   t: number,
   m: number,
-  o: { v: number; d?: number; ratio?: number; index?: number; send?: number; pan?: number },
+  o: { v: number; d?: number; ratio?: number; index?: number; send?: number; room?: number; pan?: number },
 ): number {
   const d = o.d ?? 1;
   return fm(b, t, {
@@ -406,6 +651,7 @@ export function bell(
     d,
     v: o.v,
     send: o.send,
+    room: o.room,
     pan: o.pan,
   });
 }
@@ -416,29 +662,30 @@ const PENTA = [0, 2, 4, 7, 9];
 export function sparkle(
   b: Bus,
   t: number,
-  o: { n: number; span: number; lo: number; hi: number; v: number; d?: number; send?: number; up?: boolean; down?: boolean },
+  o: { n: number; span: number; lo: number; hi: number; v: number; d?: number; send?: number; up?: boolean; down?: boolean; root?: number },
 ): number {
   const notes: number[] = [];
-  for (let m = Math.round(o.lo); m <= o.hi; m++) if (PENTA.includes(((m % 12) + 12) % 12)) notes.push(m);
+  const root = o.root ?? 0;
+  for (let m = Math.round(o.lo); m <= o.hi; m++) if (PENTA.includes((((m - root) % 12) + 12) % 12)) notes.push(m);
   if (!notes.length) notes.push(Math.round(o.lo));
   let end = t;
   for (let i = 0; i < o.n; i++) {
     const frac = o.n > 1 ? i / (o.n - 1) : 0;
-    const tt = o.up || o.down ? frac * o.span : Math.random() * o.span;
+    const tt = o.up || o.down ? frac * o.span * rnd(0.9, 1.1) : Math.random() * o.span;
     const idx = o.up
       ? Math.round(frac * (notes.length - 1))
       : o.down
         ? Math.round((1 - frac) * (notes.length - 1))
         : Math.floor(Math.random() * notes.length);
     const e = fm(b, t + tt, {
-      f: mtof(notes[idx]),
+      f: mtof(notes[Math.min(notes.length - 1, idx)]),
       ratio: 3,
-      index: 0.9,
+      index: 0.8,
       idec: 0.05,
-      a: 0.0025,
-      d: o.d ?? rnd(0.12, 0.3),
-      v: o.v * rnd(0.65, 1),
-      pan: rnd(-0.7, 0.7),
+      a: 0.003,
+      d: o.d ?? rnd(0.14, 0.32),
+      v: o.v * rnd(0.6, 1),
+      pan: rnd(-0.75, 0.75),
       send: o.send,
     });
     end = Math.max(end, e);
@@ -446,11 +693,11 @@ export function sparkle(
   return end;
 }
 
-/** Band-passed noise sweep: airy whooshes. */
+/** Band-passed noise sweep: airy whooshes (optionally pan-swept). */
 export function whoosh(
   b: Bus,
   t: number,
-  o: { f1: number; f2: number; dur: number; v: number; q?: number; peak?: number; send?: number; pan?: number },
+  o: { f1: number; f2: number; dur: number; v: number; q?: number; peak?: number; send?: number; room?: number; pan?: number; panTo?: number },
 ): number {
   const pk = o.peak ?? 0.4;
   return noise(b, t, {
@@ -463,147 +710,21 @@ export function whoosh(
     d: o.dur * (1 - pk),
     v: o.v,
     send: o.send,
+    room: o.room,
     pan: o.pan,
+    panTo: o.panTo,
   });
 }
 
 /** Pitch-dropping sine thump (kick / impact body). */
-export function thump(b: Bus, t: number, from: number, to: number, d: number, v: number, glide?: number): number {
-  return tone(b, t, { f: from, to, glide: glide ?? d * 0.45, a: 0.001, d, v });
+export function thump(b: Bus, t: number, from: number, to: number, d: number, v: number, glide?: number, room = 0): number {
+  return tone(b, t, { f: from, to, glide: glide ?? d * 0.45, a: 0.0015, d, v, room });
 }
 
 /** Metallic sword "shing": inharmonic FM partials. `p` is a pitch multiplier. */
 export function shing(b: Bus, t: number, p: number, d: number, v: number, send = 0.25): number {
-  fm(b, t, { f: 2650 * p, to: 2720 * p, glide: 0.05, ratio: 1.414, index: 3.2, idec: d * 0.5, iend: 0.25, a: 0.002, d, v, send, pan: -0.15 });
-  fm(b, t, { f: 3960 * p, ratio: 2.76, index: 1.6, idec: d * 0.3, a: 0.002, d: d * 0.7, v: v * 0.55, send, pan: 0.2 });
-  tone(b, t, { f: 5280 * p, to: 5420 * p, a: 0.001, d: d * 0.45, v: v * 0.3, send });
+  fm(b, t, { f: 2650 * p, to: 2720 * p, glide: 0.05, ratio: 1.414, index: 2.6, idec: d * 0.4, iend: 0.2, a: 0.0015, d, v, send, pan: -0.2 });
+  fm(b, t + 0.002, { f: 3960 * p, ratio: 2.76, index: 1.3, idec: d * 0.3, a: 0.0015, d: d * 0.75, v: v * 0.5, send, pan: 0.25 });
+  tone(b, t, { f: 5280 * p, to: 5390 * p, a: 0.001, d: d * 0.45, v: v * 0.25, send });
   return t + d;
-}
-
-// ---------------------------------------------------------------------------------------------
-// Reverb + master mixer
-
-/** Generates a smooth stereo hall impulse response (damped, decorrelated noise). */
-export function makeImpulse(ctx: BaseAudioContext, seconds = 1.7): AudioBuffer {
-  const sr = ctx.sampleRate;
-  const len = Math.max(2, Math.floor(sr * seconds));
-  const buf = ctx.createBuffer(2, len, sr);
-  const pre = Math.floor(sr * 0.012);
-  const fadeIn = Math.floor(sr * 0.006);
-  for (let c = 0; c < 2; c++) {
-    const d = buf.getChannelData(c);
-    let lp = 0;
-    for (let i = pre; i < len; i++) {
-      const x = (i - pre) / (len - pre);
-      const env = Math.exp(-x * 6.2) * (1 - x);
-      const k = 0.62 - 0.55 * x; // one-pole coefficient: bright early, darker late
-      lp += k * (Math.random() * 2 - 1 - lp);
-      const fi = i - pre < fadeIn ? (i - pre) / fadeIn : 1;
-      d[i] = lp * env * fi;
-    }
-    // a few early reflections for a sense of space
-    const taps = c === 0 ? [0.019, 0.031, 0.047, 0.067] : [0.023, 0.037, 0.053, 0.071];
-    taps.forEach((tt, j) => {
-      const i = Math.floor(sr * tt);
-      if (i < len) d[i] += (j % 2 ? -0.5 : 0.6) * (1 - j * 0.15);
-    });
-  }
-  return buf;
-}
-
-let clipCurve: Float32Array<ArrayBuffer> | null = null;
-function softClipCurve(): Float32Array<ArrayBuffer> {
-  if (!clipCurve) {
-    const n = 4096;
-    const knee = 0.8;
-    const room = 0.19;
-    clipCurve = new Float32Array(new ArrayBuffer(n * 4));
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * 2 - 1;
-      const a = Math.abs(x);
-      const y = a <= knee ? a : knee + room * Math.tanh((a - knee) / room);
-      clipCurve[i] = x < 0 ? -y : y;
-    }
-  }
-  return clipCurve;
-}
-
-export interface Mixer {
-  ctx: BaseAudioContext;
-  musicIn: GainNode;
-  musicWet: GainNode;
-  sfxIn: GainNode;
-  sfxWet: GainNode;
-  setMusicVolume(v: number): void;
-  setSfxVolume(v: number): void;
-}
-
-/** Internal scaling so that music sits under the SFX at the default volumes. */
-export const MUSIC_SCALE = 0.55;
-export const SFX_SCALE = 1.0;
-const MASTER_GAIN = 0.8;
-
-/**
- * Master graph:
- *   music dry/wet + sfx dry/wet → (wet → highpass → convolver) → master → compressor → destination
- */
-export function createMixer(ctx: BaseAudioContext, musicVolume: number, sfxVolume: number, dest?: AudioNode): Mixer {
-  const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -12;
-  comp.knee.value = 8;
-  comp.ratio.value = 8;
-  comp.attack.value = 0.003;
-  comp.release.value = 0.22;
-  // Final safety stage: transparent below 0.8, soft knee above, hard ceiling ~0.95 (never clips).
-  const shaper = ctx.createWaveShaper();
-  shaper.curve = softClipCurve();
-  comp.connect(shaper);
-  shaper.connect(dest ?? ctx.destination);
-
-  const master = gainNode(ctx, MASTER_GAIN);
-  master.connect(comp);
-
-  const verbIn = ctx.createBiquadFilter();
-  verbIn.type = 'highpass';
-  verbIn.frequency.value = 240;
-  const verb = ctx.createConvolver();
-  verb.buffer = makeImpulse(ctx);
-  const verbOut = gainNode(ctx, 0.55);
-  verbIn.connect(verb);
-  verb.connect(verbOut);
-  verbOut.connect(master);
-
-  const mv = clamp(musicVolume, 0, 1) * MUSIC_SCALE;
-  const sv = clamp(sfxVolume, 0, 1) * SFX_SCALE;
-  const musicIn = gainNode(ctx, mv);
-  const musicWet = gainNode(ctx, mv);
-  const sfxIn = gainNode(ctx, sv);
-  const sfxWet = gainNode(ctx, sv);
-  musicIn.connect(master);
-  sfxIn.connect(master);
-  musicWet.connect(verbIn);
-  sfxWet.connect(verbIn);
-
-  const smooth = (g: GainNode, v: number): void => {
-    const now = ctx.currentTime;
-    g.gain.cancelScheduledValues(now);
-    g.gain.setTargetAtTime(v, now, 0.04);
-  };
-  return {
-    ctx,
-    musicIn,
-    musicWet,
-    sfxIn,
-    sfxWet,
-    setMusicVolume(v) {
-      const x = clamp(v, 0, 1) * MUSIC_SCALE;
-      smooth(musicIn, x);
-      smooth(musicWet, x);
-    },
-    setSfxVolume(v) {
-      const x = clamp(v, 0, 1) * SFX_SCALE;
-      smooth(sfxIn, x);
-      smooth(sfxWet, x);
-    },
-  };
 }

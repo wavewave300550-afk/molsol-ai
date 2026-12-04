@@ -17,7 +17,7 @@ export class TitleScreen implements Screen {
         <div class="sub"><i></i>OTHERWORLD SAGA<i></i></div>
       </div>
       <div class="tap-start"><span>TAP TO BEGIN</span></div>
-      <div class="title-foot">v1.1 · Best played in landscape with sound on</div>
+      <div class="title-foot">v2.0 · Best played in landscape with sound on</div>
       <div class="burst"></div>`);
     this.root.style.pointerEvents = 'auto';
     let started = false;

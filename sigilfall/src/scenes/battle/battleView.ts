@@ -7,6 +7,7 @@ import type { BattleUnit } from '../../battle/types';
 import type { EnvTheme } from '../../data/campaign';
 import { Clock, Ease, lerp } from '../../core/tween';
 import { buildEnvironment, type Environment } from '../../render/environment';
+import { newPulse, type Grade } from '../../render/post';
 import type { View } from '../../render/stage';
 import { Fx, magicCircleTexture } from '../../render/vfx/effects';
 import { UnitView } from './unitView';
@@ -16,6 +17,18 @@ const HERO_SLOTS: [number, number][] = [
   [-4.75, -2.3], [-4.75, 0], [-4.75, 2.3],
 ];
 const HERO_YAW = Math.PI / 2 - 0.38;
+const ZERO = new THREE.Vector3();
+const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+export interface ShotOpts {
+  /** keep dollying at this velocity (units/s) after arriving */
+  drift?: THREE.Vector3;
+  lookDrift?: THREE.Vector3;
+  /** dutch angle (radians) */
+  roll?: number;
+  /** field-of-view multiplier */
+  fov?: number;
+}
 const ENEMY_YAW = -Math.PI / 2 + 0.38;
 
 export class BattleView implements View {
@@ -34,7 +47,6 @@ export class BattleView implements View {
   private basePos = new THREE.Vector3();
   private baseLook = new THREE.Vector3();
   private camMode: 'base' | 'free' = 'base';
-  private shakeAmt = 0;
   private dimLevel = 0;
   private raycaster = new THREE.Raycaster();
   private castLight: THREE.PointLight;
@@ -45,7 +57,7 @@ export class BattleView implements View {
     this.scene.add(this.env.group);
     this.scene.fog = new THREE.Fog(0, 1, 2);
     this.applyFog();
-    this.fx = new Fx(this.scene, this.clock);
+    this.fx = new Fx(this.scene, this.clock, this.camera);
     this.ringTex = selectionRingTexture();
     this.castLight = new THREE.PointLight(0xffffff, 0, 7, 1.5);
     this.scene.add(this.castLight);
@@ -56,15 +68,12 @@ export class BattleView implements View {
 
   private applyFog(): void {
     const fog = this.scene.fog as THREE.Fog;
-    const theme = this.env.theme;
-    const map: Record<string, [number, number, number]> = {
-      verdant: [0xbcd8e8, 24, 70], cinder: [0x6a2a20, 20, 62], gloam: [0x2a4048, 15, 52], twilight: [0x8a6a8a, 22, 66],
-      rift: [0x1a0a30, 18, 62], tower: [0x2a2f5a, 22, 70], altar: [0x241a40, 16, 60],
-    };
-    const f = map[theme] ?? map.verdant;
-    fog.color.setHex(f[0]);
-    fog.near = f[1];
-    fog.far = f[2];
+    const f = this.env.fog;
+    fog.color.setHex(f.color);
+    fog.near = f.near;
+    fog.far = f.far;
+    this.scene.environment = this.env.envMap;
+    this.scene.environmentIntensity = this.env.envIntensity;
   }
 
   // ------------------------------------------------------------------ layout
@@ -98,81 +107,198 @@ export class BattleView implements View {
   }
 
   // ------------------------------------------------------------------ camera
+  readonly pulse = newPulse();
+  postActive?: boolean;
+  /** camera roll (dutch angle) in radians, eased by cameraTo */
+  private roll = 0;
+  /** multiplier on the base field of view (zoom shots), eased by cameraTo */
+  private fovMul = 1;
+  private baseFov = 34;
+  private fovKick = 0;
+  private trauma = 0;
+  private stopT = 0;
+  private drift = new THREE.Vector3();
+  private driftLook = new THREE.Vector3();
+  private flashAmt = 0;
+  private flashDur = 0.3;
+  private camTween = 0;
+
+  grade(): Partial<Grade> {
+    return { ...this.env.grade, tilt: 0.3, tiltCenter: 0.42, tiltWidth: 0.3 };
+  }
+
   resize(w: number, h: number): void {
     this.w = w;
     this.h = h;
     const aspect = w / h;
     this.camera.aspect = aspect;
-    this.camera.fov = aspect < 1.5 ? 40 : 34;
+    this.baseFov = aspect < 1.5 ? 40 : 34;
+    this.camera.fov = this.baseFov;
     this.camera.updateProjectionMatrix();
     // frame the battle so the full width (±7.4) fits regardless of aspect
     const halfW = 6.9;
-    const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const tanH = Math.tan(THREE.MathUtils.degToRad(this.baseFov / 2));
     const distW = halfW / (tanH * aspect);
     const dist = Math.max(11.6, distW);
     const pitch = 0.37;
     this.baseLook.set(0, 0.75, 0.55);
     this.basePos.set(0, this.baseLook.y + Math.sin(pitch) * dist, this.baseLook.z + Math.cos(pitch) * dist);
-    this.fx.particles.setScale(h * Math.min(2, window.devicePixelRatio || 1), this.camera.fov);
   }
 
-  /** Smoothly move the camera; resolves when done. */
-  cameraTo(pos: THREE.Vector3, look: THREE.Vector3, dur: number, ease = Ease.inOutCubic): Promise<void> {
+  /**
+   * Smoothly move the camera; resolves when done. `o.drift` keeps the camera slowly dollying
+   * (units/s) once it arrives so holds never look frozen; `o.roll` / `o.fov` ease a dutch angle
+   * and zoom multiplier.
+   */
+  cameraTo(pos: THREE.Vector3, look: THREE.Vector3, dur: number, ease: (t: number) => number = Ease.inOutCubic, o: ShotOpts = {}): Promise<void> {
     this.camMode = 'free';
-    const p0 = this.camPos.clone(), l0 = this.camLook.clone();
+    const id = ++this.camTween;
+    const p0 = this.camPos.clone().add(this.drift), l0 = this.camLook.clone().add(this.driftLook);
+    this.drift.set(0, 0, 0);
+    this.driftLook.set(0, 0, 0);
+    const r0 = this.roll, r1 = o.roll ?? 0;
+    const f0 = this.fovMul, f1 = o.fov ?? 1;
+    const driftV = o.drift?.clone() ?? null;
+    const lookDrift = o.lookDrift?.clone() ?? null;
     return this.clock.tween(dur, (k) => {
+      if (id !== this.camTween) return;
       this.camPos.lerpVectors(p0, pos, k);
       this.camLook.lerpVectors(l0, look, k);
-    }, ease);
+      this.roll = r0 + (r1 - r0) * k;
+      this.fovMul = f0 + (f1 - f0) * k;
+    }, ease).then(() => {
+      if (id !== this.camTween) return;
+      this.driftVel.copy(driftV ?? ZERO);
+      this.driftLookVel.copy(lookDrift ?? ZERO);
+    });
   }
+  private driftVel = new THREE.Vector3();
+  private driftLookVel = new THREE.Vector3();
 
   async cameraHome(dur = 0.6): Promise<void> {
-    await this.cameraTo(this.basePos, this.baseLook, dur);
+    await this.cameraTo(this.basePos, this.baseLook, dur, Ease.inOutCubic);
     this.camMode = 'base';
   }
 
-  /** Close-up framing for a unit (for ultimate charge). */
+  /** Heroic low-angle close-up on a unit (ultimate charge), slowly pushing in. */
   closeUp(u: UnitView, dur = 0.45): Promise<void> {
     const chest = u.chestWorld();
+    const head = u.topWorld();
     const side = u.unit.side === 'hero' ? 1 : -1;
-    const dist = 2.6 + u.model.height * 0.9;
-    const pos = chest.clone().add(new THREE.Vector3(side * dist * 0.55, 0.35 + u.model.height * 0.25, dist * 0.85));
-    const look = chest.clone().add(new THREE.Vector3(side * 0.25, 0.1, 0));
-    return this.cameraTo(pos, look, dur, Ease.outCubic);
+    const h = u.model.height;
+    const dist = 1.9 + h * 0.85;
+    const pos = chest.clone().add(new THREE.Vector3(side * dist * 0.62, -0.1 + h * 0.08, dist * 0.8));
+    const look = V3().lerpVectors(chest, head, 0.45).add(new THREE.Vector3(side * 0.15, 0, 0));
+    const push = V3().subVectors(look, pos).normalize().multiplyScalar(0.22);
+    return this.cameraTo(pos, look, dur, Ease.outCubic, { roll: side * -0.05, drift: push });
+  }
+
+  /** Swing around a unit from the front to a 3/4 angle (cinematic reveal). */
+  orbit(u: UnitView, dur = 0.8, from = -0.5, to = 0.55): Promise<void> {
+    this.camMode = 'free';
+    const id = ++this.camTween;
+    this.drift.set(0, 0, 0); this.driftLook.set(0, 0, 0); this.driftVel.set(0, 0, 0); this.driftLookVel.set(0, 0, 0);
+    const side = u.unit.side === 'hero' ? 1 : -1;
+    const c = u.chestWorld();
+    const h = u.model.height;
+    const r = 2.2 + h * 0.9;
+    const look0 = this.camLook.clone();
+    const facing = u.group.rotation.y;
+    return this.clock.tween(dur, (k) => {
+      if (id !== this.camTween) return;
+      const a = facing + (from + (to - from) * k) * side;
+      this.camPos.set(c.x + Math.sin(a) * r, c.y + 0.1 + h * 0.1 - k * 0.1, c.z + Math.cos(a) * r);
+      this.camLook.lerpVectors(look0, V3().copy(c).setY(c.y + h * 0.12), Math.min(1, k * 3));
+    }, Ease.inOutSine);
   }
 
   /** Wide dramatic angle toward one side of the field. */
   wideOn(side: 'hero' | 'enemy', dur = 0.45): Promise<void> {
     const c = this.sideCenter(side);
     const s = side === 'enemy' ? -1 : 1;
-    const pos = new THREE.Vector3(c.x + s * 4.2, 4.6, 8.6);
-    const look = new THREE.Vector3(c.x - s * 0.2, 0.9, 0);
-    return this.cameraTo(pos, look, dur, Ease.outCubic);
+    const pos = new THREE.Vector3(c.x + s * 4.4, 3.6, 8.4);
+    const look = new THREE.Vector3(c.x - s * 0.3, 1.0, 0);
+    return this.cameraTo(pos, look, dur, Ease.outCubic, { roll: s * 0.035, drift: new THREE.Vector3(-s * 0.35, 0.05, -0.25) });
   }
 
+  /** Over-the-shoulder shot from behind an attacker toward the target side. */
+  overShoulder(u: UnitView, side: 'hero' | 'enemy', dur = 0.4): Promise<void> {
+    const c = this.sideCenter(side);
+    const a = u.group.position;
+    const dir = V3().subVectors(c, a).setY(0).normalize();
+    const right = new THREE.Vector3(dir.z, 0, -dir.x);
+    const pos = V3().copy(a).addScaledVector(dir, -2.6).addScaledVector(right, -1.3 * (u.unit.side === 'hero' ? -1 : 1)).setY(u.model.height * 0.9 + 0.7);
+    pos.z += 2.2;
+    const look = V3().lerpVectors(a, c, 0.75).setY(1.0);
+    return this.cameraTo(pos, look, dur, Ease.outCubic, { drift: dir.clone().multiplyScalar(0.5) });
+  }
+
+  /**
+   * Lean the camera in on an exchange between two units (normal attacks). `k` scales the
+   * framing distance relative to the home shot (0.8 = 20% closer).
+   */
+  actionCam(a: UnitView, t: UnitView, k = 0.82, dur = 0.45): Promise<void> {
+    const mid = V3().addVectors(a.group.position, t.group.position).multiplyScalar(0.5);
+    // keep most of the home composition; slide toward the action and come a bit lower
+    const look = V3(mid.x * 0.75, 0.95, mid.z * 0.5 + this.baseLook.z * 0.5);
+    const off = V3().subVectors(this.basePos, this.baseLook).multiplyScalar(k);
+    off.y *= 0.9;
+    const pos = V3().addVectors(look, off);
+    const s = a.unit.side === 'hero' ? 1 : -1;
+    return this.cameraTo(pos, look, dur, Ease.outCubic, { roll: s * 0.015, drift: V3(s * 0.12, 0, -0.08) });
+  }
+
+  /** Trauma-based camera shake (positional + roll, smooth noise). */
   shake(amount: number): void {
-    this.shakeAmt = Math.max(this.shakeAmt, amount);
+    this.trauma = Math.min(1, this.trauma + amount * 1.25);
+    if (amount >= 0.3) this.punch(Math.min(0.09, amount * 0.12));
   }
 
-  /** Full-screen colour flash (DOM). */
-  flash(color = '#ffffff', strength = 0.8, dur = 0.35): void {
-    const el = this.flashEl;
-    el.style.transition = 'none';
-    el.style.background = color;
-    el.style.opacity = String(strength);
-    void el.offsetWidth;
-    el.style.transition = `opacity ${dur / Math.max(0.5, this.clock.timeScale)}s ease-out`;
-    el.style.opacity = '0';
+  /** Brief zoom-in kick (fraction of the field of view). */
+  punch(k = 0.05): void {
+    this.fovKick = Math.max(this.fovKick, k);
   }
 
-  /** Darken the world (0..1) for ultimates. */
+  /** Freeze-frame on impact (real seconds). */
+  hitStop(dur = 0.06): void {
+    this.stopT = Math.max(this.stopT, dur);
+  }
+
+  /** Radial zoom blur + chromatic split centred on a world point. */
+  impulse(at: THREE.Vector3 | null, radial = 0.12, chroma = 2.5): void {
+    if (at) {
+      const p = this.project(at);
+      this.pulse.radialCenter.set(p.x / Math.max(1, this.w), 1 - p.y / Math.max(1, this.h));
+    } else this.pulse.radialCenter.set(0.5, 0.5);
+    this.pulse.radial = Math.max(this.pulse.radial, radial);
+    this.pulse.chroma = Math.max(this.pulse.chroma, chroma);
+  }
+
+  /** Full-screen colour flash (post-processed; DOM fallback when post is off). */
+  flash(color: string | number = '#ffffff', strength = 0.8, dur = 0.35): void {
+    if (this.postActive === false) {
+      const el = this.flashEl;
+      el.style.transition = 'none';
+      el.style.background = typeof color === 'number' ? `#${color.toString(16).padStart(6, '0')}` : color;
+      el.style.opacity = String(strength);
+      void el.offsetWidth;
+      el.style.transition = `opacity ${dur / Math.max(0.5, this.clock.timeScale)}s ease-out`;
+      el.style.opacity = '0';
+      return;
+    }
+    this.pulse.flashColor.set(color as THREE.ColorRepresentation);
+    this.flashAmt = Math.min(1, strength * 0.85);
+    this.flashDur = Math.max(0.08, dur);
+  }
+
+  /** Darken the world (0..1) for ultimates: lights dim and the grade crushes all but the brights. */
   dim(level: number, dur = 0.3): Promise<void> {
     const from = this.dimLevel;
     return this.clock.tween(dur, (k) => {
       this.dimLevel = lerp(from, level, k);
-      const f = 1 - this.dimLevel * 0.72;
+      const f = 1 - this.dimLevel * 0.55;
       this.env.sun.intensity = this.env.baseSun * f;
-      this.env.hemi.intensity = this.env.baseHemi * (1 - this.dimLevel * 0.6);
+      this.env.hemi.intensity = this.env.baseHemi * (1 - this.dimLevel * 0.45);
     });
   }
 
@@ -212,24 +338,51 @@ export class BattleView implements View {
 
   // ------------------------------------------------------------------ frame
   update(rawDt: number, t: number): void {
-    const dt = this.paused ? 0 : rawDt;
+    const real = this.paused ? 0 : rawDt;
+    let dt = real;
+    if (this.stopT > 0) {
+      this.stopT -= real;
+      dt = real * 0.05;
+    }
     this.clock.update(dt);
     const sdt = dt * this.clock.timeScale;
+    const fxDt = real * Math.max(0.5, this.clock.timeScale);
     this.time += sdt;
     if (this.camMode === 'base') {
-      // idle breathing of the camera
-      this.camPos.copy(this.basePos).add(new THREE.Vector3(Math.sin(this.time * 0.25) * 0.25, Math.sin(this.time * 0.33) * 0.08, 0));
-      this.camLook.copy(this.baseLook);
+      // idle breathing of the camera (eased in, so arriving home never pops)
+      const kk = 1 - Math.exp(-real * 5);
+      this.camPos.lerp(V3().copy(this.basePos).add(V3(Math.sin(this.time * 0.25) * 0.25, Math.sin(this.time * 0.33) * 0.08, 0)), kk);
+      this.camLook.lerp(this.baseLook, kk);
+      this.drift.multiplyScalar(1 - kk);
+      this.driftLook.multiplyScalar(1 - kk);
+      this.roll *= Math.exp(-real * 4);
+      this.fovMul += (1 - this.fovMul) * (1 - Math.exp(-real * 4));
+    } else {
+      this.drift.addScaledVector(this.driftVel, sdt);
+      this.driftLook.addScaledVector(this.driftLookVel, sdt);
     }
-    this.camera.position.copy(this.camPos);
-    if (this.shakeAmt > 0.001) {
-      const s = this.shakeAmt;
-      this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 0.5));
-      this.shakeAmt *= Math.pow(0.002, sdt);
-      if (sdt === 0) this.shakeAmt = 0;
+    // trauma shake: smooth layered noise, squared for a punchy falloff
+    this.trauma = Math.max(0, this.trauma - real * 1.5);
+    const s = this.trauma * this.trauma;
+    const n = (f: number, o: number) => Math.sin(this.time * f + o) * 0.6 + Math.sin(this.time * f * 2.13 + o * 1.7) * 0.4;
+    const ox = n(31, 0.3) * s * 0.42, oy = n(27, 1.9) * s * 0.32, oz = n(23, 4.1) * s * 0.2;
+    this.camera.position.copy(this.camPos).add(this.drift).add(V3(ox, oy, oz));
+    this.camera.lookAt(V3().copy(this.camLook).add(this.driftLook).add(V3(ox * 0.4, oy * 0.4, 0)));
+    this.camera.rotateZ(this.roll + n(19, 2.7) * s * 0.045);
+    // fov: shot zoom × impact kick
+    this.fovKick *= Math.exp(-real * 7);
+    const fov = this.baseFov * this.fovMul * (1 - this.fovKick);
+    if (Math.abs(fov - this.camera.fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
     }
-    this.camera.lookAt(this.camLook);
     this.camera.updateMatrixWorld();
+    // post pulses
+    this.flashAmt = Math.max(0, this.flashAmt - fxDt / this.flashDur);
+    this.pulse.flash = this.flashAmt * this.flashAmt;
+    this.pulse.radial *= Math.exp(-fxDt * 7);
+    this.pulse.chroma *= Math.exp(-fxDt * 6);
+    this.pulse.dim = this.dimLevel * 0.6;
     this.env.update(sdt, t, this.paused ? null : this.fx);
     for (const v of this.units.values()) v.update(sdt, this.time, this.camera, this.w, this.h);
     this.fx.update(sdt);

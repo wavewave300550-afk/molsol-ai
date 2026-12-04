@@ -1,49 +1,61 @@
 /**
- * Synthesized instruments used by the music sequencer (and by a few SFX jingles).
- * Each instrument is a small native-node graph created per note: cheap enough for iPhone.
+ * Synthesized instruments for the music sequencer (and for SFX jingles).
+ *
+ *  - plucked / struck instruments and drums play procedurally generated samples (samples.ts):
+ *    Karplus-Strong harp & pizzicato, additive celesta / glockenspiel / music box / bells,
+ *    modal taiko / toms / timpani, inharmonic cymbals. 2 nodes per note.
+ *  - sustained instruments are live oscillator voices: breathy flute, oboe, brass with filter
+ *    "blat", horn, detuned string sections, supersaw pads and a formant choir.
+ *
+ * Music parts give voices a shared vibrato LFO and (for pads / choir) a shared part effect
+ * (pad filter with slow LFO, vowel formant bank), so per-note cost stays small. When an
+ * instrument is used outside a song (SFX), it builds the effect locally instead.
  */
-import { type Bus, adsr, autoRelease, clamp, fm, gainNode, lfo, mtof, noise, reg, toOut, tone, wave } from './synth';
+import { type DrumName, type PitchedName, drum, pitched, pitchedKey } from './samples';
+import { type Bus, adsr, autoRelease, clamp, gainNode, mtof, noise, reg, rnd, sample, toOut, vibrato, wave } from './synth';
 
 export type NoteFn = (b: Bus, t: number, m: number, dur: number, vel: number, send?: number) => void;
 export type ChordFn = (b: Bus, t: number, ms: readonly number[], dur: number, vel: number, send?: number) => void;
 
+/** perceptual velocity curve */
+const amp = (vel: number): number => Math.pow(clamp(vel, 0, 1.2), 1.4);
+
 // ---------------------------------------------------------------------------------------------
-// Plucked / struck
+// Sampled plucked / struck
 
-/**
- * Concert harp: round triangle body plus short-lived upper partials for the pluck.
- * Additive with static oscillators (much cheaper than FM for dense arpeggios).
- */
-export const harp: NoteFn = (b, t, m, _dur, vel, send = 0) => {
-  const f = mtof(m);
-  const d = clamp(1.7 - (m - 60) * 0.035, 0.5, 1.8);
-  tone(b, t, { type: 'triangle', f, a: 0.004, d, v: 0.2 * vel, send });
-  tone(b, t, { f: f * 2, a: 0.003, d: 0.22, v: 0.07 * vel, send });
-  if (f < 1500) tone(b, t, { f: f * 3, a: 0.0025, d: 0.07, v: 0.035 * vel });
-};
+function struck(inst: PitchedName, level: number, maxLen: number, send0 = 0): NoteFn {
+  return (b, t, m, _dur, vel, send = send0) => {
+    const s = pitched(b.ctx, inst, m);
+    if (!s) return;
+    sample(b, t, s.buf, { v: level * amp(vel), rate: s.rate, send, dur: maxLen, fade: Math.min(0.4, maxLen * 0.3) });
+  };
+}
 
-/** Bright pizzicato-like pluck. */
-export const pluck: NoteFn = (b, t, m, _dur, vel, send = 0) => {
-  fm(b, t, { f: mtof(m), ratio: 2, index: 1.3, idec: 0.05, a: 0.002, d: clamp(1.1 - (m - 48) * 0.02, 0.3, 1.1), v: 0.22 * vel, send });
-};
+export const harp = struck('harp', 0.54, 2.6);
+export const pizz = struck('pizz', 0.536, 1.1);
+export const celesta = struck('celesta', 0.345, 2.0);
+export const glock = struck('glock', 0.297, 2.0);
+export const musicbox = struck('musicbox', 0.235, 1.6);
+export const bellInst = struck('bell', 0.35, 4.2);
+export const crystal = struck('crystal', 0.41, 1.3);
+/** Timpani tuned to `m`. */
+export const timpani = struck('timpani', 0.405, 2.6);
 
-/** Celesta / music-box bell (additive: sine body + bright 4th partial "ping"). */
-export const celesta: NoteFn = (b, t, m, _dur, vel, send = 0) => {
-  const f = mtof(m);
-  tone(b, t, { f, a: 0.002, d: clamp(1.4 - (m - 72) * 0.025, 0.5, 1.5), v: 0.12 * vel, send });
-  if (f < 2400) tone(b, t, { f: f * 4, a: 0.0025, d: 0.16, v: 0.05 * vel, send });
-};
-
-/** Glockenspiel: slightly inharmonic, glassy. */
-export const glock: NoteFn = (b, t, m, _dur, vel, send = 0) => {
-  fm(b, t, { f: mtof(m), ratio: 3.5, index: 1.0, idec: 0.15, a: 0.001, d: 1.3, v: 0.09 * vel, send });
-};
-
-/** Deep tubular / temple bell for ominous accents. */
-export const tubular: NoteFn = (b, t, m, _dur, vel, send = 0) => {
-  const f = mtof(m);
-  fm(b, t, { f, ratio: 1.4, index: 3.2, idec: 1.6, iend: 0.15, a: 0.002, d: 3.6, v: 0.11 * vel, send });
-  tone(b, t, { f: f * 0.5, a: 0.01, d: 3, v: 0.07 * vel, send });
+/** Timpani roll lasting `dur` with a crescendo into the end. */
+export const timpRoll: NoteFn = (b, t, m, dur, vel) => {
+  const s = pitched(b.ctx, 'timpani', m);
+  if (!s) return;
+  const d = Math.max(0.3, dur);
+  const n = Math.max(3, Math.round(d * 13));
+  for (let i = 0; i < n; i++) {
+    const k = i / (n - 1);
+    sample(b, t + k * d * 0.96 + rnd(-0.006, 0.006), s.buf, {
+      v: 0.47 * amp(vel) * (0.25 + 0.75 * k * k) * (i % 2 ? 0.85 : 1),
+      rate: s.rate * rnd(0.995, 1.005),
+      dur: i === n - 1 ? 2.4 : 0.35,
+      fade: 0.12,
+    });
+  }
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -55,120 +67,179 @@ function windVoice(b: Bus, t: number, m: number, dur: number, vel: number, send:
   const osc = reg(ctx.createOscillator());
   osc.setPeriodicWave(wave(ctx, w));
   osc.frequency.value = f;
-  osc.detune.setValueAtTime(-22, t);
-  osc.detune.linearRampToValueAtTime(0, t + 0.07);
+  osc.detune.setValueAtTime(-18, t);
+  osc.detune.linearRampToValueAtTime(0, t + 0.06);
   const g = ctx.createGain();
-  const end = adsr(g.gain, t, 0.045, 0.25, 0.82, (w === 'flute' ? 0.17 : 0.19) * vel, dur, 0.16);
-  if (dur > 0.3) lfo(ctx, osc.detune, t, end, w === 'flute' ? 5.2 : 4.8, w === 'flute' ? 13 : 9, Math.min(0.35, dur * 0.5));
+  const a = 0.035 + (1 - clamp(vel, 0, 1)) * 0.05;
+  const end = adsr(g.gain, t, a, 0.3, 0.84, (w === 'flute' ? 0.13 : 0.135) * amp(vel), dur, 0.16);
+  if (dur > 0.3) vibrato(b, [osc.detune], t, end, w === 'flute' ? 14 : 9, Math.min(0.45, dur * 0.5), 5.2, osc);
   osc.connect(g);
   const held = toOut(b, g, send);
   osc.start(t);
   osc.stop(end);
   autoRelease(osc, ...held);
-  noise(b, t, { flt: 'bandpass', ff: Math.min(f * 3, 7000), fq: 1.4, a: 0.012, d: 0.09, v: breath * vel, send });
+  // breath: chiff at the attack + a little air under the tone
+  noise(b, t, {
+    flt: 'bandpass',
+    ff: Math.min(f * 2.2, 7000),
+    fq: 1.1,
+    a: 0.014,
+    h: Math.max(0, dur - 0.05),
+    d: 0.12,
+    v: breath * amp(vel),
+    send,
+  });
 }
 
-export const flute: NoteFn = (b, t, m, dur, vel, send = 0) => windVoice(b, t, m, dur, vel, send, 'flute', 0.06);
-export const ocarina: NoteFn = (b, t, m, dur, vel, send = 0) => windVoice(b, t, m, dur, vel, send, 'ocarina', 0.03);
+export const flute: NoteFn = (b, t, m, dur, vel, send = 0) => windVoice(b, t, m, dur, vel, send, 'flute', 0.02);
+export const ocarina: NoteFn = (b, t, m, dur, vel, send = 0) => windVoice(b, t, m, dur, vel, send, 'ocarina', 0.01);
+
+/** Oboe: nasal reed spectrum, quick vibrato. */
+export const oboe: NoteFn = (b, t, m, dur, vel, send = 0) => {
+  const { ctx } = b;
+  const f = mtof(m);
+  const osc = reg(ctx.createOscillator());
+  osc.setPeriodicWave(wave(ctx, 'reed'));
+  osc.frequency.value = f;
+  osc.detune.setValueAtTime(-12, t);
+  osc.detune.linearRampToValueAtTime(0, t + 0.05);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.value = Math.min(f * 6, 5200);
+  lp.Q.value = 0.6;
+  const g = ctx.createGain();
+  const end = adsr(g.gain, t, 0.03, 0.2, 0.86, 0.155 * amp(vel), dur, 0.12);
+  if (dur > 0.3) vibrato(b, [osc.detune], t, end, 11, Math.min(0.35, dur * 0.45), 5.8, osc);
+  osc.connect(lp);
+  lp.connect(g);
+  const held = toOut(b, g, send);
+  osc.start(t);
+  osc.stop(end);
+  autoRelease(osc, lp, ...held);
+};
 
 // ---------------------------------------------------------------------------------------------
-// Strings / brass (detuned saw stacks)
+// Strings (detuned saw sections)
 
-/** Short, driving string section note (ostinato / spiccato). One saw, static filter: cheap. */
+/** Legato string section (melody / counter-lines). Three detuned saws, soft attack, vibrato. */
 export const strings: NoteFn = (b, t, m, dur, vel, send = 0) => {
   const { ctx } = b;
   const f = mtof(m);
+  const v = clamp(vel, 0, 1);
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   lp.Q.value = 0.5;
-  lp.frequency.value = Math.min(f * 4.5, 3800);
+  const top = Math.min(f * (3.2 + 3 * v), 6500);
+  lp.frequency.setValueAtTime(top * 0.6, t);
+  lp.frequency.linearRampToValueAtTime(top, t + 0.2);
   const g = ctx.createGain();
-  const end = adsr(g.gain, t, 0.006, 0.06, 0.5, 0.1 * vel, dur * 0.85, 0.05);
-  const o = reg(ctx.createOscillator());
-  o.type = 'sawtooth';
-  o.frequency.value = f;
-  o.detune.value = ((m * 7) % 11) - 5;
-  o.connect(lp);
-  o.start(t);
-  o.stop(end);
-  lp.connect(g);
-  autoRelease(o, lp, ...toOut(b, g, send));
-};
-
-/** Legato string section (melody doubling / swells). */
-export const stringsLong: NoteFn = (b, t, m, dur, vel, send = 0) => {
-  const { ctx } = b;
-  const f = mtof(m);
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.Q.value = 0.3;
-  lp.frequency.value = Math.min(f * 4, 3800);
-  const g = ctx.createGain();
-  const end = adsr(g.gain, t, 0.16, 0.3, 0.85, 0.055 * vel, dur, 0.32);
-  let last: OscillatorNode | null = null;
-  for (const dt of [-9, 8]) {
-    const o = reg(ctx.createOscillator());
-    o.type = 'sawtooth';
-    o.frequency.value = f;
-    o.detune.value = dt;
-    o.connect(lp);
-    o.start(t);
-    o.stop(end);
-    last = o;
-  }
-  lp.connect(g);
-  const held = toOut(b, g, send);
-  if (last) autoRelease(last, lp, ...held);
-};
-
-/** Synth brass: two saws with an opening filter "blat". */
-export const brass: NoteFn = (b, t, m, dur, vel, send = 0) => {
-  const { ctx } = b;
-  const f = mtof(m);
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.Q.value = 1.5;
-  const top = Math.min(f * 7, 7000) * (0.55 + 0.45 * vel);
-  lp.frequency.setValueAtTime(f * 1.2, t);
-  lp.frequency.linearRampToValueAtTime(top, t + 0.05);
-  lp.frequency.exponentialRampToValueAtTime(Math.min(f * 3.6, 3600), t + 0.4);
-  const g = ctx.createGain();
-  const end = adsr(g.gain, t, 0.028, 0.2, 0.8, 0.075 * vel, dur, 0.12);
+  const a = 0.07 + (1 - v) * 0.18;
+  const end = adsr(g.gain, t, a, 0.4, 0.9, 0.093 * amp(vel), dur, 0.32);
   const oscs: OscillatorNode[] = [];
-  for (const dt of [-6, 6]) {
+  for (const dt of [-11, 1, 12]) {
     const o = reg(ctx.createOscillator());
     o.type = 'sawtooth';
     o.frequency.value = f;
-    o.detune.value = dt;
+    o.detune.value = dt + rnd(-3, 3);
     o.connect(lp);
     o.start(t);
     o.stop(end);
     oscs.push(o);
   }
-  if (dur > 0.5) lfo(ctx, oscs[0].detune, t, end, 5.6, 9, 0.3).connect(oscs[1].detune);
+  if (dur > 0.35) vibrato(b, oscs.map((o) => o.detune), t, end, 9, Math.min(0.4, dur * 0.5), 5.6, oscs[0]);
   lp.connect(g);
-  autoRelease(oscs[1], lp, ...toOut(b, g, send));
+  autoRelease(oscs[0], lp, ...toOut(b, g, send));
 };
 
-// ---------------------------------------------------------------------------------------------
-// Bass
-
-/** Round finger bass. */
-export const bass: NoteFn = (b, t, m, dur, vel, send = 0) => {
+/** Short, driving string-section note (spiccato ostinato). */
+export const stacc: NoteFn = (b, t, m, dur, vel, send = 0) => {
   const { ctx } = b;
   const f = mtof(m);
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.setValueAtTime(f * 6, t);
-  lp.frequency.exponentialRampToValueAtTime(f * 2.2, t + 0.25);
+  lp.Q.value = 0.9;
+  lp.frequency.setValueAtTime(Math.min(f * (5 + 4 * vel), 7000), t);
+  lp.frequency.exponentialRampToValueAtTime(Math.min(f * 2.4, 3000), t + 0.09);
   const g = ctx.createGain();
-  const end = adsr(g.gain, t, 0.006, 0.25, 0.6, 0.3 * vel, dur * 0.92, 0.07);
+  const end = adsr(g.gain, t, 0.004, 0.07, 0.38, 0.21 * amp(vel), Math.max(0.05, dur * 0.7), 0.05);
+  const o1 = reg(ctx.createOscillator());
+  o1.type = 'sawtooth';
+  o1.frequency.value = f;
+  o1.detune.value = -7 + rnd(-2, 2);
+  const o2 = reg(ctx.createOscillator());
+  o2.type = 'sawtooth';
+  o2.frequency.value = f;
+  o2.detune.value = 7 + rnd(-2, 2);
+  for (const o of [o1, o2]) {
+    o.connect(lp);
+    o.start(t);
+    o.stop(end);
+  }
+  lp.connect(g);
+  autoRelease(o1, lp, ...toOut(b, g, send));
+};
+
+// ---------------------------------------------------------------------------------------------
+// Brass
+
+function brassVoice(b: Bus, t: number, m: number, dur: number, vel: number, send: number, kind: 'trumpet' | 'horn' | 'low'): void {
+  const { ctx } = b;
+  const f = mtof(m);
+  const v = clamp(vel, 0, 1);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = kind === 'horn' ? 0.6 : 1.3;
+  const bright = kind === 'trumpet' ? 2.6 + 5 * v : kind === 'horn' ? 1.6 + 2 * v : 2 + 3.5 * v;
+  const settle = kind === 'trumpet' ? 2.2 + 2.2 * v : kind === 'horn' ? 1.4 + 1.1 * v : 1.8 + 1.6 * v;
+  const att = kind === 'horn' ? 0.075 : 0.045;
+  lp.frequency.setValueAtTime(f * 1.1, t);
+  lp.frequency.linearRampToValueAtTime(Math.min(f * bright, 8000), t + att);
+  lp.frequency.setTargetAtTime(Math.min(f * settle, 6000), t + att, 0.12);
+  const g = ctx.createGain();
+  const lvl = kind === 'trumpet' ? 0.125 : kind === 'horn' ? 0.139 : 0.18;
+  const end = adsr(g.gain, t, kind === 'horn' ? 0.06 : 0.028, 0.22, 0.8, lvl * amp(vel), dur, kind === 'horn' ? 0.2 : 0.13);
+  const oscs: OscillatorNode[] = [];
+  const types: OscillatorType[] = kind === 'horn' ? ['sawtooth', 'triangle'] : ['sawtooth', 'sawtooth'];
+  types.forEach((ty, i) => {
+    const o = reg(ctx.createOscillator());
+    o.type = ty;
+    o.frequency.value = f;
+    const base = (i ? 5 : -5) + rnd(-2, 2);
+    o.detune.setValueAtTime(base - 28, t);
+    o.detune.linearRampToValueAtTime(base, t + 0.055);
+    o.connect(lp);
+    o.start(t);
+    o.stop(end);
+    oscs.push(o);
+  });
+  if (dur > 0.45) vibrato(b, oscs.map((o) => o.detune), t, end, kind === 'trumpet' ? 11 : 6, Math.min(0.4, dur * 0.5), 5.4, oscs[0]);
+  lp.connect(g);
+  autoRelease(oscs[0], lp, ...toOut(b, g, send));
+}
+
+export const brass: NoteFn = (b, t, m, dur, vel, send = 0) => brassVoice(b, t, m, dur, vel, send, 'trumpet');
+export const horn: NoteFn = (b, t, m, dur, vel, send = 0) => brassVoice(b, t, m, dur, vel, send, 'horn');
+export const lowBrass: NoteFn = (b, t, m, dur, vel, send = 0) => brassVoice(b, t, m, dur, vel, send, 'low');
+
+// ---------------------------------------------------------------------------------------------
+// Bass
+
+/** Bowed contrabass section: saw + sine body, soft attack. */
+export const cbass: NoteFn = (b, t, m, dur, vel, send = 0) => {
+  const { ctx } = b;
+  const f = mtof(m);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.6;
+  lp.frequency.value = Math.min(f * (3 + 2 * vel), 900);
+  const g = ctx.createGain();
+  const end = adsr(g.gain, t, 0.03, 0.3, 0.8, 0.184 * amp(vel), dur * 0.95, 0.16);
   const o1 = reg(ctx.createOscillator());
   o1.type = 'sawtooth';
   o1.frequency.value = f;
   const o2 = reg(ctx.createOscillator());
   o2.frequency.value = f;
-  const mix = gainNode(ctx, 0.35);
+  const mix = gainNode(ctx, 0.55);
   o1.connect(mix);
   mix.connect(lp);
   o2.connect(lp);
@@ -187,11 +258,11 @@ export const synthBass: NoteFn = (b, t, m, dur, vel, send = 0) => {
   const f = mtof(m);
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.Q.value = 4;
-  lp.frequency.setValueAtTime(Math.min(f * 14, 2600), t);
-  lp.frequency.exponentialRampToValueAtTime(f * 3, t + 0.14);
+  lp.Q.value = 3;
+  lp.frequency.setValueAtTime(Math.min(f * 12, 2400), t);
+  lp.frequency.exponentialRampToValueAtTime(f * 2.6, t + 0.14);
   const g = ctx.createGain();
-  const end = adsr(g.gain, t, 0.004, 0.1, 0.7, 0.2 * vel, dur * 0.9, 0.04);
+  const end = adsr(g.gain, t, 0.004, 0.1, 0.7, 0.3 * amp(vel), dur * 0.9, 0.04);
   const o1 = reg(ctx.createOscillator());
   o1.type = 'sawtooth';
   o1.frequency.value = f;
@@ -209,208 +280,398 @@ export const synthBass: NoteFn = (b, t, m, dur, vel, send = 0) => {
   autoRelease(o2, lp, ...held);
 };
 
-/** Soft pulsing sine/triangle bass (tower / summon). */
+/** Soft pulsing triangle bass (tower / summon). */
 export const pulseBass: NoteFn = (b, t, m, dur, vel, send = 0) => {
-  tone(b, t, { type: 'triangle', f: mtof(m), a: 0.012, h: dur * 0.35, d: dur * 0.6 + 0.05, v: 0.24 * vel, flt: 'lowpass', ff: mtof(m) * 4, fto: mtof(m) * 1.5, send });
+  const { ctx } = b;
+  const f = mtof(m);
+  const o = reg(ctx.createOscillator());
+  o.type = 'triangle';
+  o.frequency.value = f;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(f * 4, t);
+  lp.frequency.exponentialRampToValueAtTime(f * 1.6, t + Math.max(0.1, dur));
+  const g = ctx.createGain();
+  const end = adsr(g.gain, t, 0.012, dur * 0.5, 0.5, 0.42 * amp(vel), dur * 0.9, 0.08);
+  o.connect(lp);
+  lp.connect(g);
+  const held = toOut(b, g, send);
+  o.start(t);
+  o.stop(end);
+  autoRelease(o, lp, ...held);
 };
 
 // ---------------------------------------------------------------------------------------------
-// Pads / choir (chord instruments: one filter + one envelope shared by the whole chord)
+// Pads / choir (chord instruments: one envelope shared by the whole chord)
 
-/** Warm pad: saw + triangle per note through a soft lowpass. */
+/**
+ * Local stand-in for the part effect when an instrument is used outside a song (SFX): the chord
+ * feeds the effect, and the effect output carries the dry signal and the reverb send.
+ */
+function localFx(b: Bus, kind: 'pad' | 'choir', t: number, end: number, send: number): { bus: Bus; nodes: AudioNode[] } {
+  if (b.shared) return { bus: b, nodes: [] };
+  const fx = PART_FX[kind](b.ctx);
+  const held = toOut(b, fx.output, send);
+  for (const o of fx.oscs) {
+    reg(o);
+    o.start(t);
+    o.stop(end + 0.05);
+  }
+  return { bus: { ctx: b.ctx, out: fx.input, verb: null, room: null, lfo: b.lfo }, nodes: [...fx.nodes, ...held, ...fx.oscs] };
+}
+
+/** Lush supersaw pad: three detuned saws per note, filtered by the part's slow-LFO lowpass. */
 export const pad: ChordFn = (b, t, ms, dur, vel, send = 0) => {
   const { ctx } = b;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.Q.value = 0.3;
-  lp.frequency.setValueAtTime(600, t);
-  lp.frequency.exponentialRampToValueAtTime(1500, t + Math.min(1.2, dur * 0.6 + 0.05));
   const g = ctx.createGain();
-  const end = adsr(g.gain, t, Math.min(0.6, dur * 0.4), 1, 0.9, 0.045 * vel, dur, 0.9);
+  const end = adsr(g.gain, t, Math.min(0.9, dur * 0.4), 1, 0.9, (0.053 / Math.sqrt(Math.max(1, ms.length / 3))) * amp(vel), dur, 1.0);
+  const fx = localFx(b, 'pad', t, end, send);
   let last: OscillatorNode | null = null;
   for (const m of ms) {
     const f = mtof(m);
-    const o1 = reg(ctx.createOscillator());
-    o1.type = 'sawtooth';
-    o1.frequency.value = f;
-    o1.detune.value = -6;
-    const o2 = reg(ctx.createOscillator());
-    o2.type = 'triangle';
-    o2.frequency.value = f;
-    o2.detune.value = 7;
-    for (const o of [o1, o2]) {
-      o.connect(lp);
-      o.start(t);
-      o.stop(end);
-    }
-    last = o2;
-  }
-  lp.connect(g);
-  const held = toOut(b, g, send);
-  if (last) autoRelease(last, lp, ...held);
-};
-
-/** Choir "aah": detuned saws (natural chorus) through three vowel formants. */
-export const choir: ChordFn = (b, t, ms, dur, vel, send = 0) => {
-  const { ctx } = b;
-  const sum = gainNode(ctx, 1);
-  const g = ctx.createGain();
-  const end = adsr(g.gain, t, Math.min(0.5, dur * 0.4), 0.5, 0.9, 0.55 * vel, dur, 0.9);
-  const formants: Array<[number, number, number]> = [
-    [700, 4.5, 1],
-    [1150, 6, 0.5],
-    [2700, 8, 0.2],
-  ];
-  const chain: AudioNode[] = [sum];
-  for (const [ff, q, lv] of formants) {
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = ff;
-    bp.Q.value = q;
-    const lg = gainNode(ctx, lv);
-    sum.connect(bp);
-    bp.connect(lg);
-    lg.connect(g);
-    chain.push(bp, lg);
-  }
-  let last: OscillatorNode | null = null;
-  for (const m of ms) {
-    const f = mtof(m);
-    for (const dt of [-11, 10]) {
+    for (const dt of [-13, 0, 12]) {
       const o = reg(ctx.createOscillator());
       o.type = 'sawtooth';
       o.frequency.value = f;
-      o.detune.value = dt;
-      o.connect(sum);
+      o.detune.value = dt + rnd(-3, 3);
+      o.connect(g);
       o.start(t);
       o.stop(end);
       last = o;
     }
   }
-  const held = toOut(b, g, send);
-  if (last) autoRelease(last, ...chain, ...held);
+  const held = toOut(fx.bus, g, b.shared ? send : 0);
+  if (last) autoRelease(last, ...held, ...fx.nodes);
 };
 
-/** String-section chord pad. */
+/** Warm, rounder pad (saw + triangle per note). */
+export const warmPad: ChordFn = (b, t, ms, dur, vel, send = 0) => {
+  const { ctx } = b;
+  const g = ctx.createGain();
+  const end = adsr(g.gain, t, Math.min(0.7, dur * 0.4), 1, 0.9, (0.058 / Math.sqrt(Math.max(1, ms.length / 3))) * amp(vel), dur, 0.9);
+  const fx = localFx(b, 'pad', t, end, send);
+  let last: OscillatorNode | null = null;
+  for (const m of ms) {
+    const f = mtof(m);
+    const types: OscillatorType[] = ['sawtooth', 'triangle'];
+    types.forEach((ty, i) => {
+      const o = reg(ctx.createOscillator());
+      o.type = ty;
+      o.frequency.value = f;
+      o.detune.value = (i ? 7 : -7) + rnd(-2, 2);
+      o.connect(g);
+      o.start(t);
+      o.stop(end);
+      last = o;
+    });
+  }
+  const held = toOut(fx.bus, g, b.shared ? send : 0);
+  if (last) autoRelease(last, ...held, ...fx.nodes);
+};
+
+/** String-ensemble chord pad: two saws per note, one lowpass for the chord. */
 export const strPad: ChordFn = (b, t, ms, dur, vel, send = 0) => {
-  for (const m of ms) stringsLong(b, t, m, dur, vel * 0.7, send);
+  const { ctx } = b;
+  const v = clamp(vel, 0, 1);
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.4;
+  lp.frequency.setValueAtTime(1100 + 900 * v, t);
+  lp.frequency.linearRampToValueAtTime(1700 + 1800 * v, t + Math.min(1.2, dur * 0.5 + 0.1));
+  const g = ctx.createGain();
+  const end = adsr(g.gain, t, Math.min(0.6, 0.15 + dur * 0.2), 0.8, 0.92, (0.066 / Math.sqrt(Math.max(1, ms.length / 3))) * amp(vel), dur, 0.6);
+  const oscs: OscillatorNode[] = [];
+  for (const m of ms) {
+    const f = mtof(m);
+    for (const dt of [-9, 9]) {
+      const o = reg(ctx.createOscillator());
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      o.detune.value = dt + rnd(-3, 3);
+      o.connect(lp);
+      o.start(t);
+      o.stop(end);
+      oscs.push(o);
+    }
+  }
+  if (oscs.length && dur > 0.6) vibrato(b, oscs.map((o) => o.detune), t, end, 5, 0.5, 5.2, oscs[0]);
+  lp.connect(g);
+  const held = toOut(b, g, send);
+  if (oscs.length) autoRelease(oscs[oscs.length - 1], lp, ...held);
 };
 
-/** Brass chord stab. */
+/** Choir "aah": soft vocal-source oscillators (natural chorus) through the vowel formant bank. */
+function choirVoice(b: Bus, t: number, ms: readonly number[], dur: number, vel: number, send: number, level: number): void {
+  const { ctx } = b;
+  const g = ctx.createGain();
+  const end = adsr(g.gain, t, Math.min(0.7, 0.2 + dur * 0.3), 0.6, 0.9, (level / Math.sqrt(Math.max(1, ms.length / 3))) * amp(vel), dur, 0.9);
+  const fx = localFx(b, 'choir', t, end, send);
+  const oscs: OscillatorNode[] = [];
+  for (const m of ms) {
+    const f = mtof(m);
+    for (const dt of [-9, 8]) {
+      const o = reg(ctx.createOscillator());
+      o.setPeriodicWave(wave(ctx, 'vox'));
+      o.frequency.value = f;
+      o.detune.value = dt + rnd(-3, 3);
+      o.connect(g);
+      o.start(t);
+      o.stop(end);
+      oscs.push(o);
+    }
+  }
+  if (oscs.length) vibrato(fx.bus, oscs.map((o) => o.detune), t, end, 8, 0.45, 4.8, oscs[0]);
+  const held = toOut(fx.bus, g, b.shared ? send : 0);
+  if (oscs.length) autoRelease(oscs[oscs.length - 1], ...held, ...fx.nodes);
+}
+
+export const choir: ChordFn = (b, t, ms, dur, vel, send = 0) => choirVoice(b, t, ms, dur, vel, send, 0.088);
+/** Solo choir line (melody doubling), a little more present than the chordal choir. */
+export const choirNote: NoteFn = (b, t, m, dur, vel, send = 0) => choirVoice(b, t, [m], dur, vel, send, 0.152);
+
+/** Brass chord stab / swell. */
 export const brassChord: ChordFn = (b, t, ms, dur, vel, send = 0) => {
-  for (const m of ms) brass(b, t, m, dur, vel * 0.7, send);
+  const k = 0.9 / Math.sqrt(Math.max(1, ms.length / 2));
+  for (const m of ms) brass(b, t, m, dur, vel * k, send);
 };
-
-export const choirNote: NoteFn = (b, t, m, dur, vel, send = 0) => choir(b, t, [m], dur, vel * 1.4, send);
+export const hornChord: ChordFn = (b, t, ms, dur, vel, send = 0) => {
+  const k = 0.69 / Math.sqrt(Math.max(1, ms.length / 2));
+  for (const m of ms) horn(b, t, m, dur, vel * k, send);
+};
+export const lowBrassChord: ChordFn = (b, t, ms, dur, vel, send = 0) => {
+  const k = 0.65 / Math.sqrt(Math.max(1, ms.length / 2));
+  for (const m of ms) lowBrass(b, t, m, dur, vel * k, send);
+};
 
 // ---------------------------------------------------------------------------------------------
-// Percussion (midi pitch ignored unless noted)
+// Percussion (sampled; midi pitch ignored unless noted)
 
-export const kick: NoteFn = (b, t, _m, _d, vel) => {
-  tone(b, t, { f: 150, to: 48, glide: 0.09, a: 0.002, d: 0.3, v: 0.5 * vel });
-  noise(b, t, { flt: 'highpass', ff: 2500, a: 0.001, d: 0.012, v: 0.05 * vel });
-};
+function hit(name: DrumName, level: number, jitter = 0.02, maxLen?: number): NoteFn {
+  return (b, t, _m, _d, vel, send = 0) => {
+    sample(b, t, drum(b.ctx, name), { v: level * amp(vel), rate: rnd(1 - jitter, 1 + jitter), send, dur: maxLen });
+  };
+}
 
-export const softKick: NoteFn = (b, t, _m, _d, vel) => {
-  tone(b, t, { f: 110, to: 50, glide: 0.08, a: 0.004, d: 0.24, v: 0.38 * vel });
-};
-
-export const snare: NoteFn = (b, t, _m, _d, vel, send = 0) => {
-  noise(b, t, { flt: 'bandpass', ff: 1900, fq: 0.7, a: 0.001, d: 0.15, v: 0.36 * vel, send });
-  tone(b, t, { type: 'triangle', f: 210, to: 165, a: 0.001, d: 0.07, v: 0.22 * vel });
-};
-
-export const brush: NoteFn = (b, t, _m, _d, vel, send = 0) => {
-  noise(b, t, { flt: 'bandpass', ff: 3200, fq: 0.5, a: 0.01, d: 0.13, v: 0.11 * vel, send });
-};
-
-export const shaker: NoteFn = (b, t, _m, _d, vel) => {
-  noise(b, t, { flt: 'highpass', ff: 6000, a: 0.008, d: 0.045, v: 0.08 * vel });
-};
-
-export const hat: NoteFn = (b, t, _m, _d, vel) => {
-  noise(b, t, { flt: 'highpass', ff: 8000, a: 0.001, d: 0.03, v: 0.1 * vel });
-};
-
-export const taiko: NoteFn = (b, t, _m, _d, vel, send = 0) => {
-  tone(b, t, { f: 98, to: 55, glide: 0.2, a: 0.003, d: 0.7, v: 0.55 * vel, send });
-  tone(b, t, { f: 190, to: 120, glide: 0.1, a: 0.002, d: 0.16, v: 0.14 * vel });
-  noise(b, t, { flt: 'lowpass', ff: 650, a: 0.001, d: 0.07, v: 0.32 * vel });
-};
-
-export const taikoHi: NoteFn = (b, t, _m, _d, vel) => {
-  tone(b, t, { f: 330, to: 235, glide: 0.06, a: 0.001, d: 0.12, v: 0.18 * vel });
-  noise(b, t, { flt: 'bandpass', ff: 2300, fq: 1.2, a: 0.001, d: 0.03, v: 0.18 * vel });
-};
-
+export const taiko = hit('taiko', 0.524, 0.03);
+export const taikoHi = hit('taikoHi', 0.66, 0.04);
 export const taikoLo: NoteFn = (b, t, _m, _d, vel, send = 0) => {
-  tone(b, t, { f: 72, to: 38, glide: 0.35, a: 0.004, d: 1.3, v: 0.6 * vel, send });
-  noise(b, t, { flt: 'lowpass', ff: 320, a: 0.002, d: 0.12, v: 0.4 * vel });
+  sample(b, t, drum(b.ctx, 'taiko'), { v: 0.543 * amp(vel), rate: rnd(0.7, 0.74), send });
+};
+export const kick = hit('kick', 0.608, 0.015);
+export const snare = hit('snare', 0.593, 0.03);
+export const tomHi = hit('tomHi', 0.432, 0.02);
+export const tomMid = hit('tomMid', 0.461, 0.02);
+export const tomLo = hit('tomLo', 0.487, 0.02);
+export const hat = hit('hat', 0.33, 0.04);
+export const openHat = hit('openHat', 0.18, 0.03);
+export const shaker = hit('shaker', 0.237, 0.08);
+export const tamb = hit('tamb', 0.211, 0.04);
+export const tick = hit('wood', 0.335, 0.03);
+export const triangle = hit('triangle', 0.065, 0.004);
+export const crash = hit('crash', 0.31, 0.03);
+export const gong = hit('gong', 0.615, 0.01);
+export const boom = hit('boom', 0.436, 0.02);
+
+/** Soft felt kick for gentle tracks (taiko played low and short). */
+export const softKick: NoteFn = (b, t, _m, _d, vel) => {
+  sample(b, t, drum(b.ctx, 'kick'), { v: 0.432 * amp(vel), rate: rnd(0.9, 0.94), flt: 'lowpass', ff: 900 });
 };
 
-/** Timpani tuned to `m`. */
-export const timpani: NoteFn = (b, t, m, _d, vel, send = 0) => {
-  const f = mtof(m);
-  tone(b, t, { f: f * 1.04, to: f, glide: 0.08, a: 0.004, d: 1.3, v: 0.4 * vel, send });
-  tone(b, t, { f: f * 1.5, a: 0.004, d: 0.45, v: 0.11 * vel });
-  noise(b, t, { flt: 'lowpass', ff: 420, a: 0.001, d: 0.06, v: 0.22 * vel });
+/** Frame drum / hand drum (tom sample, damped). */
+export const frame: NoteFn = (b, t, _m, _d, vel, send = 0) => {
+  sample(b, t, drum(b.ctx, 'tomLo'), { v: 0.4 * amp(vel), rate: rnd(1.25, 1.32), send, dur: 0.35, fade: 0.15, flt: 'lowpass', ff: 2200 });
 };
 
-export const crash: NoteFn = (b, t, _m, _d, vel, send = 0) => {
-  noise(b, t, { flt: 'highpass', ff: 4200, a: 0.002, d: 1.7, v: 0.1 * vel, send });
-  noise(b, t, { flt: 'bandpass', ff: 6500, fq: 0.7, a: 0.001, d: 0.35, v: 0.08 * vel });
-};
-
-/** Reverse-cymbal swell lasting `dur`. */
+/** Reverse-cymbal swell that peaks exactly at the end of `dur`. */
 export const swell: NoteFn = (b, t, _m, dur, vel, send = 0) => {
-  const d = Math.max(0.3, dur);
-  noise(b, t, { flt: 'highpass', ff: 1800, fto: 6500, fglide: d, a: d, d: 0.05, v: 0.09 * vel, send });
+  const buf = drum(b.ctx, 'revCrash');
+  if (!buf) return;
+  const d = clamp(dur, 0.3, buf.duration);
+  sample(b, t, buf, { v: 0.25 * amp(vel), offset: buf.duration - d, send });
 };
 
-/** Orchestral triangle "ting". */
-export const triangle: NoteFn = (b, t, _m, _d, vel, send = 0) => {
-  fm(b, t, { f: 4200, ratio: 1.47, index: 0.5, idec: 0.4, a: 0.001, d: 1.4, v: 0.035 * vel, send });
+/** Snare roll with a crescendo across `dur`. */
+export const snareRoll: NoteFn = (b, t, _m, dur, vel, send = 0) => {
+  const buf = drum(b.ctx, 'snare');
+  if (!buf) return;
+  const d = Math.max(0.25, dur);
+  const n = Math.max(4, Math.round(d * 16));
+  for (let i = 0; i < n; i++) {
+    const k = i / (n - 1);
+    sample(b, t + k * d * 0.97 + rnd(-0.004, 0.004), buf, { v: 0.39 * amp(vel) * (0.2 + 0.8 * k * k) * (i % 2 ? 0.8 : 1), rate: rnd(0.97, 1.03), send, dur: 0.16 });
+  }
 };
 
-/** Soft wooden clock tick. */
-export const tick: NoteFn = (b, t, _m, _d, vel) => {
-  tone(b, t, { f: 1250, to: 820, glide: 0.02, a: 0.001, d: 0.035, v: 0.07 * vel });
-  noise(b, t, { flt: 'bandpass', ff: 2600, fq: 3, a: 0.001, d: 0.02, v: 0.05 * vel });
+// ---------------------------------------------------------------------------------------------
+// Shared part effects
+
+export interface PartFx {
+  input: AudioNode;
+  output: AudioNode;
+  nodes: AudioNode[];
+  /** LFO oscillators (started / stopped by the owner) */
+  oscs: OscillatorNode[];
+}
+
+export const PART_FX = {
+  /** pad: lowpass with a very slow cutoff LFO, plus a gentle low cut */
+  pad(ctx: BaseAudioContext): PartFx {
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 110;
+    hp.Q.value = 0.6;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1500;
+    lp.Q.value = 0.7;
+    const o = ctx.createOscillator();
+    o.frequency.value = 0.065 * rnd(0.85, 1.15);
+    const depth = gainNode(ctx, 650);
+    o.connect(depth);
+    depth.connect(lp.frequency);
+    hp.connect(lp);
+    return { input: hp, output: lp, nodes: [hp, lp, depth], oscs: [o] };
+  },
+  /** choir: parallel vowel formants ("ah" morphing towards "oh"), plus a warm low body path */
+  choir(ctx: BaseAudioContext): PartFx {
+    const input = gainNode(ctx, 1);
+    const output = gainNode(ctx, 1);
+    const nodes: AudioNode[] = [input, output];
+    const formants: Array<[number, number, number, number]> = [
+      // freq, Q, level, morph depth (Hz)
+      [680, 5, 1, -150],
+      [1100, 7, 0.55, -260],
+      [2650, 9, 0.22, 0],
+      [3400, 10, 0.1, 0],
+    ];
+    const o = ctx.createOscillator();
+    o.frequency.value = 0.045 * rnd(0.85, 1.15);
+    for (const [ff, q, lv, morph] of formants) {
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = ff + morph * 0.5;
+      bp.Q.value = q;
+      const lg = gainNode(ctx, lv * 2.2);
+      input.connect(bp);
+      bp.connect(lg);
+      lg.connect(output);
+      nodes.push(bp, lg);
+      if (morph) {
+        const d = gainNode(ctx, morph * 0.5);
+        o.connect(d);
+        d.connect(bp.frequency);
+        nodes.push(d);
+      }
+    }
+    const body = ctx.createBiquadFilter();
+    body.type = 'lowpass';
+    body.frequency.value = 520;
+    body.Q.value = 0.5;
+    const bg = gainNode(ctx, 0.3);
+    input.connect(body);
+    body.connect(bg);
+    bg.connect(output);
+    nodes.push(body, bg);
+    return { input, output, nodes, oscs: [o] };
+  },
 };
+
+// ---------------------------------------------------------------------------------------------
+// Registry
 
 export const NOTE_INST = {
   harp,
-  pluck,
+  pizz,
   celesta,
   glock,
-  tubular,
+  musicbox,
+  bell: bellInst,
+  crystal,
+  timpani,
+  timpRoll,
   flute,
   ocarina,
+  oboe,
   strings,
-  stringsLong,
+  stacc,
   brass,
+  horn,
+  lowBrass,
   choirNote,
-  bass,
+  cbass,
   synthBass,
   pulseBass,
   kick,
   softKick,
   snare,
-  brush,
-  shaker,
+  snareRoll,
+  tomHi,
+  tomMid,
+  tomLo,
+  frame,
   hat,
+  openHat,
+  shaker,
+  tamb,
   taiko,
   taikoHi,
   taikoLo,
-  timpani,
   crash,
   swell,
   triangle,
   tick,
+  gong,
+  boom,
 } satisfies Record<string, NoteFn>;
 
-export const CHORD_INST = { pad, choir, strPad, brassChord } satisfies Record<string, ChordFn>;
+export const CHORD_INST = { pad, warmPad, choir, strPad, brassChord, hornChord, lowBrassChord } satisfies Record<string, ChordFn>;
 
 export type NoteInst = keyof typeof NOTE_INST;
 export type ChordInst = keyof typeof CHORD_INST;
 export type InstName = NoteInst | ChordInst;
+
+/** Which instruments get a shared part effect. */
+export const INST_FX: Partial<Record<InstName, keyof typeof PART_FX>> = { pad: 'pad', warmPad: 'pad', choir: 'choir', choirNote: 'choir' };
+
+const PITCHED_INST: Partial<Record<InstName, PitchedName>> = {
+  harp: 'harp',
+  pizz: 'pizz',
+  celesta: 'celesta',
+  glock: 'glock',
+  musicbox: 'musicbox',
+  bell: 'bell',
+  crystal: 'crystal',
+  timpani: 'timpani',
+  timpRoll: 'timpani',
+};
+const DRUM_INST: Partial<Record<InstName, DrumName>> = {
+  kick: 'kick',
+  softKick: 'kick',
+  snare: 'snare',
+  snareRoll: 'snare',
+  tomHi: 'tomHi',
+  tomMid: 'tomMid',
+  tomLo: 'tomLo',
+  frame: 'tomLo',
+  hat: 'hat',
+  openHat: 'openHat',
+  shaker: 'shaker',
+  tamb: 'tamb',
+  taiko: 'taiko',
+  taikoHi: 'taikoHi',
+  taikoLo: 'taiko',
+  crash: 'crash',
+  swell: 'revCrash',
+  triangle: 'triangle',
+  tick: 'wood',
+  gong: 'gong',
+  boom: 'boom',
+};
+
+/** Sample-bank key an instrument note needs (for prewarming), or null for live voices. */
+export function sampleKeyFor(inst: InstName, m: number): string | null {
+  const p = PITCHED_INST[inst];
+  if (p) return pitchedKey(p, m);
+  return DRUM_INST[inst] ?? null;
+}
+

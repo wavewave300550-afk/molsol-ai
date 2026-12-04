@@ -15,7 +15,7 @@ import { el } from '../../ui/dom';
 import { ICON } from '../../ui/icons';
 import { BattleHud } from './battleHud';
 import { BattleView } from './battleView';
-import { chargeAura, hex, performAction, type ActCtx } from './choreo';
+import { chargeAura, expr, hex, performAction, type ActCtx } from './choreo';
 import type { UnitView } from './unitView';
 
 export interface BattleConfig {
@@ -420,11 +420,18 @@ export class BattleController {
     const ctx = this.makeCtx(res, true);
     view.anim.speed = 1;
     audio.sfx('magicCast', { volume: 0.6, pitch: 0.7 });
-    await Promise.all([this.view.dim(0.85, 0.25), this.view.closeUp(view, isHero ? 0.4 : 0.32)]);
-    this.view.spotlight(view, hex(race.glow), 40);
+    expr(view, 'determined');
+    void this.view.dim(0.85, 0.3);
+    if (isHero) {
+      // swing around the hero from the front to a heroic 3/4 angle while they power up
+      void this.view.orbit(view, 1.5, -0.55, 0.5);
+      await this.wait(0.12);
+    } else await this.view.closeUp(view, 0.32);
+    this.view.spotlight(view, hex(race.glow), 14);
     const stopAura = chargeAura(ctx);
     void view.anim.play('charge', { fade: 0.15 });
-    await this.wait(isHero ? 0.5 : 0.3);
+    this.view.impulse(view.chestWorld(), 0.06, 2);
+    await this.wait(isHero ? 0.6 : 0.3);
     const img = isHero ? (this.portraits.peek(u.def.id, 'bust') ?? this.portraits.peek(u.def.id, 'face') ?? '') : (this.portraits.peek(u.def.id, 'face') ?? '');
     audio.sfx('cutIn');
     await this.hud.cutIn({
@@ -524,13 +531,22 @@ export class BattleController {
           v.flash(0xffffff, 1);
           if (!e.killed && v.anim.current !== 'charge') void v.anim.play('hit', { restart: true, fade: 0.05 });
           const src = this.v(e.src);
-          fx.sparks(v.chestWorld(), src ? hex(RACE_INFO[src.unit.def.race].glow) : 0xffffff, e.crit ? 18 : 8);
-          if (e.crit) { this.view.shake(0.22); audio.sfx('crit', { volume: 0.8 }); }
+          const race = src ? RACE_INFO[src.unit.def.race] : null;
+          const chest = v.chestWorld();
+          fx.impact(chest, race ? hex(race.glow) : 0xffffff, {
+            power: e.crit ? 1.7 : e.adv ? 1.2 : 0.85, crit: e.crit, color2: race ? hex(race.color) : undefined,
+            dir: src ? chest.clone().sub(src.chestWorld()).setY(0) : undefined,
+          });
+          this.view.hitStop(e.crit ? 0.1 : e.adv ? 0.06 : 0.04);
+          expr(v, e.killed ? 'ko' : 'hurt');
+          if (!e.killed) void this.view.clock.wait(0.7).then(() => { if (!v.dead) expr(v, 'neutral'); });
+          if (e.crit) { this.view.shake(0.3); this.view.impulse(chest, 0.1, 4); audio.sfx('crit', { volume: 0.8 }); }
           else audio.sfx(e.adv ? 'heavyHit' : 'hit', { volume: 0.55 });
           if (e.adv) audio.sfx('advantage', { volume: 0.35 });
         } else {
           v.flash(0xff6a20, 0.8);
-          fx.particles.emit(10, { pos: v.chestWorld(), spread: 0.4, vel: v.chestWorld().set(0, 2, 0), color: 0xff8a30, color2: 0xff2000, life: [0.3, 0.6], size: [0.1, 0.2] });
+          fx.particles.emit(10, { pos: v.chestWorld(), spread: 0.4, vel: v.chestWorld().set(0, 2, 0), color: 0xff8a30, color2: 0xff2000, life: [0.3, 0.6], size: [0.12, 0.22], shape: 'glow', intensity: 1.6 });
+          fx.particles.emit(3, { pos: v.chestWorld(), spread: 0.3, vel: v.chestWorld().set(0, 1.2, 0), color: 0x2a2224, life: [0.5, 0.9], size: [0.2, 0.3], sizeEnd: 2, shape: 'smoke', blend: 'alpha', alpha: 0.4 });
           audio.sfx('fire', { volume: 0.4, pitch: 1.4 });
         }
         if (e.killed) this.deaths.push(this.killView(v));
@@ -543,7 +559,8 @@ export class BattleController {
         if (e.amount <= 0) return false;
         const p = chestScr(e.dst);
         this.hud.number(e.dst, p.x, p.y, `+${e.amount}`, 'heal');
-        fx.particles.emit(14, { pos: v.feet().setY(0.3), spread: 0.5, spreadY: 0.2, vel: v.feet().set(0, 2.2, 0), color: 0x8affa0, color2: 0xffffff, life: [0.4, 0.8], size: [0.08, 0.18] });
+        fx.particles.emit(14, { pos: v.feet().setY(0.3), spread: 0.5, spreadY: 0.2, vel: v.feet().set(0, 2.2, 0), color: 0x8affa0, color2: 0xffffff, life: [0.4, 0.8], size: [0.03, 0.06], shape: 'spark', intensity: 2 });
+        fx.ring(v.feet(), 0x8affa0, 0.2, v.model.baseRadius * 2, 0.5);
         v.flash(0x8affa0, 0.5);
         audio.sfx('heal', { volume: 0.5 });
         return true;
@@ -657,9 +674,14 @@ export class BattleController {
     audio.sfx('death', { volume: 0.6 });
     const p = v.chestWorld();
     const color = hex(RACE_INFO[v.unit.def.race].glow);
+    expr(v, 'ko');
     const done = v.die();
     await this.wait(0.5);
-    this.view.fx.particles.emit(26, { pos: p, spread: 0.5, vel: p.clone().set(0, 2.2, 0), speed: 1, color, color2: 0x222233, life: [0.6, 1.2], size: [0.1, 0.25], drag: 0.8 });
+    const fx = this.view.fx;
+    fx.particles.emit(26, { pos: p, spread: 0.5, vel: p.clone().set(0, 2.2, 0), speed: 1, color, color2: 0xffffff, life: [0.6, 1.2], size: [0.025, 0.05], drag: 0.8, shape: 'spark', intensity: 2.2 });
+    fx.particles.emit(8, { pos: v.feet().setY(0.3), spread: 0.5, spreadY: 0.2, vel: p.clone().set(0, 0.8, 0), color: 0x3a3440, life: [0.8, 1.4], size: [0.3, 0.5], sizeEnd: 2.4, shape: 'smoke', blend: 'alpha', alpha: 0.45 });
+    fx.ring(v.feet(), color, 0.3, v.model.baseRadius * 2.6, 0.6);
+    fx.light(p, color, 10, 0.5);
     await done;
     this.refreshOrder();
   }

@@ -204,14 +204,18 @@ const H: Record<ClipName, Clip> = {
     },
   },
   hit: {
-    dur: 0.45, loop: false,
+    dur: 0.5, loop: false,
     fn: (w, p, t, ph) => {
-      const k = kf(p, [0, 0, 0.15, 1, 1, 0]);
-      w.rot('torso', -0.4 * k, 0.15 * k, 0);
-      w.rot('head', -0.35 * k);
-      w.pos('body', 0, 0, -0.22 * k);
-      w.rot('armR', -0.3 * k, 0, -0.35 * k);
-      w.rot('armL', -0.3 * k, 0, 0.35 * k);
+      // snap back, overshoot forward, settle
+      const k = kf(p, [0, 0, 0.1, 1, 0.38, -0.22, 0.62, 0.06, 1, 0]);
+      const h = kf(p, [0, 0, 0.14, 1, 0.45, -0.15, 1, 0]);
+      w.rot('torso', -0.45 * k, 0.18 * k, 0.08 * k);
+      w.rot('head', -0.4 * h, -0.12 * h, 0);
+      w.pos('body', 0, 0.04 * Math.max(0, k), -0.24 * Math.max(0, k));
+      w.rot('armR', -0.35 * k, 0, -0.45 * k);
+      w.rot('armL', -0.35 * k, 0, 0.45 * k);
+      w.rot('foreR', -0.3 * Math.max(0, k)); w.rot('foreL', -0.3 * Math.max(0, k));
+      w.rot('legR', 0.12 * k); w.rot('legL', -0.18 * k); w.rot('shinL', 0.25 * Math.max(0, k));
       ambient(w, t, ph);
     },
   },
@@ -416,8 +420,44 @@ interface Playing {
   impacted: boolean;
 }
 
+/** A bone that swings with the figure's motion (capes, scarves, hair, tails, ribbons). */
+export interface SpringDef {
+  bone: string;
+  /** spring stiffness (higher = snappier) */
+  stiffness?: number;
+  /** damping (higher = settles faster) */
+  damping?: number;
+  /** how strongly motion swings it */
+  weight?: number;
+}
+
+interface SpringState {
+  obj: THREE.Object3D;
+  /** index into BONES when the clip system also writes this bone, else -1 */
+  idx: number;
+  rx: number; rz: number;
+  k: number; d: number; w: number;
+  x: number; z: number; vx: number; vz: number;
+}
+
+const DEFAULT_SPRINGS: SpringDef[] = [
+  { bone: 'cape', stiffness: 60, damping: 7, weight: 1 },
+  { bone: 'scarf', stiffness: 45, damping: 5, weight: 1.3 },
+  { bone: 'tail', stiffness: 40, damping: 5, weight: 0.8 },
+];
+
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+
 export class Animator {
   private bones: (THREE.Object3D | null)[];
+  private springs: SpringState[] = [];
+  private root: THREE.Object3D | null = null;
+  private lastPos = new THREE.Vector3();
+  private vel = new THREE.Vector3();
+  private acc = new THREE.Vector3();
+  private hasLast = false;
   private rest = new Float32Array(N * 6);
   private a = new Writer();
   private b = new Writer();
@@ -428,14 +468,66 @@ export class Animator {
   private phase = Math.random() * TAU;
   speed = 1;
 
-  constructor(bones: Record<string, THREE.Object3D>, private kind: RigKind) {
+  constructor(bones: Record<string, THREE.Object3D>, private kind: RigKind, opts: { root?: THREE.Object3D; springs?: SpringDef[] } = {}) {
     this.bones = BONES.map((n) => bones[n] ?? null);
     this.bones.forEach((bn, i) => {
       if (!bn) return;
       this.rest.set([bn.rotation.x, bn.rotation.y, bn.rotation.z, bn.position.x, bn.position.y, bn.position.z], i * 6);
     });
     this.cur = { name: 'idle', clip: clipFor(kind, 'idle'), t: Math.random() * 2, impacted: true };
+    this.root = opts.root ?? null;
+    const defs = new Map<string, SpringDef>();
+    for (const d of DEFAULT_SPRINGS) defs.set(d.bone, d);
+    for (const d of opts.springs ?? []) defs.set(d.bone, d);
+    for (const d of defs.values()) {
+      const obj = bones[d.bone];
+      if (!obj) continue;
+      this.springs.push({
+        obj, idx: IDX[d.bone] ?? -1, rx: obj.rotation.x, rz: obj.rotation.z,
+        k: d.stiffness ?? 50, d: d.damping ?? 6, w: d.weight ?? 1, x: 0, z: 0, vx: 0, vz: 0,
+      });
+    }
   }
+
+  /** Secondary motion: springs driven by the root's local velocity/acceleration. */
+  private updateSprings(dt: number, t: number): void {
+    if (!this.springs.length || dt <= 0) return;
+    const h = Math.min(dt, 1 / 30);
+    if (this.root) {
+      this.root.getWorldPosition(_p);
+      if (this.hasLast) {
+        _v.subVectors(_p, this.lastPos).divideScalar(Math.max(1e-4, dt));
+        // ignore teleports (placement, respawn)
+        if (_v.lengthSq() > 900) _v.set(0, 0, 0);
+        this.acc.subVectors(_v, this.vel).divideScalar(Math.max(1e-4, dt)).clampLength(0, 60);
+        this.vel.lerp(_v, 0.6);
+      }
+      this.lastPos.copy(_p);
+      this.hasLast = true;
+    }
+    // into the figure's local frame
+    this.root?.getWorldQuaternion(_q).invert();
+    const lv = _v.copy(this.vel).applyQuaternion(_q);
+    const la = this.acc.clone().applyQuaternion(_q);
+    for (const s of this.springs) {
+      // trail behind motion, lag behind acceleration, plus a breath of wind
+      const tx = THREE.MathUtils.clamp((lv.z * 0.09 + la.z * 0.012) * s.w + 0.03 * Math.sin(t * 1.7 + s.k), -0.9, 1.2);
+      const tz = THREE.MathUtils.clamp((-lv.x * 0.08 - la.x * 0.01) * s.w + 0.02 * Math.sin(t * 1.3 + s.d), -0.8, 0.8);
+      s.vx += (-s.k * (s.x - tx) - s.d * s.vx) * h;
+      s.vz += (-s.k * (s.z - tz) - s.d * s.vz) * h;
+      s.x += s.vx * h;
+      s.z += s.vz * h;
+      if (s.idx >= 0) {
+        // the clip already wrote this bone this frame: layer on top
+        s.obj.rotation.x += s.x;
+        s.obj.rotation.z += s.z;
+      } else {
+        s.obj.rotation.x = s.rx + s.x;
+        s.obj.rotation.z = s.rz + s.z;
+      }
+    }
+  }
+  private clockT = 0;
 
   get current(): ClipName { return this.cur.name; }
 
@@ -502,5 +594,7 @@ export class Animator {
       bn.rotation.set(this.rest[o] + out[o], this.rest[o + 1] + out[o + 1], this.rest[o + 2] + out[o + 2]);
       bn.position.set(this.rest[o + 3] + out[o + 3], this.rest[o + 4] + out[o + 4], this.rest[o + 5] + out[o + 5]);
     }
+    this.clockT += dt;
+    this.updateSprings(dt, this.clockT);
   }
 }

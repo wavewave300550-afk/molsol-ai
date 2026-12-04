@@ -7,7 +7,7 @@ import type { BattleUnit, Status } from '../../battle/types';
 import { ENERGY_MAX } from '../../data/balance';
 import { RACE_INFO } from '../../data/races';
 import { RACE_ICON, STATUS_ICON } from '../../ui/icons';
-import { Animator } from '../../render/anim/animator';
+import { Animator, type SpringDef } from '../../render/anim/animator';
 import { createMiniature, type MiniModel } from '../../render/models';
 import type { Clock } from '../../core/tween';
 import { Ease } from '../../core/tween';
@@ -45,7 +45,7 @@ export class UnitView {
   constructor(readonly unit: BattleUnit, private clock: Clock, layer: HTMLElement, ringTex: THREE.Texture) {
     const def = unit.def;
     this.model = createMiniature(def.model, { side: unit.side, scale: (def.scale ?? 1) * (unit.side === 'enemy' && !unit.isBoss ? 0.95 : 1) });
-    this.anim = new Animator(this.model.bones, this.model.kind);
+    this.anim = new Animator(this.model.bones, this.model.kind, { root: this.model.group, springs: (this.model as { springs?: SpringDef[] }).springs });
     this.hp = unit.hp;
     this.lagHp = unit.hp;
     this.energy = unit.energy;
@@ -119,6 +119,21 @@ export class UnitView {
     const q = new THREE.Quaternion();
     w.getWorldQuaternion(q);
     tmpV.set(0, this.model.weaponReach * 0.75 * this.model.scale, 0).applyQuaternion(q);
+    return out.add(tmpV);
+  }
+  /** weapon grip in world space (null-safe: falls back to the chest) */
+  weaponBase(out = new THREE.Vector3()): THREE.Vector3 {
+    const w = this.model.anchors.weapon;
+    return w ? w.getWorldPosition(out) : this.chestWorld(out);
+  }
+  /** weapon tip in world space (grip pushed along the weapon's length) */
+  weaponTip(out = new THREE.Vector3()): THREE.Vector3 {
+    const w = this.model.anchors.weapon;
+    if (!w) return this.chestWorld(out);
+    w.getWorldPosition(out);
+    const q = new THREE.Quaternion();
+    w.getWorldQuaternion(q);
+    tmpV.set(0, this.model.weaponReach * 1.05 * this.model.scale, 0).applyQuaternion(q);
     return out.add(tmpV);
   }
   feet(out = new THREE.Vector3()): THREE.Vector3 {

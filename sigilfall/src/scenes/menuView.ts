@@ -12,6 +12,7 @@ import { Animator } from '../render/anim/animator';
 import { buildEnvironment, type Environment } from '../render/environment';
 import { G, RigBuilder } from '../render/models/builder';
 import { createMiniature, type MiniModel } from '../render/models';
+import type { Grade } from '../render/post';
 import type { View } from '../render/stage';
 import { Fx } from '../render/vfx/effects';
 
@@ -78,14 +79,12 @@ export class MenuView implements View {
     this.env = e;
     this.scene.add(e.group);
     const fog = this.scene.fog as THREE.Fog;
-    const fogs: Record<EnvTheme, [number, number, number]> = {
-      verdant: [0xbcd8e8, 26, 75], cinder: [0x6a2a20, 22, 66], gloam: [0x2a4048, 16, 56], twilight: [0x8a6a8a, 24, 70],
-      rift: [0x1a0a30, 20, 66], tower: [0x2a2f5a, 24, 74], altar: [0x241a40, 18, 64],
-    };
-    const f = fogs[theme];
-    fog.color.setHex(f[0]);
-    fog.near = f[1];
-    fog.far = f[2];
+    const f = e.fog;
+    fog.color.setHex(f.color);
+    fog.near = f.menuNear ?? f.near;
+    fog.far = f.menuFar ?? f.far;
+    this.scene.environment = e.envMap;
+    this.scene.environmentIntensity = e.envIntensity;
   }
 
   private clearContent(): void {
@@ -375,6 +374,12 @@ export class MenuView implements View {
   }
 
   // ------------------------------------------------------------------ frame
+  /** menus read as a tabletop diorama: gentle tilt-shift outside the focus band */
+  grade(): Partial<Grade> {
+    const tilt = this.mode.kind === 'adventure' ? 0.75 : this.mode.kind === 'title' ? 0.45 : this.mode.kind === 'showcase' ? 0.5 : 0.55;
+    return { ...(this.env?.grade ?? {}), tilt, tiltCenter: this.mode.kind === 'adventure' ? 0.45 : 0.5, tiltWidth: this.mode.kind === 'adventure' ? 0.26 : 0.3 };
+  }
+
   resize(w: number, h: number): void {
     this.w = w;
     this.h = h;

@@ -109,7 +109,7 @@ export function openSettings(ctx: Ctx, start: Tab = 'audio'): void {
           <div><b>${st.wins}</b><span>Victories</span></div>
           <div><b>${g.ownedHeroes().length}/${HEROES.length}</b><span>Heroes</span></div>
         </div>
-        <div class="note"><b>Sigilfall: Otherworld Saga</b> v1.1, a turn-based miniature fantasy RPG. All art, music and sound are generated in your browser.</div>
+        <div class="note"><b>Sigilfall: Otherworld Saga</b> v2.0, a turn-based miniature fantasy RPG. All art, music and sound are generated in your browser.</div>
         <div class="note" style="margin-top:.4rem">Race wheel: Human › Dragon › Beast › Ghost › Human. Light & Dark beat the four primaries; Dimension beats Light & Dark; the primaries beat Dimension. Advantage ×1.25, never reduced.</div>`;
     }
   };

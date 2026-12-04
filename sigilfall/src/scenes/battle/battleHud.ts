@@ -97,9 +97,10 @@ export class BattleHud {
       root.style.setProperty('--rg', race.glow);
       root.setAttribute('aria-label', `${u.def.name} ultimate`);
       root.innerHTML = `
+        <i class="hc-plate"></i>
         <div class="hc-ult">ULT</div>
         <div class="hc-turn">TURN</div>
-        <div class="hc-face"><img alt=""></div>
+        <div class="hc-face"><img alt=""><i class="rc"></i></div>
         <div class="hc-name">${u.def.name.split(' ')[0]}</div>
         <div class="hc-bars"><div class="hc-hp"><i></i></div><div class="hc-en"><i></i></div></div>`;
       this.portraits.into(root.querySelector('img')!, u.def as HeroDef, 'face', 'hero');

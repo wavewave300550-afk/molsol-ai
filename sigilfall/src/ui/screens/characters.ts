@@ -226,7 +226,7 @@ export class CharactersScreen implements Screen {
     }).join('');
     const node = (r: Race, x: number, y: number, rad: number) => `<g><circle cx="${x}" cy="${y}" r="${rad}" fill="${RACE_INFO[r].color}" stroke="#fff" stroke-width="2.5"/><g transform="translate(${x - rad * 0.6} ${y - rad * 0.6}) scale(${(rad * 1.2) / 32})" color="#fff">${RACE_ICON[r].replace(/<svg[^>]*>/, '').replace('</svg>', '')}</g></g>`;
     const nodes = prim.map((r, i) => node(r, pts[i][0], pts[i][1], 17)).join('');
-    const label = (r: Race, x: number, y: number) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="9" font-weight="900" fill="#5d5878" font-family="Nunito Variable, sans-serif">${RACE_INFO[r].name.toUpperCase()}</text>`;
+    const label = (r: Race, x: number, y: number) => `<text x="${x}" y="${y}" text-anchor="middle" font-size="9" font-weight="900" fill="#c8c1da" font-family="Nunito Variable, sans-serif">${RACE_INFO[r].name.toUpperCase()}</text>`;
     const labels = prim.map((r, i) => label(r, pts[i][0], pts[i][1] + (i === 2 ? -22 : 29))).join('');
     this.ctx.app.modal(`
       <button class="icon-btn light sm close" data-a="close" aria-label="Close">${ICON.close}</button>
@@ -241,7 +241,7 @@ export class CharactersScreen implements Screen {
             <div>${raceChip('light')} & ${raceChip('dark')} beat all four primary races.</div>
             <div>${raceChip('dimension')} beats Light & Dark.</div>
             <div>The four primary races beat Dimension.</div>
-            <div style="margin-top:.4rem">Advantage: damage <b style="color:#128a5e">×1.25</b>. Every other matchup is ×1.00, so damage is never reduced.</div>
+            <div style="margin-top:.4rem">Advantage: damage <b style="color:var(--mint)">×1.25</b>. Every other matchup is ×1.00, so damage is never reduced.</div>
           </div>
         </div>
       </div>`, { cls: 'wide' });
