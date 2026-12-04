@@ -268,6 +268,8 @@ function boot(container: HTMLElement) {
       prepLeft: () => director.prepLeft,
       audio,
       tip: (text, ms) => hud.tip(text, ms),
+      // The music's own victory and defeat pieces take over from the short fanfares when it can be heard.
+      fanfare: () => !gameAudio.musicPlayer || audio.musicVolume < 0.05,
       // A plant just earned gets introduced before the level's own tips.
       leadTips: () =>
         freshPlants(seeds.available).map((id) => {

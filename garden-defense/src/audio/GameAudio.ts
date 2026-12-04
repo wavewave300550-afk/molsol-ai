@@ -90,7 +90,8 @@ const STEP_CROWD = 5;
  *   the shovel;
  * - the soundtrack: the menu theme, the garden theme while playing (more
  *   urgent layers for big and final waves, back to calm once they are dealt
- *   with), muffled while paused, a victory or defeat piece at the end; and
+ *   with), muffled while paused, a victory or defeat piece from the
+ *   deciding moment on; and
  *   the garden ambience (wind and birds, fewer birds at dusk).
  */
 export class GameAudio implements System {
@@ -182,9 +183,11 @@ export class GameAudio implements System {
         this.setIntensity(0);
       }
     });
-    on("level:ending", () => this.music?.play(null, 0.5));
-    on("level:won", () => this.music?.playStinger("victory"));
-    on("level:lost", () => this.music?.playStinger("defeat"));
+    // The deciding moment: the loop gives way to a victory or defeat piece, which plays on under the result screen.
+    on("level:ending", ({ result }) => {
+      this.music?.play(null, 0.4);
+      this.music?.playStinger(result === "won" ? "victory" : "defeat");
+    });
 
     this.unsubscribe.push(
       options.sound.onReady((buses) => {

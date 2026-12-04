@@ -18,6 +18,8 @@ export interface LevelAnnouncerOptions {
   tip?: (text: string, ms: number) => void;
   /** Tips to give first in a level (for example, about a plant just earned). */
   leadTips?: (level: LevelDefinition | null) => string[];
+  /** Whether to play the short win/lose fanfare (false when the music plays its own victory or defeat piece). */
+  fanfare?: () => boolean;
 }
 
 /** Seconds into a level before its first tip, and between tips. */
@@ -77,11 +79,11 @@ export class LevelAnnouncer implements System {
         this.tips = [];
         if (result === "won") {
           banner.show({ title: "Garden saved!", tone: "win", ms: 2100 });
-          play("victory");
+          if (options.fanfare?.() ?? true) play("victory");
         } else {
           banner.show({ title: "They got to the house!", tone: "lose", ms: 1900 });
           banner.edge("left", "alarm", 2400);
-          play("defeat");
+          if (options.fanfare?.() ?? true) play("defeat");
         }
       }),
       events.on("session:state", ({ state }) => {

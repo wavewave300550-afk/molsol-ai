@@ -228,20 +228,8 @@ test("the soundtrack follows the game: menu theme, garden theme, wave intensity,
   assert.ok(!d.music.muffled);
   d.events.emit("level:ending", { levelId: "level-5", result: "won", row: null });
   assert.equal(d.music.track, null, "the loop stops for the finish");
-  d.events.emit("level:won", {
-    levelId: "level-5",
-    number: 5,
-    stars: 3,
-    plantsLost: 0,
-    defeated: 71,
-    gathered: 0,
-    time: 1,
-    firstClear: true,
-    improved: true,
-    unlocked: null,
-    plant: null,
-  });
-  d.events.emit("level:lost", { levelId: "level-5", number: 5, defeated: 1 });
+  assert.deepEqual(d.music.stingers, ["victory"], "the victory piece starts the moment the level is won");
+  d.events.emit("level:ending", { levelId: "level-5", result: "lost", row: 2 });
   assert.deepEqual(d.music.stingers, ["victory", "defeat"]);
 });
 
