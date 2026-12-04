@@ -112,10 +112,35 @@ garden. If a single zombie reaches the house, the level is lost.
 |---|---|---|---|
 | Seed Blaster | 100 | seed, 20 damage, flies 11 units/s | every 1.5 s |
 | Lantern Bloom | 100 | none | |
+| Thorn Bastion | 560 | none; each bite it takes pricks the biter for 7 | |
+| Burst Balsam | 80 | one burst, 400 damage to every zombie in the 3×3 tiles around it | once, 0.9 s after a zombie comes close |
+| Sticky Dew | 100 | sticky glob, 8 damage, slows the zombie for 4 s | every 1.7 s |
 | The Wanderer | 200 | bite, 20 damage | every 1 s |
+| The Diva | 360 | bite, 20 damage | every 1 s, every 0.7 s enraged |
 
-So ten seeds defeat a Wanderer, and five bites defeat a Seed Blaster or a
-Lantern Bloom.
+So ten seeds defeat a Wanderer and eighteen a Diva; five bites defeat a Seed
+Blaster or a Lantern Bloom, and a Thorn Bastion takes 28.
+
+**The new rules** (`combat/CombatSystem.ts`, `enemies/EnemySystem.ts`):
+- **Reflection:** every bite that lands on a Thorn Bastion pricks the zombie
+  back for 7 (it can finish one off). A Wanderer eating a Bastion loses 140
+  of its 200 health before the Bastion falls.
+- **Burst:** a Burst Balsam lights its fuse when a zombie in its own lane
+  comes within about a tile and a third of it, or one in a neighbouring lane
+  is right beside it. 0.9 s later it bursts, hitting every zombie in the
+  3×3 tiles around it (its own and the two neighbouring lanes, one tile
+  column either side). It is used up either way; eaten before the fuse
+  is lit, it wilts without bursting.
+- **Sticky slow:** a dew glob makes a zombie walk at half speed and wait
+  1.6× as long between bites, for 4 s. **It never stacks:** another glob
+  only tops the time back up (and keeps the strongest effect), so a row of
+  Sticky Dews can't freeze a zombie in place. Slowed zombies wear the goo:
+  dripping strings and a glossy coat that dries off as the time runs out.
+- **Rage:** at half health the Diva loses her wig, screams and stamps for
+  1.6 s, then walks 2.5× faster and bites every 0.7 s for the rest of her
+  life. She is never invulnerable and seeds, globs, thorns and bursts all
+  hit her as usual (during the tantrum too). Sticky goo slows a raging Diva
+  as well.
 
 **Health is never shown.** There are no health bars, numbers or damage
 pop-ups anywhere. All health and damage are computed internally
@@ -162,15 +187,7 @@ pop-ups anywhere. All health and damage are computed internally
 - No blood or gore anywhere: only juice, seeds, leaves, dust, cartoon stars
   and loose clothing.
 
-**Sound:**
-- Every sound is synthesised with Web Audio (no audio files): a wet "pthoo"
-  shot, a "thwock" impact, a crunchy double-chomp bite, a sad wobbly
-  plant-defeat whistle, and a groan-and-flop for a defeated zombie.
-- Sound wakes on the first tap, as mobile browsers require.
-- Repeats are rate-limited and voices capped, so a five-lane volley doesn't
-  turn to noise.
-- The speaker button in the title badge (or **M**) mutes it; the choice is
-  remembered.
+**Sound:** see [Sound and music](#sound-and-music).
 
 **Rules and robustness** (`combat/CombatSystem.ts`, `combat/ProjectileSystem.ts`):
 - **Lanes:** seeds only consider enemies in their own lane.
@@ -249,6 +266,37 @@ Wanderer.
 
 Zombies are sent by the wave director (see Waves). The old manual spawn
 buttons now live in the optional debug panel (see Debug mode).
+
+## The Diva
+
+A glamorous zombie who treats the lawn as her runway (360 health, a little
+faster than the Wanderer). She first walks on in level 3, Garden Party.
+
+- **Look:** a towering blonde bouffant wig (glossy flip curls, a swoop over
+  the brow and two bouncing ringlets), a fluffy pink fur coat with a tufted
+  shawl collar and cuffs, pointy rhinestone cat-eye sunglasses worn low so
+  her heavy eyeshadowed lids and long lashes peek over them, bold berry lips
+  with a beauty mark, a pearl necklace, a tiny gold handbag and berry
+  stilettos with gold heels. Underneath: pale sage zombie skin, a heart
+  plaster on one knee, and a stocking wig cap with bobby pins and a few
+  scraggly real hairs.
+- **Walk:** a catwalk strut: hips swaying, one heel crossing in front of the
+  other, chin up, wrists limp. Now and then she flips her hair, pushes up her
+  shades or blows a kiss. She eats daintily but greedily, pinky out and one
+  foot popped up behind her, dabbing her lips between chomps.
+- **Damage:** her coat sheds fluff, she loses her handbag, her shades go
+  crooked, crack and lose a lens, her mascara runs, and finally a heel
+  snaps off.
+- **Rage at half health:** her wig flies off, tumbles through the air and
+  lands on the lawn, showing a wig cap with bobby pins and a few scraggly
+  hairs. Shock, then a huge operatic scream with fists shaking, then four
+  furious stomps. From then on she power-marches for good: fists pumping,
+  red in the face, an anger mark and steam from her ears, 2.5× faster and
+  biting 30% faster.
+- **Defeat:** a theatrical faint: the back of a hand to her brow, a swoon and
+  a collapse with her legs in the air, with dizzy stars.
+- One skinned mesh (one draw call); springs drive the wig, ringlets, coat
+  hem, pearls and handbag.
 
 ## Seed Blaster
 
@@ -352,6 +400,72 @@ enough to carry its painted vein network. Geometry is shared between all
 Lantern Blooms; only the paper, glow and stem materials are per plant, so
 each one glows on its own schedule.
 
+## Thorn Bastion
+
+A golden barrel cactus, and the garden's wall (75 energy, 20 s recharge,
+earned by winning level 1).
+
+- **Look:** a big, glossy green globe with 22 deep rounded ribs on a fresh
+  soil mound. Woolly areoles run down every rib, each with a star of golden
+  radial spines and one to three stout curved central spines. A woolly
+  golden crown on top wears a ring of small yellow flowers.
+- **Personality:** brave, stubborn and a little grumpy-proud, with bushy
+  brows and a woolly moustache. It breathes slowly, puffs its chest out and
+  lifts its chin now and then, and braces and bristles when a zombie comes
+  near.
+- **Reflection:** every bite is answered with a sharp flare of spines, a
+  golden glint, the zombie's "ow!" and a smug little smirk.
+- **Damage:** spines snap off and fly away, bite-shaped chunks and cracks
+  appear in the ribs, the globe shrivels and sags, the green fades to dull
+  olive straw, the crown wool goes ragged, the flowers drop and the eyes grow
+  tired.
+- **Defeat:** it topples, deflates and crumbles into the soil.
+- It is wider than a tile (it fills its square), so zombies stop a little
+  earlier in front of it.
+
+## Burst Balsam
+
+A garden balsam (*Impatiens balsamina*) with a short fuse: single use,
+125 energy, 30 s recharge, earned by winning level 2.
+
+- **Look:** a juicy, see-through green stem with rosy-red joints,
+  saw-toothed leaves spiralling up it, pink and white double flowers, and
+  fuzzy seed pods on springy stalks. A curly, wick-like tip sits on top of
+  its head pod.
+- **Personality:** a cheeky, fizzy troublemaker with big glossy eyes, one
+  raised brow and a lopsided toothy grin. It bounces, fidgets, glances
+  around and breaks into fits of giggles; its pods jiggle.
+- **Alert:** with a zombie near, its eyes go wide, its grin stretches ear to
+  ear and its pods tremble.
+- **Fuse (0.9 s):** it holds its breath, cheeks puffed, brows furrowed and
+  eyes squeezed shut, while its pods swell to almost twice their size and
+  ripen to a glowing gold-orange. It shakes harder and harder and squashes
+  down like a coiled spring, with a rising fizz.
+- **Burst:** every pod splits and its valves curl back like springs; seeds,
+  petals, leaves and pod shells fly out spinning across the 3×3 area, the
+  camera gives a short jolt and the mound scorches, smoulders and sinks away.
+- **Damage:** leaves tear and droop, flowers drop off one by one, the colour
+  fades to straw and its eyes grow tired.
+
+## Sticky Dew
+
+A Cape sundew (*Drosera capensis*) that glues zombies down (125 energy, 7 s
+recharge, earned by winning level 3).
+
+- **Look:** long reddish strap leaves covered in red tentacles, each tipped
+  with a glistening, see-through drop of mucilage, around a sly little face
+  with heavy-lidded eyes.
+- **Attack:** one leaf rears back over its shoulder while a glob of dew beads
+  up on its tip, then whips forward and flings it down the lane. The glob
+  splats on the zombie and leaves it dripping.
+- **Personality:** when a zombie shows up it lifts its leaves toward the
+  lane, narrows its eyes and licks its lips; one curled leaf even beckons
+  "come here". Poke it and it blows a raspberry.
+- **Planting:** the bud wakes up, its leaves uncurl like fiddleheads and the
+  dew beads up with a sparkle.
+- **Damage:** the dew dries up drop by drop, the tentacles go bald, and the
+  leaves droop, brown and curl.
+
 ## Waves
 
 Zombies arrive by themselves from the right-hand side of the lawn, sent by
@@ -394,13 +508,19 @@ schedule.
 Five levels, each with its own schedule, starting energy, sky rate, crowd
 limit and time of day (`levels/levels.ts`):
 
-| # | Level | Waves (big) | Zombies | Start energy | Sky bud every | Preparation |
-|---|---|---|---|---|---|---|
-| 1 | First Sprouts | 4 (1) | 11 | 150 | 6 s | 32 s |
-| 2 | Busy Borders | 5 (2) | 23 | 150 | 6.5 s | 28 s |
-| 3 | Garden Party | 6 (2) | 35 | 125 | 7 s | 26 s |
-| 4 | Golden Hour | 7 (3) | 49 | 125 | 7.5 s | 24 s |
-| 5 | The Great Shamble | 8 (4) | 71 | 100 | 8 s | 26 s |
+| # | Level | Waves (big) | Zombies | Divas | Start energy | Sky bud every | Preparation |
+|---|---|---|---|---|---|---|---|
+| 1 | First Sprouts | 4 (1) | 11 | 0 | 150 | 6 s | 32 s |
+| 2 | Busy Borders | 5 (2) | 23 | 0 | 150 | 6.5 s | 28 s |
+| 3 | Garden Party | 6 (2) | 35 | 4 | 125 | 7 s | 26 s |
+| 4 | Golden Hour | 7 (3) | 49 | 6 | 125 | 7.5 s | 24 s |
+| 5 | The Great Shamble | 8 (4) | 71 | 10 | 100 | 8 s | 26 s |
+
+- **Divas** replace some of the Wanderers from level 3 on (the totals above
+  include them). The first makes her entrance in level 3's fourth wave,
+  after its first big wave; from then on they come in ones and twos, more in
+  the big waves. A Diva never leads a
+  wave and two never arrive back to back.
 
 - **Unlocking:** only level 1 is open at first. Winning a level opens the
   next one.
@@ -484,6 +604,64 @@ The new plants are earned by winning levels for the first time:
   it (`seen` in `sprout-siege:progress`) for the ribbons. "Reset progress"
   forgets both. The debug "Unlock" opens every level and plant.
 
+## Sound and music
+
+Every sound and every note is synthesised live with Web Audio
+(`src/audio/`): there are no audio files.
+
+- **Music** (`audio/music/`): original pieces played by a small synthesised
+  band (clarinet, kalimba, bassoon-like reed, glockenspiel, xylophone,
+  brass, strings, bass and drum kit). Instrument tones are baked into short
+  buffers once and replayed at pitch.
+  - **Menu:** a lilting C-major waltz (47 s loop, two arrangements that
+    alternate).
+  - **Garden:** an F-major tune at 112 bpm: a 4-bar intro, then an 86 s loop
+    with a sly D-minor "zombies tiptoe in" section and a sunny bridge, with
+    small random variations each time round.
+  - **Dynamic waves:** the garden theme has three layers on one bar clock.
+    A big wave brings in a driving kit, brass stabs and a busier bass; the
+    final wave adds a frantic xylophone line, tremolo strings and
+    four-on-the-floor drums. They change on bar lines and fall back once the
+    lawn is clear.
+  - **Victory** (about 11 s, a brass and clarinet fanfare) and **defeat**
+    (about 8 s, a mopey, sagging reed with a "wah" tuba) start the moment the
+    level is decided.
+  - **Pause** muffles the music and ambience (low-pass and quieter) instead
+    of stopping them.
+- **Garden ambience:** gusting wind that sweeps across the stereo field,
+  rustling leaves on strong gusts, and five kinds of birds (two-note calls,
+  trills, warbles, sparrow chirps and a distant dove). Fewer, calmer birds at
+  dusk.
+- **Effects:** planting, every plant's attack (the Blaster's wet "pthoo", the
+  dew's sticky flick and splat), impacts, bites, thorn pricks, the balsam's
+  rising fuse and its pop-and-scatter burst, Lantern energy, bud pickups,
+  plant and zombie defeats, the shovel, wave warnings, and UI taps, panels,
+  switches and sliders.
+- **Zombie voices:** each zombie has its own voice and footsteps. The
+  Wanderer groans and mumbles and shuffles a boot and a slipper; the Diva
+  hums, sighs and scoffs, clicks along in heels, and stomps when she is
+  furious.
+- **The Diva's scream:** when her wig flies off she lets out an
+  exceptionally dramatic operatic shriek (a rising, wavering, cracking wail
+  with a breathy gasp), and the wig lands with a soft "flump" at the moment
+  it actually touches the lawn.
+- **No noise walls:** each sound comes in several variations with slight
+  random pitch, repeats of the same sound are rate-limited, the total number
+  of voices is capped, only one zombie mumbles at a time, and footsteps thin
+  out in a crowd.
+- **Volumes:** separate music and effects sliders and a mute switch, in the
+  sound settings (level select and pause menu). The speaker button or `M`
+  mutes everything. Settings are saved in `localStorage`
+  (`sprout-siege:audio`), and an older saved mute carries over.
+- **iPhone:** sound starts on the first touch, click or key, as mobile
+  browsers require: the audio context is created and resumed inside that
+  gesture, and a silent buffer is played to unlock iOS. If iOS suspends it
+  (a call, the phone locked, the app in the background) it is resumed on the
+  next touch. Only standard nodes are used (no ConvolverNode), with a
+  fallback where stereo panning is missing.
+- **Budget:** about -20 dBFS at calm with peaks under -6 dBFS; the music
+  uses at most about 25 voices and under 100 new nodes a second.
+
 ## Controls
 
 | Action | Touch / mouse | Keyboard |
@@ -521,17 +699,21 @@ row by row:
 
 - **lazy:** slow, misses 40% of buds, 3 Lanterns, one Blaster per row;
 - **casual:** a first-time player, 5 Lanterns, two Blasters per row;
-- **good:** quick, 8 Lanterns, three Blasters per row.
+- **good:** quick, 8 Lanterns, three Blasters per row, and it uses the
+  earned plants: a Thorn Bastion in front of a busy row, a Sticky Dew in
+  every row, and a Burst Balsam in front of a cluster (or a raging Diva). It
+  counts a Diva as a double threat.
 
-Wins over 20 runs each:
+Each level is played with only the plants earned before it (level 4 has all
+five). Wins over 10 runs each:
 
 | Level | Lazy | Casual | Good |
 |---|---|---|---|
-| 1 First Sprouts | 14 | 20 | 20 |
-| 2 Busy Borders | 7 | 20 | 20 |
-| 3 Garden Party | 2 | 18 | 20 |
-| 4 Golden Hour | 0 | 13 | 20 |
-| 5 The Great Shamble | 0 | 9 | 20 |
+| 1 First Sprouts | 5 | 10 | 10 |
+| 2 Busy Borders | 2 | 10 | 10 |
+| 3 Garden Party | 0 | 9 | 10 |
+| 4 Golden Hour | 0 | 6 | 10 |
+| 5 The Great Shamble | 0 | 6 | 10 |
 
 The tests check the key points of this curve on fixed seeds, and that
 arrivals in real play keep the fairness rules above.
