@@ -9,6 +9,8 @@ export interface PlayOptions {
   pan?: number;
   /** Seconds from now (so a sound can land on a beat of an animation). */
   delay?: number;
+  /** Exactly the given pitch, without the usual small random variation (slider ticks). */
+  steady?: boolean;
 }
 
 /** Background chatter that gives way first when lots is going on. */
@@ -274,7 +276,7 @@ export class AudioEngine {
       tail = panner;
     }
     tail.connect(this.sfxBus);
-    const pitch = (options.pitch ?? 1) * (0.93 + Math.random() * 0.14);
+    const pitch = (options.pitch ?? 1) * (options.steady ? 1 : 0.93 + Math.random() * 0.14);
     const duration = SFX[name]({ ctx: this.ctx, out, noise: this.noise, at, pitch });
     this.voices++;
     this.stats[name]++;

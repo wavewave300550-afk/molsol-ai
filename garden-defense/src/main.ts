@@ -115,7 +115,7 @@ function boot(container: HTMLElement) {
   // Music and effects volumes and the mute switch, remembered between visits.
   const sound = new AudioSettings(audio, storage, {
     legacyMuteKey: "sprout-siege:muted",
-    tick: (level) => audio.playNamed("uiSlider", { pitch: 0.7 + level * 0.8, volume: 0.8 }),
+    tick: (level) => audio.playNamed("uiSlider", { pitch: 0.6 + level, volume: 0.8, steady: true }),
     sample: () => audio.play("collect", { volume: 0.8 }),
     toggled: (muted) => {
       if (!muted) audio.playNamed("uiToggle");
