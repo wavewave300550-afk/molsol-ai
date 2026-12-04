@@ -66,19 +66,19 @@ import { type PlantMood, type PlantSpecies, SWALLOW_PULL } from "../types.ts";
  */
 
 const C = {
-  bodyDeep: 0x45081b,
-  body: 0x86142f,
-  bodyTop: 0xa8203e,
-  tummy: 0xc23c55,
-  mottle: 0x6f9a3a,
-  mottleDeep: 0x46702b,
+  bodyDeep: 0x34061a,
+  body: 0x6a0d27,
+  bodyTop: 0x8c1733,
+  tummy: 0xa82a47,
+  mottle: 0x5f8a32,
+  mottleDeep: 0x3c6426,
   freckle: 0x36061a,
   vein: 0x55091f,
   cheek: 0xff6f8a,
-  rim: 0xc11f3c,
-  rimLight: 0xf25a6c,
-  rimDark: 0x560819,
-  rimBack: 0x7a1029,
+  rim: 0xa8182f,
+  rimLight: 0xe8505f,
+  rimDark: 0x4a0715,
+  rimBack: 0x5e0c22,
   tooth: 0xfff1e2,
   toothBase: 0xe3818a,
   throatTop: 0xe7a1a8,
@@ -86,10 +86,10 @@ const C = {
   throatDeep: 0x220409,
   nectar: 0xe4bb3c,
   nectarDeep: 0x9a6c19,
-  lidTop: 0x8a1530,
-  lidMottle: 0x7aa344,
-  lidUnder: 0xc9d264,
-  lidUnderSpot: 0xb42a3a,
+  lidTop: 0x7a1029,
+  lidMottle: 0x6a9238,
+  lidUnder: 0xa8344a,
+  lidUnderSpot: 0xd9c95a,
   lidEdge: 0x47071a,
   tongue: 0xff7b93,
   tongueDeep: 0xd23e62,
@@ -98,8 +98,8 @@ const C = {
   leafLight: 0x92d35c,
   leafRib: 0xbf3d4b,
   leafRim: 0x2b6620,
-  tendril: 0x5d9c38,
-  tendrilRed: 0xa8283c,
+  tendril: 0x4f9a30,
+  tendrilRed: 0x9a2238,
   brow: 0x3a0513,
   eyeLid: 0x9b1d39,
   lash: 0x2d0410,
@@ -129,15 +129,15 @@ const _c2 = new Color();
 
 // --- Layout (pitcher space: the urn's own frame, front = +X, up = +Y) ------------------
 
-const FIELD_SCALE = 1.25;
+const FIELD_SCALE = 1.15;
 /** The pitcher's front turns this far from the lane (+X) towards the player (+Z), so the face reads. */
-const FACE_YAW = 0.62;
+const FACE_YAW = 0.85;
 /** Where the urn's bottom sits in the soil, and its resting forward lean (radians). */
 const PITCHER_POS = new Vector3(-0.02, 0.035, 0);
 const LEAN0 = 0.06;
 /** The opening (peristome) slants towards the front by this much. */
 const TILT = 0.38;
-const RIM_C = new Vector3(0.05, 0.9, 0);
+const RIM_C = new Vector3(0.05, 0.85, 0);
 const RIM_A = 0.265;
 const RIM_B = 0.245;
 /** Peristome roll: half-width across the lip and half-thickness. */
@@ -146,19 +146,19 @@ const PT = 0.037;
 const RIBS = 30;
 /** Section angle where the urn's skin tucks under the lip. */
 const SEAM_THETA = -1.2;
-const EYE_V = 0.79;
-const EYE_DELTA = 0.43;
-const EYE_R = 0.104;
-const EYE_FACE_ANGLE = 0.3;
-const BROW_V = 0.9;
-const LID_L = 0.69;
-const LID_HW = 0.335;
-const LID_VAULT = 0.075;
-/** Lid angles (radians open from shut): resting, alert, swallowing, burping. */
-const ALPHA_IDLE = 0.92;
-const ALPHA_ALERT = 1.72;
-const ALPHA_GULP = 2.2;
-const ALPHA_BURP = 2.55;
+const EYE_V = 0.82;
+const EYE_DELTA = 0.44;
+const EYE_R = 0.13;
+const EYE_FACE_ANGLE = 0.32;
+const BROW_PHI = 0.5;
+const LID_L = 0.6;
+const LID_HW = 0.31;
+const LID_VAULT = 0.07;
+/** Lid angles (radians open from shut): resting (an upright hood behind the mouth), alert, swallowing, burping. */
+const ALPHA_IDLE = 1.6;
+const ALPHA_ALERT = 2.08;
+const ALPHA_GULP = 2.35;
+const ALPHA_BURP = 2.75;
 const GROW_SECONDS = 1.6;
 const REACH_SECONDS = 0.42;
 const BURP_SECONDS = 1.4;
@@ -184,11 +184,11 @@ const RING_V = [0, 0.25, 0.5, 0.7, 0.86] as const;
 const NODE_V = [...RING_V, 1] as const;
 const TENDRIL_BONES = 10;
 const LEAVES = [
-  { az: 0.2, length: 0.5, width: 0.17, lift: 0.18, unfurl: 2 },
-  { az: 1.4, length: 0.6, width: 0.18, lift: 0.12, unfurl: 0 },
-  { az: 2.4, length: 0.66, width: 0.18, lift: 0.1, unfurl: 1 },
-  { az: -2.55, length: 0.62, width: 0.17, lift: 0.14, unfurl: 3 },
-  { az: -1.25, length: 0.56, width: 0.17, lift: 0.16, unfurl: 4 },
+  { az: 0.3, length: 0.7, width: 0.24, lift: 0.1, unfurl: 2 },
+  { az: 1.4, length: 0.8, width: 0.25, lift: 0.06, unfurl: 0 },
+  { az: 2.5, length: 0.84, width: 0.25, lift: 0.05, unfurl: 1 },
+  { az: -2.45, length: 0.8, width: 0.24, lift: 0.07, unfurl: 3 },
+  { az: -1.15, length: 0.76, width: 0.24, lift: 0.08, unfurl: 4 },
 ] as const;
 
 const B_PITCHER = 0;
@@ -422,16 +422,16 @@ const PROFILE = new CatmullRomCurve3(
     [
       [0, 0],
       [0.17, 0.012],
-      [0.3, 0.05],
-      [0.39, 0.12],
-      [0.437, 0.22],
-      [0.445, 0.32],
-      [0.425, 0.42],
-      [0.38, 0.52],
-      [0.325, 0.61],
-      [0.29, 0.69],
-      [0.285, 0.76],
-      [0.3, 0.82],
+      [0.31, 0.05],
+      [0.4, 0.12],
+      [0.448, 0.21],
+      [0.455, 0.3],
+      [0.433, 0.4],
+      [0.385, 0.49],
+      [0.325, 0.58],
+      [0.29, 0.655],
+      [0.285, 0.72],
+      [0.3, 0.78],
     ] as const
   ).map(([r, y]) => new Vector3(r, y, 0)),
   false,
@@ -532,8 +532,9 @@ function bodyColor(phi: number, v: number, p: Vector3, out: Color): Color {
   // Green mottling, kept off the face.
   const face = Math.exp(-((dphi / 0.8) ** 2) - ((v - EYE_V) / 0.16) ** 2);
   const n = fbm3(p.x * 4.3 + 1.3, p.y * 4.3, p.z * 4.3, 11);
-  const mottle = smoothstep(0.5, 0.64, n) * (1 - 0.9 * face) * (0.5 + 0.5 * (1 - v));
-  out.lerp(_c.set(C.mottle).lerp(_c2.set(C.mottleDeep), smoothstep(0.6, 0.75, n)), mottle * 0.85);
+  const n2 = valueNoise3(p.x * 11 + 3, p.y * 11, p.z * 11, 12);
+  const mottle = smoothstep(0.55, 0.66, n * 0.6 + n2 * 0.4) * (1 - 0.95 * face) * (0.25 + 0.75 * (1 - smoothstep(0.1, 0.75, v)));
+  out.lerp(_c.set(C.mottle).lerp(_c2.set(C.mottleDeep), smoothstep(0.6, 0.72, n)), mottle * 0.8);
   // Fine veins running up the urn.
   const vein = Math.pow(Math.abs(Math.sin(phi * 11 + 3 * n)), 16) * smoothstep(0.08, 0.3, v) * (1 - smoothstep(0.85, 1, v));
   out.lerp(_c.set(C.vein), vein * 0.45 * (1 - face));
@@ -564,7 +565,7 @@ function buildBody(geo: Geo): void {
       bodyColor(phi, vv, p, c);
       chainSkin(vv, NODE_V, nodeBone, v);
       v.gloss = 0.85;
-      v.spot = clamp01((fbm3(p.x * 6.5, p.y * 6.5, p.z * 6.5, 9) - 0.42) * 2.6) * (1 - smoothstep(0.92, 1, vv));
+      v.spot = clamp01((fbm3(p.x * 6.5, p.y * 6.5, p.z * 6.5, 9) - 0.5) * 3.4) * (1 - smoothstep(0.92, 1, vv));
       v.wrinkle = 0.022 * Math.sin(phi * 15 + 4 * fbm3(p.x * 3, p.y * 3, p.z * 3, 2)) * smoothstep(0.05, 0.3, vv) * (1 - smoothstep(0.82, 0.97, vv));
     },
     { matrix: PITCHER_REST, outward: (p) => p.clone().sub(new Vector3(0, 0.4, 0)) },
@@ -739,8 +740,9 @@ const LID_Q0 = RIM_Q.clone();
 const LID_HINGE_RIM = LID_HINGE.clone().applyMatrix4(RIM_M.clone().invert());
 
 function lidHalfWidth(u: number): number {
-  const blade = LID_HW * Math.sqrt(Math.max(0, 1 - ((u - 0.53) / 0.47) ** 2));
-  const neck = 0.08 * (1 - smoothstep(0.0, 0.32, u));
+  // A broad oval, cut off at the hinge, so it sits on the lip's neck like a hood.
+  const blade = LID_HW * Math.sqrt(Math.max(0, 1 - ((u - 0.43) / 0.57) ** 2));
+  const neck = 0.12 * (1 - smoothstep(0.0, 0.2, u));
   // Smooth union of the neck and the blade.
   const k = 0.03;
   const h = clamp01(0.5 + (0.5 * (blade - neck)) / k);
@@ -790,25 +792,25 @@ function buildLid(geo: Geo): void {
       const top = Math.sin(theta);
       const hw = lidHalfWidth(u);
       const across = hw > 1e-4 ? Math.cos(theta) : 0;
-      const n = fbm3(p.x * 6 + 4, p.z * 6, top * 0.2, 21);
+      const n = fbm3(p.x * 4 + 4, p.z * 4, p.y * 4, 21);
       if (top >= 0) {
         // Top: wine red, mottled green, veined from the hinge.
         c.set(C.lidTop).lerp(_c.set(C.bodyTop), smoothstep(0.2, 0.9, u) * 0.4);
-        c.lerp(_c.set(C.lidMottle), smoothstep(0.5, 0.63, n) * 0.8);
+        c.lerp(_c.set(C.lidMottle), smoothstep(0.6, 0.72, n) * 0.55);
         const vein = Math.pow(Math.abs(Math.sin(Math.atan2(p.z, p.x + 0.05) * 9)), 14) * smoothstep(0.1, 0.4, u);
         c.lerp(_c.set(C.vein), vein * 0.5);
         c.lerp(_c.set(C.freckle), smoothstep(0.8, 0.86, valueNoise3(p.x * 26, p.z * 26, 1, 8)) * 0.7);
       } else {
         // Underside: a pale yellow-green, freckled with red nectar glands.
         c.set(C.lidUnder).lerp(_c.set(C.lidTop), 1 - smoothstep(0.05, 0.3, u));
-        c.lerp(_c.set(C.lidUnderSpot), smoothstep(0.72, 0.8, valueNoise3(p.x * 30, p.z * 30, 3, 6)) * 0.85);
+        c.lerp(_c.set(C.lidUnderSpot), smoothstep(0.8, 0.86, valueNoise3(p.x * 15, p.z * 15, 3, 6)) * 0.8 * smoothstep(0.15, 0.3, u));
       }
       // An inked rim.
       c.lerp(_c.set(C.lidEdge), smoothstep(0.82, 1, Math.abs(across)) * smoothstep(0.08, 0.2, u) * 0.75);
       c.lerp(_c.set(C.lidEdge), smoothstep(0.95, 1, u) * 0.6);
       v.a = B_LID;
-      v.gloss = top >= 0 ? 0.85 : 0.5;
-      v.spot = clamp01((fbm3(p.x * 7, p.z * 7, 2, 13) - 0.4) * 2.4);
+      v.gloss = top >= 0 ? 0.6 : 0.5;
+      v.spot = clamp01((fbm3(p.x * 7, p.z * 7, 2, 13) - 0.48) * 3);
       v.wrinkle = 0.012 * Math.sin(Math.atan2(p.z, p.x + 0.05) * 13 + 3 * n) * smoothstep(0.15, 0.5, u) * top;
       // Drooping: the tip and the edges sag.
       v.bend = new Vector3(0, -0.11 * u * u - 0.05 * u * across * across, 0.025 * u * u);
@@ -862,14 +864,17 @@ interface BrowRest {
   normal: Vector3;
   up: Vector3;
 }
+/** Brows sit on the front of the lip, right above the eyes (rim frame): the peristome is its brow ridge. */
 function browRests(): BrowRest[] {
   return [-1, 1].map((side) => {
-    const phi = side * (EYE_DELTA + 0.04);
-    const pos = bodyPoint(phi, BROW_V, new Vector3());
-    const normal = bodyNormal(phi, BROW_V, new Vector3());
-    const along = new Vector3(-Math.sin(phi), 0, Math.cos(phi));
-    const up = new Vector3().crossVectors(normal, along).normalize();
-    if (up.y < 0) up.negate();
+    const phi = side * BROW_PHI;
+    const theta = -0.2;
+    const pos = rimPoint(phi, theta, new Vector3(), false);
+    const rhat = new Vector3(Math.cos(phi) / RIM_A, 0, Math.sin(phi) / RIM_B).normalize();
+    const roll = -0.42;
+    const normal = rhat.clone().multiplyScalar(Math.cos(theta + roll)).add(new Vector3(0, Math.sin(theta + roll), 0)).normalize();
+    const up = new Vector3(0, 1, 0).addScaledVector(normal, -normal.y).normalize();
+    pos.addScaledVector(normal, 0.006);
     return { pos, normal, up };
   });
 }
@@ -879,17 +884,17 @@ function buildBrows(geo: Geo): void {
   BROWS.forEach((rest, k) => {
     const along = new Vector3().crossVectors(rest.up, rest.normal).normalize();
     const brow = new SphereGeometry(1, 14, 8);
-    brow.scale(0.062, 0.019, 0.017);
+    brow.scale(0.07, 0.021, 0.018);
     const pos = brow.attributes.position!;
     for (let i = 0; i < pos.count; i++) {
-      const u = pos.getX(i) / 0.062;
+      const u = pos.getX(i) / 0.07;
       // Arched, tapering towards the outer end.
       const outer = Math.max(0, u * (k === 0 ? 1 : -1));
-      pos.setY(i, pos.getY(i) * (1 - 0.4 * outer) - 0.011 * u * u);
+      pos.setY(i, pos.getY(i) * (1 - 0.45 * outer) - 0.012 * u * u);
     }
     brow.computeVertexNormals();
-    const m = new Matrix4().makeBasis(along, rest.up, rest.normal).setPosition(rest.pos.clone().addScaledVector(rest.normal, 0.008));
-    geo.mesh(brow, new Matrix4().multiplyMatrices(PITCHER_REST, m), C.brow, () => info(B_BROW[k]!, 0.7));
+    const m = new Matrix4().makeBasis(along, rest.up, rest.normal).setPosition(rest.pos);
+    geo.mesh(brow, new Matrix4().multiplyMatrices(PITCHER_REST, RIM_M).multiply(m), C.brow, () => info(B_BROW[k]!, 0.7));
     brow.dispose();
   });
 }
@@ -930,15 +935,15 @@ const PITCHER_Q0_INV = PITCHER_Q0.clone().invert();
 
 function buildDrool(geo: Geo): void {
   const anchor = DROOL_AT.clone().applyMatrix4(PITCHER_REST);
-  const strand = new CylinderGeometry(0.008, 0.005, DROOL_LEN, 6, 3, true);
+  const strand = new CylinderGeometry(0.011, 0.007, DROOL_LEN, 6, 3, true);
   strand.translate(anchor.x, anchor.y - DROOL_LEN / 2, anchor.z);
   geo.mesh(strand, null, C.drool, () => info(B_DROOL, 1.2));
-  const drop = new SphereGeometry(0.028, 10, 8);
+  const drop = new SphereGeometry(0.036, 10, 8);
   const pos = drop.attributes.position!;
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
     // A teardrop: pointed on top.
-    const k = y > 0 ? 1 - 0.65 * (y / 0.028) : 1;
+    const k = y > 0 ? 1 - 0.65 * (y / 0.036) : 1;
     pos.setXYZ(i, pos.getX(i) * k, y * 1.25, pos.getZ(i) * k);
   }
   drop.computeVertexNormals();
@@ -988,7 +993,7 @@ function buildTendril(geo: Geo): void {
     (i, j, p, c, v) => {
       const s = i / SEG;
       const a = (j / RAD) * Math.PI * 2;
-      const r = (0.013 + 0.007 * s + 0.012 * smoothstep(0.9, 1, s)) * (s < 0.03 ? 0.6 + (0.4 * s) / 0.03 : 1);
+      const r = (0.018 + 0.008 * s + 0.014 * smoothstep(0.9, 1, s)) * (s < 0.03 ? 0.6 + (0.4 * s) / 0.03 : 1);
       const at = TENDRIL_CURVE.getPointAt(s);
       const n = frames.normals[i]!;
       const b = frames.binormals[i]!;
@@ -1091,7 +1096,7 @@ function buildBubbles(): BufferGeometry {
     parts.push(out);
   };
   for (let k = 0; k < BUBBLES; k++) {
-    const size = rng.range(0.022, 0.045);
+    const size = rng.range(0.03, 0.058);
     add(
       sphere,
       [rng.next(), rng.range(1.4, 2.3), size, (k + 0.5) / BUBBLES],
@@ -1115,9 +1120,9 @@ function buildBubbles(): BufferGeometry {
     for (const piece of glyph) {
       add(
         piece,
-        [k * 0.5, 3.2, 0.055 + 0.02 * k, (k + 0.5) / ZEDS],
-        [0.18 + 0.05 * k, 0.04, 0.45, 1],
-        [-0.05 - 0.04 * k, 0.12, 0.02],
+        [k * 0.5, 3.2, 0.1 - 0.015 * k, (k + 0.5) / ZEDS],
+        [0.22 + 0.05 * k, 0.06, 0.5, 1],
+        [-0.1 - 0.04 * k, 0.24, 0.06],
         (p, out) => out.set(C.zed).lerp(_c.set(C.zedEdge), smoothstep(0.03, 0.08, Math.abs(p.z)) * 0.6),
       );
     }
@@ -1534,21 +1539,21 @@ export class DevouringPitcherModel extends PlantModelBase {
     const pitcher = bones[B_PITCHER]!;
     pitcher.position.copy(PITCHER_POS);
     pitcher.quaternion.copy(PITCHER_Q0);
+    const rim = bones[B_RIM]!;
+    rim.position.copy(RIM_C);
+    rim.quaternion.copy(RIM_Q);
     RING_V.forEach((_, k) => {
       bones[B_RING + k]!.position.copy(RING_REST[k]!);
       pitcher.add(bones[B_RING + k]!);
     });
-    const rim = bones[B_RIM]!;
-    rim.position.copy(RIM_C);
-    rim.quaternion.copy(RIM_Q);
     const lid = bones[B_LID]!;
     lid.position.copy(LID_HINGE);
     lid.quaternion.copy(LID_Q0);
     const face = bones[B_FACE]!;
     face.position.copy(FACE_AT);
     BROWS.forEach((rest, k) => {
-      bones[B_BROW[k]!]!.position.copy(rest.pos).sub(FACE_AT);
-      face.add(bones[B_BROW[k]!]!);
+      bones[B_BROW[k]!]!.position.copy(rest.pos);
+      rim.add(bones[B_BROW[k]!]!);
     });
     const tongue = bones[B_TONGUE]!;
     tongue.position.copy(TONGUE_AT);
@@ -1901,7 +1906,7 @@ export class DevouringPitcherModel extends PlantModelBase {
       let radial =
         1 +
         0.012 * breath * bw +
-        0.34 * belly * bw +
+        0.46 * belly * bw +
         0.06 * belly * cw +
         0.3 * lump +
         0.09 * munch * cw -
@@ -1915,7 +1920,7 @@ export class DevouringPitcherModel extends PlantModelBase {
       if (growing) radial *= 0.35 + 0.65 * smoothstep(0, 0.7 + 0.08 * k, inflateRaw);
       const ring = this.bones[B_RING + k]!;
       ring.position.copy(RING_REST[k]!);
-      ring.position.x += 0.05 * belly * bw + 0.05 * lump;
+      ring.position.x += 0.07 * belly * bw + 0.05 * lump;
       ring.position.z += 0.035 * belly * bw * Math.sin(sloshT - k * 0.8);
       ring.position.y *= 1 + 0.04 * belly - 0.05 * f.wilt;
       ring.scale.set(Math.max(0.05, radial), 1 + 0.06 * belly * bw - 0.05 * munch, Math.max(0.05, radial * (1 - 0.03 * belly)));
@@ -1981,11 +1986,11 @@ export class DevouringPitcherModel extends PlantModelBase {
       const s = k === 0 ? -1 : 1;
       const bone = this.bones[B_BROW[k]!]!;
       // Eager when hungry: inner ends down. Worried when hurt: inner ends up. Sleepy: relaxed and low.
-      let raise = 0.004 + 0.016 * shock + 0.012 * burst + 0.008 * (f.mood === "surprised" ? 1 : 0) - 0.006 * alert - 0.008 * sleepy + 0.01 * hurtish;
+      let raise = 0.004 + 0.02 * shock + 0.016 * burst + 0.01 * (f.mood === "surprised" ? 1 : 0) - 0.008 * alert - 0.006 * sleepy + 0.012 * hurtish;
       let tilt = s * (0.12 - 0.42 * alert + 0.4 * hurtish + 0.28 * sleepy * 0.5 - 0.2 * chewing + 0.25 * burst);
       tilt -= s * 0.25 * f.wilt;
       raise -= 0.006 * f.wilt;
-      bone.position.copy(rest.pos).sub(FACE_AT).addScaledVector(rest.up, raise);
+      bone.position.copy(rest.pos).addScaledVector(rest.up, raise);
       bone.quaternion.setFromAxisAngle(rest.normal, tilt);
       bone.scale.setScalar(1);
     });
@@ -2043,10 +2048,10 @@ export class DevouringPitcherModel extends PlantModelBase {
       const dmg = this.own.damage;
       const hurt = Math.max(f.wilt, 0);
       dmg.uChip.value = Math.min(1, hurt * 1.05);
-      dmg.uSpots.value = Math.max(smoothstep(0.04, 1, hurt) * 0.95, slump * 0.6);
+      dmg.uSpots.value = Math.max(smoothstep(0.04, 1, hurt) * 0.8, slump * 0.6);
       dmg.uWrinkle.value = Math.max(smoothstep(0.25, 1, hurt), slump);
       dmg.uDroop.value = Math.max(smoothstep(0.1, 0.85, hurt), slump);
-      dmg.uBrown.value = Math.max(hurt * 1.25, slump * 1.2);
+      dmg.uBrown.value = Math.max(hurt * 1.12, slump * 1.2);
       dmg.uGloss.value = 1 - 0.65 * wilt;
       this.own.color.copy(WHITE).lerp(WILT_TINT, wilt * 0.85);
       const flash = this.hurtFlash * this.hurtFlash * 0.32;
@@ -2110,10 +2115,10 @@ export class DevouringPitcherModel extends PlantModelBase {
       }
     }
     // Tucked inside, it pokes out over the front lip, the tip curling down over it, and sweeps along.
-    tongue.position.copy(TONGUE_AT).addScaledVector(OPENING_N, -0.05 * (1 - out)).add(_v.set(Math.cos(TILT), -Math.sin(TILT), 0).multiplyScalar(0.06 * out - 0.04));
+    tongue.position.copy(TONGUE_AT).addScaledVector(OPENING_N, -0.05 * (1 - out)).add(_v.set(Math.cos(TILT), -Math.sin(TILT), 0).multiplyScalar(0.07 * out - 0.04)).addScaledVector(OPENING_N, 0.025 * out);
     tongue.quaternion.copy(RIM_Q).multiply(_q.setFromAxisAngle(Y_AXIS, sweep * out)).multiply(_q2.setFromAxisAngle(Z_AXIS, -0.55 * (1 - out) + 0.12 * out));
-    tongue.scale.setScalar(Math.max(0.02, 0.45 + 0.6 * out));
-    tip.rotation.set(0, 0, -1.0 * out - 0.2);
+    tongue.scale.setScalar(Math.max(0.02, 0.45 + 0.85 * out));
+    tip.rotation.set(0, 0, -0.9 * out - 0.2);
   }
 
   private updateDrool(f: PlantFrame, alert: number, Q: Quaternion): void {
@@ -2236,7 +2241,7 @@ export const DEVOURING_PITCHER: PlantSpecies = {
   fieldScale: FIELD_SCALE,
   combat: {
     maxHealth: 180,
-    front: 0.78,
+    front: 0.89,
     devour: { range: 2.4, digest: 26 },
   },
   seed: { cost: 150, cooldown: 12 },

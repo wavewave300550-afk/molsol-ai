@@ -161,6 +161,10 @@ const L_HIP = new Vector3(0.092, 0.97, 0);
 const L_KNEE = new Vector3(0.097, 0.565, 0.028);
 const L_ANKLE = new Vector3(0.1, 0.155, -0.02);
 
+/** The head and hands are built life-size and scaled up on their bones. */
+const HEAD_SCALE = 1.12;
+const HAND_SCALE = 1.25;
+
 const TAU = Math.PI * 2;
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const col = (c: ColorRepresentation) => new Color(c);
@@ -365,8 +369,8 @@ function glossBlack(g: BufferGeometry, center: Vector3, strands: number, shine: 
   return paint(g, (p, out) => {
     n.copy(p).sub(center).normalize();
     const strand = Math.sin(p.x * strands) * 0.5 + 0.5;
-    const sheen = Math.pow(Math.max(0, n.dot(LIGHT_DIR)), 6);
-    out.copy(k0).lerp(mid, strand * 0.45).lerp(hi, sheen * 0.85);
+    const sheen = Math.pow(Math.max(0, n.dot(LIGHT_DIR)), 9);
+    out.copy(k0).lerp(mid, strand * 0.45).lerp(hi, sheen * 0.75);
   });
 }
 
@@ -388,7 +392,7 @@ interface AcrobatAssets {
 const DUST = 5;
 /** Where the dizzy-star ring sits in the bind pose. */
 const HALO_AT = new Vector3(0, 2.32, 0);
-const STAR_RING = 0.3;
+const STAR_RING = 0.34;
 
 function buildRig(): AcrobatAssets {
   const r = new RigBuilder();
@@ -414,7 +418,7 @@ function buildRig(): AcrobatAssets {
   const HAT_M = new Matrix4().compose(hatBase.point.clone().addScaledVector(hatBase.normal, -0.03), hatQ, v(1, 1, 1));
   const hatAt = v(0, 0, 0).applyMatrix4(HAT_M);
   const tasselAt = v(0, 0.142, 0).applyMatrix4(HAT_M);
-  const curlAt = onEllipsoid(HEAD_C, HAIR_R, v(0.06, 0.6, 0.8)).point;
+  const curlAt = onEllipsoid(HEAD_C, HAIR_R, v(0.05, 0.66, 0.75)).point;
   const sashAt = torsoPoint(1.1, 1.2, 0.03);
 
   // --- Skeleton --------------------------------------------------------------------------
@@ -482,11 +486,11 @@ function buildRig(): AcrobatAssets {
   }
 
   // The long showman's jaw with a jutting chin, on its own bone so it can drop.
-  r.add(faceSkin(blobAt(v(0, 1.78, 0.04), v(0.165, 0.105, 0.165), 34, C.skinDark, C.skin, 4, 0.025, qFrom(0.1, 0, 0)), 3), "jaw");
-  r.add(faceSkin(blobAt(v(0, 1.715, 0.135), v(0.075, 0.05, 0.06), 35, C.skinDark, C.skin, 2, 0.03), 4), "jaw");
+  r.add(faceSkin(blobAt(v(0, 1.79, 0.035), v(0.152, 0.1, 0.152), 34, C.skinDark, C.skin, 4, 0.025, qFrom(0.1, 0, 0)), 3), "jaw");
+  r.add(faceSkin(blobAt(v(0, 1.722, 0.122), v(0.058, 0.044, 0.056), 35, C.skinDark, C.skin, 2, 0.03), 4), "jaw");
 
   // The grin: a dark mouth bent into a smile, a row of big teeth (one gold, one missing).
-  const smile = (x: number) => 1.6 * x * x;
+  const smile = (x: number) => 2.4 * x * x;
   const wrapZ = (x: number) => -2.2 * x * x;
   const bend = (g: BufferGeometry) => {
     const pos = g.attributes.position as BufferAttribute;
@@ -624,7 +628,7 @@ function buildRig(): AcrobatAssets {
       pts.push(curlAt.clone().add(v(0.01 + Math.cos(a) * rr * 0.9, -0.04 - Math.sin(a) * rr, 0.012 + 0.012 * t)));
     }
     pts.unshift(curlAt.clone().add(v(-0.02, 0.03, -0.01)));
-    r.add(glossBlack(taperTube(new CatmullRomCurve3(pts), 40, 6, (t) => 0.016 * (1 - 0.6 * t)), HEAD_C, 200, C.hairShine), "kissCurl");
+    r.add(glossBlack(taperTube(new CatmullRomCurve3(pts), 40, 6, (t) => 0.014 * (1 - 0.55 * t)), curlAt.clone().add(v(0, -0.2, -0.1)), 200, C.hairMid), "kissCurl");
   }
 
   // --- The handlebar moustache: two waxed sweeps that curl up into spirals --------------------
@@ -897,8 +901,9 @@ function buildRig(): AcrobatAssets {
     const edge = col(C.redDark);
     paint(g, (p, out) => {
       const d = Math.hypot(p.x / 1.15, p.z) / size;
-      out.copy(col(C.skinDeep)).lerp(SKIN, smoothstep(0.75, 0.2, d) * 0.7);
-      if (d > 0.68) out.copy(edge).lerp(YELLOW, Math.sin(p.x * 120) > 0.4 ? 0.6 : 0);
+      out.copy(col(C.skinLight)).lerp(col(C.skinDeep), smoothstep(0.25, 0.62, d));
+      if (d > 0.62) out.copy(col(C.sole));
+      if (d > 0.72) out.copy(edge).lerp(YELLOW, Math.sin(p.x * 140 + p.z * 60) > 0.2 ? 0.7 : 0);
     });
     r.add(placeAlong(g.translate(0, 0.006, 0), at, n, v(0, -1, 0)), bone);
     for (const dx of [-0.4, 0.35]) {
@@ -909,9 +914,9 @@ function buildRig(): AcrobatAssets {
   };
   {
     const at = torsoPoint(1.33, 0.5, 0.004);
-    tear("tearChest", at, v(Math.sin(0.5), 0.1, Math.cos(0.5) * TORSO_Z).normalize(), 0.062, 0.2, 1);
-    tear("tearHip", v(0.16, 0.8, 0.02), v(1, 0, 0.25).normalize(), 0.045, 0.08, 2);
-    tear("tearKnee", v(0.1, 0.545, 0.088), v(0.15, 0.05, 1).normalize(), 0.036, 0.06, 3);
+    tear("tearChest", at, v(Math.sin(0.5), 0.1, Math.cos(0.5) * TORSO_Z).normalize(), 0.085, 0.2, 1);
+    tear("tearHip", v(0.162, 0.8, 0.025), v(1, 0, 0.3).normalize(), 0.058, 0.075, 2);
+    tear("tearKnee", v(0.105, 0.55, 0.09), v(0.2, 0.05, 1).normalize(), 0.046, 0.06, 3);
   }
   // Dizzy stars.
   const star = starGeometry(0.07);
@@ -1025,11 +1030,13 @@ function mixLeg(l: Leg, x: number, z: number, knee: number, ankle: number, k: nu
 
 // Signature arm poses (left arm; mirrored for the right).
 /** Hand on hip, elbow out. */
-const AKIMBO: Arm = [-1.45, 0.1, 0.62, -1.75, 0, 0.35, 0, 0.45];
+const AKIMBO: Arm = [-1.6, 0.15, 0.8, -1.5, 0, 0.6, 0, 0.45];
 /** "Ta-da!": flung up and out, fingers splayed. */
 const TADA: Arm = [0, -0.25, 2.45, -0.12, 0, -0.45, 0, -0.35];
 /** Pinching the moustache tip to twirl it. */
-const TWIRL: Arm = [-1.2, -0.75, 0.75, -2.25, 0.5, 0.2, 0, 0.6];
+const TWIRL: Arm = [1.2, -0.8, 1.8, -1.7, 0, 0.6, 0, 0.6];
+/** Patting the dust off his chest (reaching across). */
+const PAT: Arm = [-1.2, -0.2, 0.45, -2.0, 0, 0.6, 0, -0.1];
 /** Presenting the dish, palm up. */
 const PRESENT: Arm = [-0.3, -0.85, 0.5, -0.5, 1.3, -0.35, 0, -0.15];
 
@@ -1131,6 +1138,10 @@ export class AcrobatModel extends EnemyModelBase {
     const b = this.bones;
     this.hipsY = b.hips!.position.y;
     this.restPos = { browL: b.browL!.position.clone(), browR: b.browR!.position.clone() };
+    // Cartoon proportions: a big expressive head and big showman's hands on a wiry body.
+    b.head!.scale.setScalar(HEAD_SCALE);
+    b.handL!.scale.setScalar(HAND_SCALE);
+    b.handR!.scale.setScalar(HAND_SCALE);
     b.upperArmL!.rotation.order = "ZXY";
     b.upperArmR!.rotation.order = "ZXY";
     this.springs = {
@@ -1439,8 +1450,8 @@ export class AcrobatModel extends EnemyModelBase {
       // One bounce off his belly, then he pushes up, kneels and stands.
       y = LIE_Y + (rr < 0.3 ? 0.15 * Math.sin((Math.PI * rr) / 0.3) : 0);
       y += (0.44 - LIE_Y) * smoothstep(0.85, 1.12, rr);
-      y += (0.66 - 0.44) * smoothstep(1.1, 1.3, rr);
-      y += (COG_Y - 0.66) * smoothstep(1.3, 1.5, rr);
+      y += (0.62 - 0.44) * smoothstep(1.1, 1.3, rr);
+      y += (COG_Y - 0.62) * smoothstep(1.3, 1.5, rr);
     }
     // Flip: a forward somersault, upright for the split, then a topple onto his belly.
     let spin: number;
@@ -1686,8 +1697,8 @@ export class AcrobatModel extends EnemyModelBase {
     mixLeg(lR, 0.05, 0.16, L.knees - twitch, 0.6, L.splat * lw);
     mixLeg(lL, 0.25, 0.16, 0.25, 0.7, L.push * lw);
     mixLeg(lR, 0.25, 0.16, 0.25, 0.7, L.push * lw);
-    mixLeg(lL, -0.75, 0.12, 2.0, 0.7, L.kneel * lw);
-    mixLeg(lR, 0.0, 0.12, 1.7, 0.7, L.kneel * lw);
+    mixLeg(lL, -1.6, 0.1, 1.45, 0.05, L.kneel * lw);
+    mixLeg(lR, -0.1, 0.12, 1.6, 0.6, L.kneel * lw);
     mixLeg(lL, -0.05, 0.12, 0.25 + 0.2 * Math.sin(t * 9), 0, L.woozy * lw);
     mixLeg(lR, 0.05, 0.12, 0.25 + 0.2 * Math.sin(t * 9 + 2.5), 0, L.woozy * lw);
     // Defeat: a bow (right foot back), knees buckle, then legs up in the air (or kicked up behind) and wobbling.
@@ -1825,8 +1836,8 @@ export class AcrobatModel extends EnemyModelBase {
     mixArm(aL, 0, 0.1 + 0.2 * Math.sin(t * 5), 0.2, -0.2, 0, 0.2, 0, 0.2, L.woozy * lw);
     mixArm(aR, 0, 0.1 - 0.2 * Math.sin(t * 5), 0.2, -0.2, 0, 0.2, 0, 0.2, L.woozy * lw);
     const pat = Math.sin(t * 28);
-    mixArm(aL, -1.3, -0.45 + 0.12 * pat, 0.2, -1.6 - 0.15 * pat, 0, 0.2, 0, -0.1, L.dust * lw);
-    mixArm(aR, -1.3, -0.2 - 0.12 * pat, 0.15, -0.9 + 0.15 * pat, 0, 0.2, 0, -0.1, L.dust * lw);
+    mixArm(aL, PAT[0], PAT[1] + 0.1 * pat, PAT[2], PAT[3] - 0.2 * pat, PAT[4], PAT[5], PAT[6], PAT[7], L.dust * lw);
+    mixArm(aR, -0.3, -0.05 - 0.15 * pat, 0.22, -0.55 + 0.25 * pat, 0, 0.4, 0, -0.1, L.dust * lw);
     mixArmTo(aL, AKIMBO, L.twirl * lw);
     mixArmTo(aR, TWIRL, L.twirl * lw);
     // Defeat: a sweeping bow, then arms flung out as he topples, splayed on the lawn.
@@ -1961,7 +1972,7 @@ export class AcrobatModel extends EnemyModelBase {
       b.head!.updateWorldMatrix(true, false);
       _p.set(0, 0.24, 0.02).applyMatrix4(b.head!.matrixWorld);
       b.root!.worldToLocal(_p);
-      b.halo!.position.set(_p.x, _p.y + 0.12, _p.z);
+      b.halo!.position.set(_p.x, _p.y + 0.36, _p.z);
       b.halo!.rotation.y = t * 4.4;
       for (let i = 0; i < 3; i++) b[`star${i}`]!.rotation.set(0, -b.halo!.rotation.y, t * 3);
     }
@@ -2014,16 +2025,20 @@ export const ACROBAT: EnemySpecies = {
   combat: {
     maxHealth: 190,
     bite: { damage: 20, interval: 1 },
-    reach: 1.2,
+    // He plants his feet and lunges his head forward to bite, the mouth landing
+    // about 0.92 units ahead of his position at nozzle height (1.6). Like the
+    // Diva he stands a whisker short of that, so in front of a Seed Blaster the
+    // chomp lands right on the nozzle's tip.
+    reach: 1.0,
     body: { front: 0.5, back: 0.4, height: 2.7 },
   },
   vault: { clearance: 1.3 },
   // A Devouring Pitcher can swallow him whole.
   swallowable: true,
-  hitVolumes: [new Box3(new Vector3(-0.45, 0, -0.4), new Vector3(0.45, 2.5, 0.7))],
+  hitVolumes: [new Box3(new Vector3(-0.45, 0, -0.45), new Vector3(0.45, 2.45, 0.75))],
   portrait: {
-    camera: new Vector3(2.3, 2.3, 6.0),
-    target: new Vector3(0, 1.25, 0.1),
+    camera: new Vector3(2.0, 2.1, 5.4),
+    target: new Vector3(0, 1.22, 0.1),
     fov: 32,
   },
 };
