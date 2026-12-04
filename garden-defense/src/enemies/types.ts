@@ -71,7 +71,36 @@ export interface EnemyModel {
   readonly enraged: boolean;
   /** True during the tantrum (it stands its ground and does not bite). */
   readonly throwingTantrum: boolean;
+
+  // --- Leaping (species with `vault`) ---------------------------------------------
+  /**
+   * Leaps over a plant `height` tall that is in the way, landing `distance`
+   * world units further down the lane. Returns its timeline: it crouches for
+   * `takeoff` seconds, flies for `air` seconds (the enemy system moves it
+   * along the lane meanwhile; the model draws the arc's height itself), then
+   * crash-lands and takes `recover` seconds to get back up. Species that
+   * don't leap return all zeros.
+   */
+  vault(distance: number, height: number): VaultTimeline;
+  /** True from `vault()` until it is back on its feet. */
+  readonly vaulting: boolean;
+
+  // --- Being pushed around ----------------------------------------------------------
+  /** Shoved back by a shockwave: it staggers and stands dazed for `seconds`. */
+  knockback(seconds: number): void;
+  /**
+   * Swallowed whole by a plant: it flails while the enemy system pulls it
+   * into the plant's mouth and shrinks it away (it is removed after that).
+   */
+  swallowed(): void;
   dispose(): void;
+}
+
+/** When a leap happens, in seconds from `vault()`. */
+export interface VaultTimeline {
+  readonly takeoff: number;
+  readonly air: number;
+  readonly recover: number;
 }
 
 /** Combat numbers for an enemy type. Health and damage are internal: never displayed. */
@@ -110,6 +139,15 @@ export interface EnemySpecies {
   readonly combat: EnemyCombatStats;
   /** Goes into a permanent rage when its health drops to `threshold` (omit for calm species). */
   readonly rage?: RageStats;
+  /** Leaps over the first plant in its way, once (omit for species that don't). */
+  readonly vault?: VaultStats;
+  /** Small enough for a Devouring Pitcher to swallow whole. */
+  readonly swallowable?: boolean;
+}
+
+export interface VaultStats {
+  /** How far past the jumped plant's tile centre it lands (world X), unless another plant is right behind. */
+  readonly clearance: number;
 }
 
 export interface RageStats {

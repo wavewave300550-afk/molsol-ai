@@ -39,6 +39,21 @@ export interface PlantFrame {
   burst: number;
   /** 1 the instant the spines prick a biter, fading quickly (thorny plants). */
   prick: number;
+  /** Boomerang shooters: seconds since it caught a returning shot, or -1. */
+  caught: number;
+  /** Devourers: seconds since `devour()` (the lunge, gulp and chewing), or -1; it stays counting until the burp. */
+  devour: number;
+  /** Devourers: digestion left, 1 just swallowed → 0 done (0 when not digesting). */
+  digestion: number;
+  /** Devourers: seconds since `burp()`, or -1. */
+  burp: number;
+  /** Shy plants: seconds since `shelter()`, or -1 once fully reopened. */
+  shelter: number;
+  /** Shy plants: seconds the shield lasts and the slow reopening after it (from the last `shelter()`). */
+  shieldTime: number;
+  recoverTime: number;
+  /** Shy plants: 1 the instant a bite bounces off the shield, fading quickly. */
+  shieldHit: number;
 }
 
 const _inverse = new Matrix4();
@@ -72,8 +87,22 @@ export abstract class PlantModelBase implements PlantModel {
   protected burstDuration = 0.6;
   /** Where a burst comes from (single-use plants set this). */
   protected burstMarker: Object3D | null = null;
+  /** Devourers: seconds the burp animation lasts (until it is ready to swallow again). */
+  protected burpDuration = 1.2;
+  /** Devourers: seconds from `devour()` until the mouth is over the zombie. */
+  protected devourReach = 0.45;
+  /** Where swallowed zombies go (devourers set this; falls back to the muzzle). */
+  protected mouthMarker: Object3D | null = null;
   private fuseTime = -1;
   private burstTime = -1;
+  private caughtTime = -1;
+  private devourTime = -1;
+  private digestLevel = 0;
+  private burpTime = -1;
+  private shelterTime = -1;
+  private shieldSeconds = 0;
+  private recoverSeconds = 0;
+  private shieldHitLevel = 0;
   private prickLevel = 0;
   private energyLevel = 0;
   private releaseTime = -1;
@@ -123,7 +152,12 @@ export abstract class PlantModelBase implements PlantModel {
       this.dying ||
       this.releaseTime >= 0 ||
       this.fuseTime >= 0 ||
-      this.prickLevel > 0
+      this.prickLevel > 0 ||
+      this.caughtTime >= 0 ||
+      this.devourTime >= 0 ||
+      this.burpTime >= 0 ||
+      this.shelterTime >= 0 ||
+      this.shieldHitLevel > 0
     );
   }
 
@@ -175,6 +209,60 @@ export abstract class PlantModelBase implements PlantModel {
     if (this.dying) return;
     this.prickLevel = 1;
     this.onPrick();
+  }
+
+  catchShot(): void {
+    if (this.dying) return;
+    this.caughtTime = 0;
+    this.onCatch();
+  }
+
+  devour(target: Vector3): number {
+    if (this.dying || this.devourTime >= 0 || this.burpTime >= 0) return 0;
+    this.setAlert(target);
+    this.devourTime = 0;
+    this.digestLevel = 0;
+    this.setMood("happy", this.devourReach + 1.5);
+    this.onDevour();
+    return this.devourReach;
+  }
+
+  setDigestion(remaining: number): void {
+    if (this.dying) return;
+    this.digestLevel = Math.max(0, Math.min(1, remaining));
+  }
+
+  burp(): number {
+    if (this.dying) return 0;
+    this.devourTime = -1;
+    this.digestLevel = 0;
+    this.burpTime = 0;
+    this.setMood("happy", this.burpDuration + 0.6);
+    this.onBurp();
+    return this.burpDuration;
+  }
+
+  getMouth(position: Vector3): boolean {
+    const marker = this.mouthMarker ?? this.muzzleMarker;
+    if (!marker) return false;
+    this.root.updateMatrixWorld(true);
+    marker.getWorldPosition(position);
+    return true;
+  }
+
+  shelter(shield: number, recover: number): void {
+    if (this.dying) return;
+    this.shelterTime = 0;
+    this.shieldSeconds = Math.max(0, shield);
+    this.recoverSeconds = Math.max(0, recover);
+    this.setMood("surprised", Math.min(1.2, shield));
+    this.onShelter();
+  }
+
+  shieldHit(): void {
+    if (this.dying) return;
+    this.shieldHitLevel = 1;
+    this.onShieldHit();
   }
 
   /** True between `attack()` and the moment the projectile leaves. */
@@ -248,6 +336,8 @@ export abstract class PlantModelBase implements PlantModel {
     this.attackTime = -1;
     this.energyLevel = 0;
     this.releaseTime = -1;
+    this.devourTime = this.burpTime = this.shelterTime = this.caughtTime = -1;
+    this.digestLevel = 0;
     this.setMood("surprised", this.deathDuration);
     this.onDie();
   }
@@ -259,6 +349,8 @@ export abstract class PlantModelBase implements PlantModel {
     this.recoilSpring.value = this.recoilSpring.velocity = 0;
     this.flinchSpring.value = this.flinchSpring.velocity = 0;
     this.wiltLevel = 1 - this.healthValue;
+    this.caughtTime = this.burpTime = this.shelterTime = -1;
+    this.shieldHitLevel = 0;
     this.pose(this.frame(0, 0, 0));
     this.onSettle();
   }
@@ -290,6 +382,20 @@ export abstract class PlantModelBase implements PlantModel {
     if (this.fuseTime >= 0 && this.burstTime < 0) this.fuseTime = Math.min(this.fuseDuration, this.fuseTime + dt);
     if (this.burstTime >= 0) this.burstTime = Math.min(this.burstDuration, this.burstTime + dt);
     this.prickLevel = Math.max(0, this.prickLevel - dt * 4);
+    this.shieldHitLevel = Math.max(0, this.shieldHitLevel - dt * 3);
+    if (this.caughtTime >= 0) {
+      this.caughtTime += dt;
+      if (this.caughtTime > 1) this.caughtTime = -1;
+    }
+    if (this.devourTime >= 0) this.devourTime += dt;
+    if (this.burpTime >= 0) {
+      this.burpTime += dt;
+      if (this.burpTime > this.burpDuration) this.burpTime = -1;
+    }
+    if (this.shelterTime >= 0) {
+      this.shelterTime += dt;
+      if (this.shelterTime > this.shieldSeconds + this.recoverSeconds) this.shelterTime = -1;
+    }
     if (this.releaseTime >= 0) {
       this.releaseTime += dt;
       if (this.releaseTime > this.releaseDuration) this.releaseTime = -1;
@@ -321,6 +427,14 @@ export abstract class PlantModelBase implements PlantModel {
       fuse: this.fuseTime >= 0 ? Math.min(1, this.fuseTime / this.fuseDuration) : 0,
       burst: this.burstTime,
       prick: this.prickLevel,
+      caught: this.caughtTime,
+      devour: this.devourTime,
+      digestion: this.digestLevel,
+      burp: this.burpTime,
+      shelter: this.shelterTime,
+      shieldTime: this.shieldSeconds,
+      recoverTime: this.recoverSeconds,
+      shieldHit: this.shieldHitLevel,
     };
   }
 
@@ -351,4 +465,9 @@ export abstract class PlantModelBase implements PlantModel {
   protected onIgnite(): void {}
   protected onDetonate(): void {}
   protected onPrick(): void {}
+  protected onCatch(): void {}
+  protected onDevour(): void {}
+  protected onBurp(): void {}
+  protected onShelter(): void {}
+  protected onShieldHit(): void {}
 }

@@ -1,7 +1,7 @@
 import { Group, Vector3 } from "three";
 import { Spring } from "../utils/easing.ts";
 import { damp } from "../utils/math.ts";
-import type { EnemyModel, EnemyPhase } from "./types.ts";
+import type { EnemyModel, EnemyPhase, VaultTimeline } from "./types.ts";
 
 /** Everything a species needs to pose its rig for one frame. */
 export interface EnemyFrame {
@@ -36,7 +36,19 @@ export interface EnemyFrame {
   sticky: number;
   /** Animation speed multiplier for bites and fidgets (below 1 slowed, above 1 enraged). */
   tempo: number;
+  /** Leapers: seconds since `vault()`, or -1 when not leaping (see `vaultTiming`, `vaultDistance`, `vaultHeight`). */
+  vault: number;
+  /** Leapers: the current leap's span along the lane and the height of the plant it clears (world units, before fieldScale). */
+  vaultDistance: number;
+  vaultHeight: number;
+  /** Seconds of stagger left after a shockwave shove (0 when steady), and how long the stagger was. */
+  stagger: number;
+  staggerTime: number;
+  /** True once it has been swallowed whole (it flails while being pulled away). */
+  swallowed: boolean;
 }
+
+const NO_VAULT: VaultTimeline = { takeoff: 0, air: 0, recover: 0 };
 
 /**
  * Shared lifecycle for enemy characters:
@@ -58,6 +70,17 @@ export abstract class EnemyModelBase implements EnemyModel {
   onDrop: ((item: string, at: Vector3) => void) | null = null;
   tempo = 1;
   sticky = 0;
+  /**
+   * Leapers set their leap timeline here (crouch, flight, crash-landing and
+   * getting up). Null: the species never leaps and `vault()` does nothing.
+   */
+  protected vaultTiming: VaultTimeline | null = null;
+  private vaultTime = -1;
+  private vaultSpan = 0;
+  private vaultClear = 0;
+  private staggerLeft = 0;
+  private staggerSeconds = 0;
+  private gulped = false;
   /** Seconds the rage tantrum lasts (species with `rage`). */
   protected tantrumDuration = 1.5;
   /** Sideways offset of each foot from the body's centre line, for footstep positions. */
@@ -147,6 +170,49 @@ export abstract class EnemyModelBase implements EnemyModel {
     return this.biteImpact / this.safeTempo;
   }
 
+  vault(distance: number, height: number): VaultTimeline {
+    const timing = this.vaultTiming;
+    if (!timing || this.vaultTime >= 0 || this.currentPhase !== "walking") return NO_VAULT;
+    // Authored at scale 1: the model's own units.
+    const scale = this.root.scale.x || 1;
+    this.vaultTime = 0;
+    this.vaultSpan = distance / scale;
+    this.vaultClear = height / scale;
+    this.eating = false;
+    this.biteTime = -1;
+    this.onVault();
+    return timing;
+  }
+
+  get vaulting(): boolean {
+    const timing = this.vaultTiming;
+    return !!timing && this.vaultTime >= 0 && this.vaultTime < timing.takeoff + timing.air + timing.recover;
+  }
+
+  knockback(seconds: number): void {
+    if (this.currentPhase === "dying" || this.currentPhase === "gone") return;
+    this.staggerLeft = this.staggerSeconds = Math.max(0, seconds);
+    this.biteTime = -1;
+    this.flinchSpring.impulse(11);
+    this.flash = 1;
+    this.onKnockback();
+  }
+
+  swallowed(): void {
+    if (this.currentPhase === "gone") return;
+    this.gulped = true;
+    if (this.currentPhase !== "dying") {
+      this.currentPhase = "dying";
+      this.phaseTime = 0;
+      this.eating = false;
+      this.biteTime = -1;
+      this.onDie();
+    }
+    this.vaultTime = -1;
+    this.body.position.y = 0;
+    this.onSwallowed();
+  }
+
   enrage(): number {
     if (this.rageTime >= 0 || this.currentPhase === "dying" || this.currentPhase === "gone") return 0;
     this.rageTime = 0;
@@ -205,7 +271,7 @@ export abstract class EnemyModelBase implements EnemyModel {
       }
     } else if (this.currentPhase === "walking") {
       // Plant the feet quickly to eat (or for a tantrum); get going again a little more slowly.
-      const stand = this.eating || this.throwingTantrum;
+      const stand = this.eating || this.throwingTantrum || this.vaulting || this.staggerLeft > 0;
       this.walkWeight = damp(this.walkWeight, stand ? 0 : 1, stand ? 9 : this.rageTime >= 0 ? 5 : 3.2, dt);
       this.emergeWeight = damp(this.emergeWeight, 0, 5, dt);
       this.body.position.y = 0;
@@ -222,6 +288,11 @@ export abstract class EnemyModelBase implements EnemyModel {
     }
     this.eatWeight = damp(this.eatWeight, this.eating && this.currentPhase === "walking" ? 1 : 0, this.eating ? 6 : 4, dt);
     if (this.rageTime >= 0 && this.currentPhase !== "dying") this.rageTime += dt;
+    if (this.vaultTime >= 0) {
+      if (this.currentPhase === "dying" || this.currentPhase === "gone") this.vaultTime = -1;
+      else this.vaultTime += dt;
+    }
+    this.staggerLeft = Math.max(0, this.staggerLeft - dt);
     if (this.biteTime >= 0) {
       this.biteTime += dt * this.safeTempo;
       if (this.biteTime >= this.biteDuration) this.biteTime = -1;
@@ -254,6 +325,12 @@ export abstract class EnemyModelBase implements EnemyModel {
       tantrum: this.tantrumDuration,
       sticky: this.sticky,
       tempo: this.safeTempo,
+      vault: this.vaulting ? this.vaultTime : -1,
+      vaultDistance: this.vaultSpan,
+      vaultHeight: this.vaultClear,
+      stagger: this.staggerLeft,
+      staggerTime: this.staggerSeconds,
+      swallowed: this.gulped,
     });
   }
 
@@ -283,6 +360,12 @@ export abstract class EnemyModelBase implements EnemyModel {
         tantrum: this.tantrumDuration,
         sticky: 0,
         tempo: 1,
+        vault: -1,
+        vaultDistance: 0,
+        vaultHeight: 0,
+        stagger: 0,
+        staggerTime: 0,
+        swallowed: false,
       });
     }
   }
@@ -295,4 +378,10 @@ export abstract class EnemyModelBase implements EnemyModel {
   protected onHealthChanged(_now: number, _before: number): void {}
   /** Rage begins (lose the wig, scream...). */
   protected onEnrage(): void {}
+  /** A leap just started (see `vaultTiming`). */
+  protected onVault(): void {}
+  /** Shoved back by a shockwave. */
+  protected onKnockback(): void {}
+  /** Swallowed whole (the defeat pose plays meanwhile, with `frame.swallowed` set). */
+  protected onSwallowed(): void {}
 }

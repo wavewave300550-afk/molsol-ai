@@ -70,6 +70,35 @@ export interface PlantModel {
   // --- Thorny plants (`reflect`) --------------------------------------------------
   /** The spines pricked something that bit the plant: bristle and flash. */
   prick(): void;
+
+  // --- Boomerang shooters (`attack.boomerang`) -------------------------------------
+  /** One of its own boomerang shots came back to it: catch it (a hand-off flourish). */
+  catchShot(): void;
+
+  // --- Devourers (`devour`) ---------------------------------------------------------
+  /**
+   * Lunges at a zombie (world position) to swallow it whole. Returns seconds
+   * until its mouth is over the zombie; the game then pulls the zombie in over
+   * `SWALLOW_PULL` seconds (it flies into `getMouth()`, shrinking), after
+   * which the plant should snap shut and start chewing.
+   */
+  devour(target: Vector3): number;
+  /** Digestion left, 1 (just swallowed) → 0 (done): a swollen, gurgling, drowsy plant that can't fight back. */
+  setDigestion(remaining: number): void;
+  /** Digestion is over: a big burp. Returns seconds until it is ready to swallow again. */
+  burp(): number;
+  /** Where swallowed zombies disappear to (world position). Returns false if the plant has no mouth. */
+  getMouth(position: Vector3): boolean;
+
+  // --- Shy plants (`shield`) --------------------------------------------------------
+  /**
+   * Bitten: it folds up behind a protective shield and sends out a shockwave.
+   * The shield lasts `shield` seconds; then the leaves reopen slowly over
+   * `recover` seconds (fully open = ready to do it again).
+   */
+  shelter(shield: number, recover: number): void;
+  /** A bite bounced off the shield. */
+  shieldHit(): void;
   dispose(): void;
 }
 
@@ -93,6 +122,11 @@ export interface PlantCombatStats {
     readonly projectile?: ProjectileKind;
     /** A sticky shot that slows what it hits (see `SlowEffect`). */
     readonly slow?: SlowEffect;
+    /**
+     * A boomerang shot: it pierces every enemy in its lane on the way out,
+     * turns, and hits each of them again on the way back to the plant.
+     */
+    readonly boomerang?: BoomerangStats;
   };
   /** Thorns: damage dealt back to an enemy each time it bites this plant. */
   readonly reflect?: number;
@@ -101,10 +135,50 @@ export interface PlantCombatStats {
    * comes close, then bursts, damaging every enemy in the 3×3 tiles around it.
    */
   readonly burst?: BurstStats;
+  /**
+   * Swallows one small zombie (`EnemySpecies.swallowable`) that comes close,
+   * then has to digest it, defenceless, before it can swallow again.
+   */
+  readonly devour?: DevourStats;
+  /**
+   * When bitten, folds up behind a shield for a moment and pushes nearby
+   * zombies back with a shockwave, then needs time to recover.
+   */
+  readonly shield?: ShieldStats;
 }
 
 /** How a shot looks in flight and when it lands. */
-export type ProjectileKind = "seed" | "dew";
+export type ProjectileKind = "seed" | "dew" | "samara";
+
+export interface BoomerangStats {
+  /** How far ahead of the plant's tile centre (world X) the shot flies before turning back; also the plant's range. */
+  readonly range: number;
+}
+
+export interface DevourStats {
+  /** A swallowable zombie whose front is this far ahead of the plant's tile centre (world X), or closer, gets swallowed. */
+  readonly range: number;
+  /** Seconds of digestion after a swallow (it can't swallow again, or fight back, meanwhile). */
+  readonly digest: number;
+}
+
+export interface ShieldStats {
+  /** Seconds the shield blocks every bite. */
+  readonly duration: number;
+  /** Seconds from folding up until it can do it again (includes the shield time). */
+  readonly recharge: number;
+  /** How far the shockwave shoves zombies back (world X). */
+  readonly push: number;
+  /** The shockwave reaches zombies whose front is this far ahead of the tile centre (world X), or closer. */
+  readonly reach: number;
+  /** Rows above and below it also reached (0 = its own row only). */
+  readonly rows: number;
+  /** Seconds a shoved zombie staggers before walking again. */
+  readonly stun: number;
+}
+
+/** Seconds a swallowed zombie takes to fly into the devourer's mouth. */
+export const SWALLOW_PULL = 0.4;
 
 /**
  * Sticky slowing. Hits never stack: another hit while an enemy is already

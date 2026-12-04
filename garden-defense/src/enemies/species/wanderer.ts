@@ -949,6 +949,8 @@ export const WANDERER: EnemySpecies = {
     reach: 1.45,
     body: { front: 0.5, back: 0.35, height: 2.6 },
   },
+  // A Devouring Pitcher can swallow it whole.
+  swallowable: true,
   hitVolumes: [new Box3(new Vector3(-0.45, 0, -0.35), new Vector3(0.45, 2.7, 0.9))],
   portrait: {
     camera: new Vector3(2.2, 2.3, 5.4),

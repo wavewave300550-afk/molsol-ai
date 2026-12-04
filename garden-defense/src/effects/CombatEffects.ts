@@ -1,3 +1,4 @@
+import type { ProjectileKind } from "../plants/types.ts";
 import {
   ConeGeometry,
   ExtrudeGeometry,
@@ -120,7 +121,22 @@ export class CombatEffects implements System {
   }
 
   /** A faint droplet left behind a flying shot (juice for seeds, a sticky drip for dew). */
-  trail(at: Vector3, kind: "seed" | "dew" = "seed"): void {
+  trail(at: Vector3, kind: ProjectileKind = "seed"): void {
+    if (kind === "samara") {
+      // A whirling samara sheds the odd fleck of papery wing.
+      if (Math.random() < 0.45) return;
+      this.flakes.emit({
+        position: at,
+        velocity: new Vector3(rand(-0.4, 0.4), rand(-0.3, 0.2), rand(-0.4, 0.4)),
+        color: Math.random() < 0.5 ? 0xe9823a : 0xf2b04e,
+        size: rand(0.035, 0.06),
+        life: rand(0.35, 0.6),
+        gravity: 1.2,
+        drag: 2.5,
+        spin: rand(-12, 12),
+      });
+      return;
+    }
     if (kind === "dew") {
       this.goo.emit({
         position: at,
