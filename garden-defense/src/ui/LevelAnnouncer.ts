@@ -20,6 +20,11 @@ export interface LevelAnnouncerOptions {
   leadTips?: (level: LevelDefinition | null) => string[];
   /** Whether to play the short win/lose fanfare (false when the music plays its own victory or defeat piece). */
   fanfare?: () => boolean;
+  /**
+   * A zombie species arriving: its name and a line about it if this is the
+   * player's first sighting (then it is remembered), else null.
+   */
+  newcomer?: (speciesId: string) => { name: string; line: string } | null;
 }
 
 /** Seconds into a level before its first tip, and between tips. */
@@ -31,8 +36,9 @@ const TIP_MS = 3800;
  * Turns the level's events into the moments the player sees and hears: the
  * level's name as it starts (with its tips during the preparation time),
  * "Here they come!" at the first arrival, a horn and a warning glow on the
- * right edge before every big wave (a stronger one for the final wave), and
- * the instant a level is won (fanfare) or lost (a glow at the house).
+ * right edge before every big wave (a stronger one for the final wave), a
+ * "New zombie!" introduction the first time a new kind of zombie turns up,
+ * and the instant a level is won (fanfare) or lost (a glow at the house).
  */
 export class LevelAnnouncer implements System {
   private readonly o: LevelAnnouncerOptions;
@@ -63,6 +69,12 @@ export class LevelAnnouncer implements System {
           // A quieter cue for ordinary waves (big ones already had their horn).
           play("waveStart", 0.45);
         }
+      }),
+      events.on("enemy:spawned", ({ speciesId }) => {
+        const intro = options.newcomer?.(speciesId);
+        if (!intro) return;
+        banner.show({ kicker: "New zombie!", title: intro.name, sub: intro.line, tone: "warn", ms: 3400 });
+        play("bigWave", 0.5);
       }),
       events.on("wave:incoming", ({ final }) => {
         if (final) {

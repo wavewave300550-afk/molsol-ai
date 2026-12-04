@@ -90,6 +90,54 @@ const SCENES: Record<LevelScene, ScenePalette> = {
       );
     },
   },
+  night: {
+    hillFar: "#4e5f92",
+    hillNear: "#3f6f58",
+    lawn: ["#4f8a4a", "#477f43"],
+    fence: "#dfe6ff",
+    sky: (id) => {
+      let stars = "";
+      const spots = [
+        [14, 10], [30, 26], [52, 8], [66, 34], [84, 16], [102, 30], [122, 8], [138, 22], [192, 12], [184, 40], [10, 40], [46, 46], [114, 46], [92, 4],
+      ] as const;
+      spots.forEach(([x, y], i) => {
+        const r = i % 4 === 0 ? 1.7 : i % 2 ? 0.9 : 1.2;
+        stars += `<circle cx="${x}" cy="${y}" r="${r}" fill="#fffbe8" opacity="${i % 3 ? 0.7 : 1}"/>`;
+      });
+      // A full moon with soft craters, and fireflies over the lawn.
+      return (
+        stars +
+        `<radialGradient id="${id}-moon" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#fff8dc" stop-opacity="0.6"/><stop offset="1" stop-color="#fff8dc" stop-opacity="0"/></radialGradient>
+        <circle cx="160" cy="28" r="30" fill="url(#${id}-moon)"/>
+        <circle cx="160" cy="28" r="12" fill="#fff4cf"/>
+        <circle cx="156" cy="24" r="2.6" fill="#efe0b0"/><circle cx="164" cy="31" r="1.8" fill="#efe0b0"/><circle cx="163" cy="22" r="1.1" fill="#efe0b0"/>
+        <g fill="#f6ff9a"><circle cx="96" cy="74" r="1.3"/><circle cx="122" cy="68" r="1"/><circle cx="58" cy="72" r="1.1"/><circle cx="182" cy="70" r="1.2"/></g>`
+      );
+    },
+  },
+  circus: {
+    hillFar: "#b9dc90",
+    hillNear: "#8fcb6b",
+    lawn: ["#84c75b", "#76bb50"],
+    fence: "#fff8ec",
+    sky: (id) => {
+      // The big top peeking over the hills: red and cream stripes, a pennant on its pole.
+      let stripes = "";
+      for (let i = 0; i < 6; i++) {
+        const x0 = 112 + i * 10;
+        stripes += `<path d="M140 24 L${x0} 62 L${x0 + 10} 62 Z" fill="${i % 2 ? "#fff3dc" : "#e8483f"}"/>`;
+      }
+      return (
+        sun(id, 34, 30, 10, "#ffe45c", "#fff3a8") +
+        cloud(78, 22, 0.9) +
+        `<path d="M140 10v16" stroke="#6b4a2a" stroke-width="1.4"/><path d="M140 10l9 3-9 3z" fill="#ffd23f"/>` +
+        stripes +
+        `<path d="M108 62h64v8h-64z" fill="#c9302a"/><path d="M108 62q4 5 8 0t8 0 8 0 8 0 8 0 8 0 8 0 8 0" fill="#ffd23f" stroke="#c99a2a" stroke-width="0.5"/>` +
+        `<path d="M2 16 Q50 34 100 14" fill="none" stroke="#ffffff" stroke-width="1" opacity="0.9"/>` +
+        [8, 24, 40, 56, 72, 88].map((x, i) => `<path d="M${x - 4} ${17 + Math.sin((i / 5) * Math.PI) * 9}h8l-4 7z" fill="${["#ff6b6b", "#ffd23f", "#4fb3ff", "#9be36d"][i % 4]}"/>`).join("")
+      );
+    },
+  },
 };
 
 /** Positions of the little Wanderers shambling across the lawn (more each level). */
@@ -111,6 +159,39 @@ function wanderer(x: number, y: number, s: number): string {
     <circle cx="-2.6" cy="-9.8" r="1.5" fill="#f6dc3f"/><circle cx="0.9" cy="-10.1" r="1.2" fill="#f6dc3f"/>
     <circle cx="-2.8" cy="-9.6" r="0.6" fill="#251f2e"/><circle cx="0.7" cy="-9.9" r="0.5" fill="#251f2e"/>
     <path d="M-3.4 -13.4c1-1.6 3-2 4.4-.8" fill="none" stroke="#3a4131" stroke-width="1.2" stroke-linecap="round"/>
+  </g>`;
+}
+
+/** The Diva: a big pink wig, a frilly dress and a handbag. */
+function diva(x: number, y: number, s: number): string {
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0" cy="9.5" rx="6.5" ry="1.6" fill="#1d3a16" opacity="0.25"/>
+    <path d="M-2 4 -2.6 9M2 4 2.4 9" stroke="#93ab82" stroke-width="2" stroke-linecap="round"/>
+    <path d="M-6 5.5 -3.6 -4h7.2L6 5.5z" fill="#ff7eb6" stroke="#b83f78" stroke-width="0.8" stroke-linejoin="round"/>
+    <path d="M-6 5.5q1.5 1.6 3 0t3 0 3 0 3 0" fill="none" stroke="#ffffff" stroke-width="0.9"/>
+    <path d="M-3.4 -2.4 -9 -1.8" stroke="#93ab82" stroke-width="1.8" stroke-linecap="round"/>
+    <rect x="-11.6" y="-1.6" width="4" height="3.4" rx="0.8" fill="#9b59d0"/>
+    <circle cx="0" cy="-8.6" r="4.4" fill="#93ab82" stroke="#4d5a45" stroke-width="0.8"/>
+    <path d="M-5.6 -9c-1.4-6 2.6-9.4 6-8.6 4 .6 5.8 4.2 4.6 8.4-1.4-2.6-3-3.6-5-3.6s-4 1.2-5.6 3.8z" fill="#ff5fa2" stroke="#b83f78" stroke-width="0.8"/>
+    <circle cx="-1.8" cy="-8.4" r="1.2" fill="#f6dc3f"/><circle cx="1.2" cy="-8.6" r="1" fill="#f6dc3f"/>
+    <path d="M-1.6 -5.6q1.2.8 2.4 0" fill="none" stroke="#c2185b" stroke-width="0.9" stroke-linecap="round"/>
+  </g>`;
+}
+
+/** The Acrobat: a striped leotard, a curled moustache and huge floppy shoes, mid-leap. */
+function acrobat(x: number, y: number, s: number): string {
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <ellipse cx="0" cy="13" rx="6" ry="1.5" fill="#1d3a16" opacity="0.2"/>
+    <path d="M-2 3 -6 7M2 3 5 8" stroke="#3f63c9" stroke-width="2.4" stroke-linecap="round"/>
+    <ellipse cx="-7.4" cy="7.6" rx="3.4" ry="1.5" fill="#ffd23f" stroke="#a8781a" stroke-width="0.6" transform="rotate(-20 -7.4 7.6)"/>
+    <ellipse cx="6.6" cy="8.8" rx="3.4" ry="1.5" fill="#ffd23f" stroke="#a8781a" stroke-width="0.6" transform="rotate(25 6.6 8.8)"/>
+    <rect x="-4" y="-5" width="8" height="9" rx="3.4" fill="#ffffff" stroke="#8a1f1a" stroke-width="0.8"/>
+    <path d="M-4 -2.6h8M-4 0.4h8M-4 3h8" stroke="#e8483f" stroke-width="1.5"/>
+    <path d="M-3 -3.6 -7.4 -8.4M3 -3.6 7.4 -8.6" stroke="#93ab82" stroke-width="1.9" stroke-linecap="round"/>
+    <circle cx="0" cy="-9.4" r="4.4" fill="#93ab82" stroke="#4d5a45" stroke-width="0.8"/>
+    <path d="M-1.6 -13.2c0-1.6 3.2-1.6 3.2 0z" fill="#3f63c9"/>
+    <circle cx="-1.6" cy="-10" r="1.1" fill="#f6dc3f"/><circle cx="1.4" cy="-10.2" r="1" fill="#f6dc3f"/>
+    <path d="M0 -7.6c-1.2-.8-3-.6-3.8.8-.4-.6-.2-1.6.4-2M0 -7.6c1.2-.8 3-.6 3.8.8.4-.6.2-1.6-.4-2" fill="none" stroke="#2b2118" stroke-width="0.9" stroke-linecap="round"/>
   </g>`;
 }
 
@@ -142,8 +223,9 @@ const DEFENDERS = `
 /**
  * A little painted scene for a level's card: its time of day, rolling hills,
  * the picket fence, the striped lawn with the cottage and a couple of
- * defenders on the left, and as many Wanderers as the level's number
- * shambling in from the right.
+ * defenders on the left, and as many zombies as the level's number (up to
+ * five) shambling in from the right, a Diva or a leaping Acrobat among them
+ * when the level has them.
  */
 export function levelArt(level: LevelDefinition): string {
   const id = `lv-${level.id}`;
@@ -159,8 +241,13 @@ export function levelArt(level: LevelDefinition): string {
   });
   let pickets = "";
   for (let x = 74; x < 204; x += 7) pickets += `<path d="M${x} 85v-7.6l2-2.4 2 2.4V85z"/>`;
+  // The crowd: as many as the level's number (up to five), with a Diva and an Acrobat in the mix when they come.
+  const has = (species: string) => level.waves.some((w) => w.enemies.some((g) => g.species === species));
+  const cast: ((x: number, y: number, s: number) => string)[] = [];
+  if (has("acrobat")) cast.push(acrobat);
+  if (has("diva")) cast.push(diva);
   const visitors = VISITORS.slice(0, Math.max(1, Math.min(VISITORS.length, level.number)))
-    .map(([x, vy, s]) => wanderer(x, vy, s))
+    .map(([x, vy, s], i) => (cast[i] ?? wanderer)(x, i === 0 && cast[0] === acrobat ? vy - 8 : vy, s))
     .join("");
   return `<svg viewBox="0 0 200 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
   <defs>

@@ -4,9 +4,10 @@ import { SystemGroup } from "../src/core/SystemGroup.ts";
 import { EventBus } from "../src/core/EventBus.ts";
 import type { GameEvents, WaveInfo } from "../src/core/events.ts";
 import { createEnemyRegistry } from "../src/enemies/index.ts";
-import { LEVELS, levelById, nextLevel } from "../src/levels/levels.ts";
+import { crowd, LEVELS, levelById, nextLevel } from "../src/levels/levels.ts";
 import { PROGRESS_KEY, ProgressStore } from "../src/levels/ProgressStore.ts";
-import { type LevelDefinition, levelEnemyCount } from "../src/levels/types.ts";
+import { type LevelDefinition, levelEnemyCount, levelSpeciesCount } from "../src/levels/types.ts";
+import { createPlantRegistry } from "../src/plants/index.ts";
 import { WARNING_TIME, WaveDirector } from "../src/levels/WaveDirector.ts";
 import { memoryStorage, seeded } from "./support/autoplay.ts";
 
@@ -14,22 +15,49 @@ import { memoryStorage, seeded } from "./support/autoplay.ts";
 // Level definitions
 // ---------------------------------------------------------------------------
 
-test("there are five levels, numbered in order with unique ids", () => {
-  assert.equal(LEVELS.length, 5);
+test("there are fifteen levels, numbered in order with unique ids", () => {
+  assert.equal(LEVELS.length, 15);
   assert.deepEqual(
     LEVELS.map((l) => l.number),
-    [1, 2, 3, 4, 5],
+    Array.from({ length: 15 }, (_, i) => i + 1),
   );
-  assert.equal(new Set(LEVELS.map((l) => l.id)).size, LEVELS.length);
+  assert.deepEqual(
+    LEVELS.map((l) => l.id),
+    Array.from({ length: 15 }, (_, i) => `level-${i + 1}`),
+    "ids stay stable for save data",
+  );
+  assert.equal(new Set(LEVELS.map((l) => l.name)).size, LEVELS.length, "every level has its own name");
   assert.equal(levelById("level-3")?.name, LEVELS[2]!.name);
   assert.equal(nextLevel("level-4")?.id, "level-5");
-  assert.equal(nextLevel("level-5"), undefined);
+  assert.equal(nextLevel("level-5")?.id, "level-6");
+  assert.equal(nextLevel("level-14")?.id, "level-15");
+  assert.equal(nextLevel("level-15"), undefined);
   assert.equal(levelById("nope"), undefined);
 });
 
+/** Waves whose arrivals are steered into a few lanes. */
+const focused = (level: LevelDefinition) => new Set(level.waves.flatMap((w, i) => (w.enemies.some((g) => g.rows) ? [i + 1] : [])));
+
 test("every level is well formed", () => {
   const enemies = createEnemyRegistry();
+  const plants = createPlantRegistry();
+  const earned = new Set(["seed-blaster", "lantern-bloom"]);
   for (const level of LEVELS) {
+    // Rosters and ready-made gardens only use plants that exist and have been earned by then.
+    for (const id of level.roster ?? []) {
+      assert.ok(plants.get(id), `${level.id}: roster plant ${id} exists`);
+      assert.ok(earned.has(id), `${level.id}: roster plant ${id} is earned before the level`);
+    }
+    if (level.roster) assert.ok(level.roster.length >= 4, `${level.id}: a roster still leaves plenty of choice`);
+    const cells = new Set<string>();
+    for (const p of level.preset ?? []) {
+      assert.ok(plants.get(p.species), `${level.id}: preset ${p.species} exists`);
+      assert.ok(p.row >= 0 && p.row < 5 && p.col >= 0 && p.col < 9, `${level.id}: preset on the lawn`);
+      assert.ok(!cells.has(`${p.row},${p.col}`), `${level.id}: one preset plant per tile`);
+      cells.add(`${p.row},${p.col}`);
+    }
+    if (level.rule) assert.ok(level.rule.length <= 18, `${level.id}: the rule fits its ribbon ("${level.rule}")`);
+    if (level.reward) earned.add(level.reward);
     assert.ok(level.name.length > 0 && level.tagline.length > 0, level.id);
     assert.ok(level.prep >= 20, `${level.id}: at least 20 s to prepare`);
     assert.ok(level.startingEnergy >= 50, `${level.id}: can plant something at once`);
@@ -44,7 +72,13 @@ test("every level is well formed", () => {
     for (const [i, wave] of level.waves.entries()) {
       const count = wave.enemies.reduce((n, g) => n + g.count, 0);
       assert.ok(count > 0, `${level.id} wave ${i + 1} sends someone`);
-      for (const group of wave.enemies) assert.ok(enemies.get(group.species), `${group.species} exists`);
+      for (const group of wave.enemies) {
+        assert.ok(enemies.get(group.species), `${group.species} exists`);
+        if (group.rows) {
+          assert.ok(group.rows.length >= 1 && group.rows.every((r) => Number.isInteger(r) && r >= 0 && r < 5), `${level.id}: valid lanes`);
+          if (wave.big) assert.ok(group.rows.length >= 2, `${level.id}: a big wave is never crammed into one lane`);
+        }
+      }
       const [start, end] = wave.spacing;
       assert.ok(start >= end && end >= 0, `${level.id} wave ${i + 1}: arrivals speed up, never slow down`);
       if (i > 0) assert.ok(wave.delay >= 8, `${level.id} wave ${i + 1}: a calm spell before it`);
@@ -54,10 +88,11 @@ test("every level is well formed", () => {
   }
 });
 
-test("difficulty ramps up level by level", () => {
-  const totals = LEVELS.map(levelEnemyCount);
-  const bigs = LEVELS.map((l) => l.waves.filter((w) => w.big).length);
-  for (let i = 1; i < LEVELS.length; i++) {
+test("the first five levels ramp up step by step", () => {
+  const opening = LEVELS.slice(0, 5);
+  const totals = opening.map(levelEnemyCount);
+  const bigs = opening.map((l) => l.waves.filter((w) => w.big).length);
+  for (let i = 1; i < opening.length; i++) {
     const [a, b] = [LEVELS[i - 1]!, LEVELS[i]!];
     assert.ok(totals[i]! > totals[i - 1]!, `${b.id} sends more zombies than ${a.id}`);
     assert.ok(bigs[i]! >= bigs[i - 1]!, `${b.id} has at least as many big waves`);
@@ -66,6 +101,77 @@ test("difficulty ramps up level by level", () => {
     assert.ok(b.sky.interval >= a.sky.interval, `${b.id}: sky buds no faster`);
   }
   assert.deepEqual(totals, [11, 23, 35, 49, 71]);
+});
+
+test("the later levels each ask for a different plan, building up to the finale", () => {
+  const later = LEVELS.slice(5);
+  // Every level from 6 on has its own twist.
+  assert.ok(later.every((l) => l.rule), "each has a rule on its card");
+  assert.equal(new Set(later.map((l) => l.rule)).size, later.length, "and no two share one");
+  // The Acrobat arrives in level 6 and not before; Divas from level 3.
+  const acrobats = LEVELS.map((l) => levelSpeciesCount(l, "acrobat"));
+  assert.ok(acrobats.slice(0, 5).every((n) => n === 0));
+  assert.ok(acrobats.slice(5).every((n) => n > 0), "then he's in every level");
+  assert.ok(acrobats[5]! <= 12, "introduced gently");
+  // Some levels are about who comes rather than how many.
+  const share = (l: LevelDefinition, species: string) => levelSpeciesCount(l, species) / levelEnemyCount(l);
+  assert.ok(LEVELS.some((l) => share(l, "acrobat") > 0.5), "an Acrobat level");
+  assert.ok(LEVELS.some((l) => share(l, "diva") > 0.3), "a Diva level");
+  assert.ok(LEVELS.some((l) => l.roster && !l.roster.includes("lantern-bloom")), "a level without Lanterns");
+  assert.ok(LEVELS.some((l) => l.roster && !l.roster.includes("seed-blaster")), "a level without Seed Blasters");
+  assert.ok(LEVELS.some((l) => (l.preset?.length ?? 0) > 0), "a ready-made garden");
+  assert.ok(LEVELS.filter((l) => focused(l).size > 0).length >= 2, "levels that funnel the crowd into a few lanes");
+  // Not just bigger: the middle of the campaign is no bigger than its end, and the finale is the biggest of all.
+  const totals = LEVELS.map(levelEnemyCount);
+  const finale = LEVELS.at(-1)!;
+  assert.equal(Math.max(...totals), levelEnemyCount(finale));
+  assert.ok(LEVELS.every((l) => l === finale || l.waves.filter((w) => w.big).length <= finale.waves.filter((w) => w.big).length));
+  assert.ok(totals.slice(5, 13).every((n) => n < 90), "levels 6–13 are about tactics, not sheer numbers");
+});
+
+test("a crowd mixes its special zombies in evenly, never leading with one", () => {
+  const order = (groups: ReturnType<typeof crowd>) => groups.flatMap((g) => Array.from({ length: g.count }, () => g.species));
+  for (const [wanderers, specials] of [
+    [8, { acrobat: 4, diva: 1 }],
+    [6, { diva: 5, acrobat: 1 }],
+    [4, { acrobat: 6 }],
+    [3, {}],
+    [10, { acrobat: 2 }],
+  ] as const) {
+    const list = order(crowd(wanderers, specials));
+    const want = wanderers + Object.values(specials).reduce((a: number, b: number) => a + b, 0);
+    assert.equal(list.length, want);
+    assert.equal(list.filter((s) => s === "wanderer").length, wanderers);
+    for (const [species, n] of Object.entries(specials)) assert.equal(list.filter((s) => s === species).length, n);
+    if (wanderers > 0) assert.equal(list[0], "wanderer", "a Wanderer leads");
+    const extras = want - wanderers;
+    if (extras <= wanderers) {
+      for (let i = 1; i < list.length; i++) assert.ok(!(list[i] !== "wanderer" && list[i - 1] !== "wanderer"), `no two specials back to back: ${list.join(",")}`);
+    }
+  }
+});
+
+test("a group aimed at a few lanes only arrives in those lanes", () => {
+  const level: LevelDefinition = {
+    ...LEVELS[0]!,
+    prep: 1,
+    waves: [
+      { delay: 0, enemies: [{ species: "wanderer", count: 6, rows: [1, 3] }], spacing: [2, 2] },
+      { delay: 8, enemies: [{ species: "wanderer", count: 3, rows: [4] }, { species: "wanderer", count: 4 }], spacing: [1, 1], big: true },
+    ],
+  };
+  const d = directed(5);
+  d.director.start(level);
+  d.step(200);
+  assert.equal(d.arrivals.length, 13);
+  const first = d.arrivals.filter((a) => a.wave === 1);
+  assert.ok(first.every((a) => a.row === 1 || a.row === 3), `wave 1 lanes ${first.map((a) => a.row).join(",")}`);
+  assert.ok(first.some((a) => a.row === 1) && first.some((a) => a.row === 3), "both lanes used");
+  const second = d.arrivals.filter((a) => a.wave === 2);
+  assert.deepEqual(second.slice(0, 3).map((a) => a.row), [4, 4, 4]);
+  // A single lane still respects the lane gap.
+  for (let i = 1; i < 3; i++) assert.ok(second[i]!.t - second[i - 1]!.t >= 2.6 - 0.05);
+  assert.ok(new Set(second.slice(3).map((a) => a.row)).size >= 3, "then anywhere");
 });
 
 // ---------------------------------------------------------------------------
@@ -195,6 +301,8 @@ test("waves get closer together and busier as a level goes on", () => {
 
 test("arrivals are spread fairly: every lane is used, never two in one lane too close together", () => {
   for (const level of LEVELS) {
+    // Waves funnelled into a few lanes are uneven on purpose: only the gap rules apply to them.
+    const steered = focused(level);
     for (const seed of [1, 2, 3, 4]) {
       const d = directed(seed);
       d.director.start(level);
@@ -209,6 +317,10 @@ test("arrivals are spread fairly: every lane is used, never two in one lane too 
           const gap = a.t - before.t;
           assert.ok(gap >= (a.big ? 2.6 : 4) - 0.05, `${level.id} seed ${seed}: lane ${a.row} refilled after only ${gap.toFixed(2)} s`);
         }
+      }
+      if (steered.size > 0) {
+        assert.ok(perRow.every((n) => n > 0), `${level.id}: over the whole level, every lane sees zombies`);
+        continue;
       }
       const total = d.arrivals.length;
       if (total >= 20) {
@@ -338,7 +450,7 @@ test("a fresh save opens only level 1", () => {
   const store = new ProgressStore(IDS, memoryStorage());
   assert.deepEqual(
     IDS.map((id) => store.isUnlocked(id)),
-    [true, false, false, false, false],
+    IDS.map((_, i) => i === 0),
   );
   assert.equal(store.completedCount, 0);
   assert.equal(store.totalStars, 0);
@@ -364,7 +476,18 @@ test("winning a level opens the next one and remembers the best flowers", () => 
   assert.equal(store.highestUnlocked, "level-2");
   // The last level opens nothing.
   store.unlockAll();
-  assert.deepEqual(store.recordWin("level-5", 3).unlocked, null);
+  assert.deepEqual(store.recordWin("level-15", 3).unlocked, null);
+});
+
+test("a save from the five-level campaign carries over: level 6 opens right away", () => {
+  const storage = memoryStorage();
+  const old = new ProgressStore(IDS.slice(0, 5), storage);
+  for (const id of IDS.slice(0, 5)) old.recordWin(id, 3);
+  const store = new ProgressStore(IDS, storage);
+  assert.equal(store.completedCount, 5);
+  assert.ok(store.isUnlocked("level-6"));
+  assert.ok(!store.isUnlocked("level-7"));
+  assert.equal(store.highestUnlocked, "level-6");
 });
 
 test("progress survives a reload, and a reset forgets it", () => {

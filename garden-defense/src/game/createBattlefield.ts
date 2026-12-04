@@ -236,6 +236,8 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
       buds.reset({ interval: sky.interval, firstDelay: sky.firstDelay });
       bank.reset(level ? level.startingEnergy : ECONOMY_CONFIG.startingEnergy);
       director.reset();
+      // Some levels start with a garden already growing.
+      for (const p of level?.preset ?? []) plants.plant(p.species, { row: p.row, col: p.col }, { animate: false, quiet: true });
       // In a level, reaching the house is a defeat: the intruder keeps going for the door.
       enemies.sinkAtHouse = !level;
       startedAt = group.elapsed;

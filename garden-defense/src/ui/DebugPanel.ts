@@ -7,6 +7,8 @@ export interface DebugPanelOptions {
   spawnAll: () => void;
   /** Spawns a Diva in a random lane (D). */
   spawnDiva?: () => void;
+  /** Spawns an Acrobat in a random lane (A). */
+  spawnAcrobat?: () => void;
   /** Adds Bloom Energy (E). */
   energy: () => void;
   /** Ends the current calm spell or preparation (N). */
@@ -42,6 +44,7 @@ export class DebugPanel implements System {
       <button type="button" class="dev-btn" data-act="spawn" title="Spawn a zombie in a random lane (Z)">Zombie</button>
       <button type="button" class="dev-btn dev-btn-alt" data-act="spawnAll" title="A zombie in every lane (Shift+Z)">All lanes</button>
       ${o.spawnDiva ? `<button type="button" class="dev-btn dev-btn-diva" data-act="spawnDiva" title="Spawn a Diva in a random lane (D)">Diva</button>` : ""}
+      ${o.spawnAcrobat ? `<button type="button" class="dev-btn dev-btn-acrobat" data-act="spawnAcrobat" title="Spawn an Acrobat in a random lane (A)">Acrobat</button>` : ""}
       <button type="button" class="dev-btn" data-act="energy" title="Add 100 Bloom Energy (E)">+100</button>
       <button type="button" class="dev-btn dev-btn-alt" data-act="skip" title="Skip to the next wave (N)">Skip</button>
       <button type="button" class="dev-btn dev-btn-good" data-act="win" title="Win this level now">Win</button>
@@ -53,6 +56,7 @@ export class DebugPanel implements System {
       spawn: o.spawn,
       spawnAll: o.spawnAll,
       spawnDiva: () => o.spawnDiva?.(),
+      spawnAcrobat: () => o.spawnAcrobat?.(),
       energy: o.energy,
       skip: o.skip,
       win: o.win,
@@ -73,6 +77,7 @@ export class DebugPanel implements System {
           if (e.shiftKey) o.spawnAll();
           else o.spawn();
         } else if (e.code === "KeyD") o.spawnDiva?.();
+        else if (e.code === "KeyA") o.spawnAcrobat?.();
         else if (e.code === "KeyE") o.energy();
         else if (e.code === "KeyN") o.skip();
       },

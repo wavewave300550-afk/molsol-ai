@@ -10,20 +10,33 @@ import { GridModel } from "../src/grid/GridModel.ts";
 import { LEVELS } from "../src/levels/levels.ts";
 import { PROGRESS_KEY, ProgressStore } from "../src/levels/ProgressStore.ts";
 import type { LevelDefinition } from "../src/levels/types.ts";
-import { isPlantUnlocked, STARTER_PLANTS, unlockedPlants } from "../src/levels/unlocks.ts";
+import { isPlantUnlocked, levelRoster, STARTER_PLANTS, unlockedPlants } from "../src/levels/unlocks.ts";
 import { createPlantRegistry } from "../src/plants/index.ts";
 import { PlantPlacement } from "../src/plants/PlantPlacement.ts";
 import { type PlacedPlant, PlantSystem } from "../src/plants/PlantSystem.ts";
 import { createTestGame, memoryStorage } from "./support/autoplay.ts";
 
 const ids = LEVELS.map((l) => l.id);
-const ALL = ["seed-blaster", "lantern-bloom", "thorn-bastion", "burst-balsam", "sticky-dew"].map((id) => ({ id }));
+const ALL = [
+  "seed-blaster",
+  "lantern-bloom",
+  "thorn-bastion",
+  "burst-balsam",
+  "sticky-dew",
+  "maple-cyclone",
+  "shy-mimosa",
+  "devouring-pitcher",
+].map((id) => ({ id }));
 
-test("the campaign hands out one new plant for each of its first three levels", () => {
+test("the campaign hands out one new plant for each of its first six levels", () => {
   const rewards = LEVELS.map((l) => l.reward ?? null);
-  assert.deepEqual(rewards.slice(0, 3), ["thorn-bastion", "burst-balsam", "sticky-dew"]);
-  assert.ok(rewards.slice(3).every((r) => r === null), "the last levels are for using them all");
+  assert.deepEqual(rewards.slice(0, 6), ["thorn-bastion", "burst-balsam", "sticky-dew", "maple-cyclone", "shy-mimosa", "devouring-pitcher"]);
+  assert.ok(rewards.slice(6).every((r) => r === null), "the later levels are for using them all");
   for (const id of STARTER_PLANTS) assert.ok(!rewards.includes(id), `${id} is a starter, not a reward`);
+  // Every plant in the game is either a starter or some level's reward.
+  for (const species of createPlantRegistry().list()) {
+    assert.ok(STARTER_PLANTS.includes(species.id) || rewards.includes(species.id), `${species.id} can be earned`);
+  }
 });
 
 test("plants unlock as their levels are won, and stay unlocked", () => {
@@ -35,15 +48,61 @@ test("plants unlock as their levels are won, and stay unlocked", () => {
   assert.deepEqual(names(), ["seed-blaster", "lantern-bloom", "thorn-bastion"]);
   progress.recordWin("level-2", 3);
   progress.recordWin("level-3", 1);
-  assert.deepEqual(names(), ALL.map((p) => p.id), "all five after level 3");
+  assert.deepEqual(names(), ALL.slice(0, 5).map((p) => p.id), "five after level 3");
+  progress.recordWin("level-4", 2);
+  assert.ok(names().includes("maple-cyclone"));
+  progress.recordWin("level-5", 2);
+  assert.ok(names().includes("shy-mimosa") && !names().includes("devouring-pitcher"));
+  progress.recordWin("level-6", 3);
+  assert.deepEqual(names(), ALL.map((p) => p.id), "all eight after level 6");
   // Kept between visits.
   const again = new ProgressStore(ids, storage);
   assert.ok(isPlantUnlocked("sticky-dew", LEVELS, again));
+  assert.ok(isPlantUnlocked("devouring-pitcher", LEVELS, again));
   // A plant no level offers is never locked away; the debug unlock opens everything.
   assert.ok(isPlantUnlocked("mystery-fern", LEVELS, new ProgressStore(ids, memoryStorage())));
   const debug = new ProgressStore(ids, memoryStorage());
   debug.unlockAll();
-  assert.equal(unlockedPlants(ALL, LEVELS, debug).length, 5);
+  assert.equal(unlockedPlants(ALL, LEVELS, debug).length, ALL.length);
+});
+
+test("a level with its own roster narrows the seeds to it (still only plants earned)", () => {
+  const progress = new ProgressStore(ids, memoryStorage());
+  for (const id of ids.slice(0, 11)) progress.recordWin(id, 3);
+  const lightsOut = LEVELS.find((l) => l.roster && !l.roster.includes("lantern-bloom"))!;
+  const seedless = LEVELS.find((l) => l.roster && !l.roster.includes("seed-blaster"))!;
+  const roster = (level: LevelDefinition | null) => levelRoster(ALL, LEVELS, progress, level).map((p) => p.id);
+  assert.deepEqual(roster(null), ALL.map((p) => p.id), "no level: everything earned");
+  assert.ok(!roster(lightsOut).includes("lantern-bloom") && roster(lightsOut).includes("seed-blaster"));
+  assert.ok(!roster(seedless).includes("seed-blaster") && roster(seedless).includes("maple-cyclone"));
+  assert.deepEqual(roster(LEVELS[6]!), ALL.map((p) => p.id), "an ordinary level: everything earned");
+  // A roster never hands out a plant that hasn't been earned yet.
+  const fresh = new ProgressStore(ids, memoryStorage());
+  assert.deepEqual(levelRoster(ALL, LEVELS, fresh, lightsOut).map((p) => p.id), ["seed-blaster"]);
+});
+
+test("a ready-made garden is in the ground at the start (and again after a restart), free and quiet", () => {
+  const g = createTestGame();
+  g.progress.unlockAll();
+  const level = LEVELS.find((l) => (l.preset?.length ?? 0) > 0)!;
+  const placed: string[] = [];
+  g.events.on("plant:placed", ({ speciesId }) => placed.push(speciesId));
+  assert.ok(g.session.start(level.id));
+  const plants = () => g.field.plants.plants.map((p) => `${p.species.id}@${p.tile.row},${p.tile.col}`).sort();
+  const want = level.preset!.map((p) => `${p.species}@${p.row},${p.col}`).sort();
+  assert.deepEqual(plants(), want);
+  assert.equal(g.field.bank.balance, level.startingEnergy, "they cost nothing");
+  assert.deepEqual(placed, [], "no planting fanfare");
+  assert.ok(g.field.plants.plants.every((p) => p.model.ready), "fully grown");
+  // Dig one up, restart: the garden is back as it was.
+  g.field.plants.uproot(g.field.plants.plants[0]!.tile);
+  g.step(1);
+  assert.ok(g.session.restart());
+  assert.deepEqual(plants(), want);
+  // The next level starts from a bare lawn again.
+  const other = LEVELS[LEVELS.indexOf(level) + 1]!;
+  assert.ok(g.session.start(other.id));
+  assert.equal(g.field.plants.plants.length, (other.preset ?? []).length);
 });
 
 test("plants the player has met are remembered (for the New! ribbon), and bad save data is ignored", () => {

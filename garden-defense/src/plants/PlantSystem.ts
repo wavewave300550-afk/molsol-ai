@@ -104,7 +104,7 @@ export class PlantSystem implements System {
     return Math.atan2(-(target.z - center.z), target.x - center.x) || 0; // no -0
   }
 
-  plant(speciesId: string, cell: CellCoord, options: { animate?: boolean } = {}): PlantResult {
+  plant(speciesId: string, cell: CellCoord, options: { animate?: boolean; quiet?: boolean } = {}): PlantResult {
     const reason = this.check(speciesId, cell);
     if (reason) {
       const tile = this.o.layout.inBounds(cell) ? this.o.grid.tile(cell) : null;
@@ -133,7 +133,8 @@ export class PlantSystem implements System {
       model.settle();
     }
     this.o.requestShadowUpdate?.();
-    this.o.events.emit("plant:placed", { tile, speciesId });
+    // A level's ready-made garden goes in quietly (no planting fanfare).
+    if (!options.quiet) this.o.events.emit("plant:placed", { tile, speciesId });
     return { ok: true, plant };
   }
 

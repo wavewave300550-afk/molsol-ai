@@ -120,7 +120,12 @@ export interface BotProfile {
   readonly blastersPerRow: number;
   /** Seconds between decisions (one purchase at most per decision). */
   readonly think: number;
-  /** Uses the earned plants: Thorn Bastions in front, Sticky Dew per row, Burst Balsams on crowds. */
+  /**
+   * Uses the earned plants: Thorn Bastions (or Shy Mimosas) in front, Sticky
+   * Dew and a Maple Cyclone per row, Burst Balsams on crowds, Pitchers where
+   * small zombies stream in, and a cheap decoy for Acrobats to waste their
+   * leap on.
+   */
   readonly tactics: boolean;
 }
 
@@ -159,6 +164,13 @@ const BLASTER = "seed-blaster";
 const THORN = "thorn-bastion";
 const BALSAM = "burst-balsam";
 const DEW = "sticky-dew";
+const MAPLE = "maple-cyclone";
+const MIMOSA = "shy-mimosa";
+const PITCHER = "devouring-pitcher";
+/** Pitchers stand just behind the wall; a Maple sits with the Lanterns; a decoy at the far edge. */
+const PITCHER_COLS = [5, 4];
+const MAPLE_COLS = [1, 2, 0, 3];
+const DECOY_COL = 8;
 /** Thorn Bastions stand in front of the Blasters; one Sticky Dew per row sits among them. */
 const THORN_COLS = [6, 7];
 const DEW_COLS = [3, 2, 4];
@@ -185,12 +197,19 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
   if (!session.start(level.id)) throw new Error(`Level ${level.id} is locked`);
 
   const living = (id: string) => plants.plants.filter((p) => p.species.id === id && plants.isAlive(p));
-  // Only plants the campaign has handed out by now (and that exist in this build).
-  const has = (id: string) => game.plantRegistry.get(id) !== undefined && isPlantUnlocked(id, game.levels, game.progress);
+  // Only plants the campaign has handed out by now (and that exist in this build), and the level allows.
+  const has = (id: string) =>
+    game.plantRegistry.get(id) !== undefined && isPlantUnlocked(id, game.levels, game.progress) && (!level.roster || level.roster.includes(id));
   const tactics = profile.tactics;
   const canThorn = tactics && has(THORN);
   const canBalsam = tactics && has(BALSAM);
   const canDew = tactics && has(DEW);
+  const canMaple = tactics && has(MAPLE);
+  const canMimosa = tactics && has(MIMOSA);
+  const canPitcher = tactics && has(PITCHER);
+  // The main shooter: Seed Blasters, or Maples on a day without them.
+  const SHOOTER = has(BLASTER) ? BLASTER : has(MAPLE) ? MAPLE : DEW;
+  const lanternGoal = has(LANTERN) ? profile.lanterns : 0;
   const tryBuy = (id: string, cell: { row: number; col: number }) => plants.at(cell) === null && shop.check(id) === null && shop.buy(id, cell).ok;
   const { tileSize } = game.layout;
   const minX = game.layout.bounds.minX;
@@ -224,10 +243,11 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
     }
     // One purchase per decision, most urgent first.
     const active = enemies.enemies.filter((e) => enemies.isActive(e));
-    const blasters = living(BLASTER);
-    const guards = (row: number) => blasters.filter((p) => p.tile.row === row).length;
+    const shooters = [...living(SHOOTER), ...(SHOOTER === MAPLE ? [] : living(MAPLE))];
+    const guards = (row: number) => shooters.filter((p) => p.tile.row === row).length;
     // A Diva counts double: she is tougher, and once her wig is off she charges.
     const threat = (e: (typeof active)[number]) => (e.species.id === "diva" ? 2 : 1);
+    const rowHas = (id: string, row: number) => living(id).some((p) => p.tile.row === row);
     const zombies = (row: number) => active.reduce((n, e) => n + (e.row === row ? threat(e) : 0), 0);
     // A row needs a Blaster for every two zombies in it (one can't stop a crowd in time).
     const rowsInNeed = [...new Set(active.sort((a, b) => a.x - b.x).map((e) => e.row))].filter((row) => guards(row) < Math.ceil(zombies(row) / 2));
@@ -237,18 +257,36 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
       if (target && tryBuy(BALSAM, target)) return;
     }
     if (rowsInNeed.length > 0) {
-      for (const row of rowsInNeed) for (const col of BLASTER_COLS) if (tryBuy(BLASTER, { row, col })) return;
+      for (const row of rowsInNeed) for (const col of BLASTER_COLS) if (tryBuy(SHOOTER, { row, col })) return;
       return; // save up for it
     }
-    // A guarded row with a zombie on the way gets a thorny wall in front of its Blasters.
-    if (canThorn && living(LANTERN).length >= Math.min(4, profile.lanterns)) {
-      const walls = living(THORN);
-      for (const row of [...new Set(active.map((e) => e.row))]) {
-        if (guards(row) === 0 || walls.some((w) => w.tile.row === row)) continue;
-        for (const col of THORN_COLS) if (tryBuy(THORN, { row, col })) return;
+    // An Acrobat on his way to a row with no decoy: give him something cheap to jump over first.
+    if (tactics && has(LANTERN)) {
+      for (const e of active) {
+        // Only while there's still time to plant it before he gets there.
+        if (!e.species.vault || e.vaulted || e.x < minX + tileSize * (DECOY_COL + 0.5) + 2.2) continue;
+        const front = plants.plants.filter((p) => p.tile.row === e.row && plants.isAlive(p)).reduce((m, p) => Math.max(m, p.tile.col), -1);
+        if (front >= DECOY_COL - 1 || front < 0) continue;
+        if (tryBuy(LANTERN, { row: e.row, col: DECOY_COL })) return;
       }
     }
-    if (living(LANTERN).length < profile.lanterns) {
+    // A Pitcher in each row small zombies keep coming down (behind the wall, if any).
+    if (canPitcher && living(LANTERN).length >= Math.min(4, lanternGoal)) {
+      for (const row of [...new Set(active.filter((e) => e.species.swallowable).map((e) => e.row))]) {
+        if (guards(row) === 0 || rowHas(PITCHER, row)) continue;
+        for (const col of PITCHER_COLS) if (tryBuy(PITCHER, { row, col })) return;
+      }
+    }
+    // A guarded row with a zombie on the way gets a thorny wall in front of its Blasters.
+    // (A Shy Mimosa if the Thorn Bastion's card is still regrowing.)
+    if ((canThorn || canMimosa) && living(LANTERN).length >= Math.min(4, lanternGoal)) {
+      const walls = [...living(THORN), ...living(MIMOSA)];
+      for (const row of [...new Set(active.map((e) => e.row))]) {
+        if (guards(row) === 0 || walls.some((w) => w.tile.row === row)) continue;
+        for (const col of THORN_COLS) if ((canThorn && tryBuy(THORN, { row, col })) || (canMimosa && tryBuy(MIMOSA, { row, col }))) return;
+      }
+    }
+    if (living(LANTERN).length < lanternGoal) {
       for (const spot of LANTERN_SPOTS) if (tryBuy(LANTERN, spot)) return;
       return; // wait for the Lantern card (or the energy)
     }
@@ -263,10 +301,18 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
         return;
       }
     }
+    // A Maple Cyclone in each busy row: its seeds cut through the whole queue.
+    if (canMaple && SHOOTER !== MAPLE && rows.every((row) => guards(row) >= 1)) {
+      for (const row of rows) {
+        if (rowHas(MAPLE, row) || zombies(row) < 1) continue;
+        for (const col of MAPLE_COLS) if (tryBuy(MAPLE, { row, col })) return;
+        return;
+      }
+    }
     for (let want = 1; want <= profile.blastersPerRow; want++) {
       for (const row of rows) {
         if (guards(row) >= want) continue;
-        for (const col of BLASTER_COLS) if (tryBuy(BLASTER, { row, col })) return;
+        for (const col of BLASTER_COLS) if (tryBuy(SHOOTER, { row, col })) return;
         return;
       }
     }

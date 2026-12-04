@@ -19,7 +19,7 @@ import { TileMarkers } from "./grid/TileMarkers.ts";
 import { TileRipple } from "./grid/TileRipple.ts";
 import { LEVELS } from "./levels/levels.ts";
 import { ProgressStore } from "./levels/ProgressStore.ts";
-import { STARTER_PLANTS, unlockedPlants } from "./levels/unlocks.ts";
+import { levelRoster, STARTER_PLANTS } from "./levels/unlocks.ts";
 import { createPlantRegistry } from "./plants/index.ts";
 import { PlantPlacement } from "./plants/PlantPlacement.ts";
 import type { PlacedPlant } from "./plants/PlantSystem.ts";
@@ -45,6 +45,12 @@ import { WaveMeter } from "./ui/WaveMeter.ts";
 import { CURB_OUTER, createEnvironment } from "./world/Environment.ts";
 
 /** Local storage if the browser lets us use it (private modes may not). */
+/** How a new kind of zombie is introduced the first time it shows up. */
+const ZOMBIE_INTROS: Record<string, string> = {
+  diva: "Tougher than a Wanderer, and furious once her wig flies off!",
+  acrobat: "He leaps right over the first plant in his way!",
+};
+
 function safeStorage(): Storage | null {
   try {
     const storage = window.localStorage;
@@ -233,7 +239,7 @@ function boot(container: HTMLElement) {
   // The seeds the player has earned so far; a plant met for the first time wears a "New!" ribbon.
   const freshPlants = (roster: readonly string[]) => roster.filter((id) => !STARTER_PLANTS.includes(id) && !progress.hasSeen(id));
   const refreshRoster = () => {
-    const roster = unlockedPlants(registry.list(), LEVELS, progress).map((s) => s.id);
+    const roster = levelRoster(registry.list(), LEVELS, progress, session.level).map((s) => s.id);
     tray.setRoster(roster, new Set(freshPlants(roster)));
     seeds.setRoster(roster);
     return roster;
@@ -275,6 +281,14 @@ function boot(container: HTMLElement) {
       tip: (text, ms) => hud.tip(text, ms),
       // The music's own victory and defeat pieces take over from the short fanfares when it can be heard.
       fanfare: () => !gameAudio.musicPlayer || audio.musicVolume < 0.05,
+      // A new kind of zombie gets a proper introduction the first time it turns up.
+      newcomer: (speciesId) => {
+        const key = `zombie:${speciesId}`;
+        const species = enemyRegistry.get(speciesId);
+        if (speciesId === "wanderer" || !species || progress.hasSeen(key)) return null;
+        progress.markSeen(key);
+        return { name: species.name, line: ZOMBIE_INTROS[speciesId] ?? species.blurb };
+      },
       // A plant just earned gets introduced before the level's own tips.
       leadTips: () =>
         freshPlants(seeds.available).map((id) => {
@@ -378,6 +392,7 @@ function boot(container: HTMLElement) {
         spawn: () => playing() && enemies.spawn("wanderer"),
         spawnAll: () => playing() && enemies.spawnEveryLane("wanderer"),
         spawnDiva: () => playing() && enemyRegistry.get("diva") && enemies.spawn("diva"),
+        spawnAcrobat: () => playing() && enemyRegistry.get("acrobat") && enemies.spawn("acrobat"),
         energy: () => playing() && bank.earn(100, "grant"),
         skip: () => director.hurry(),
         win: () => session.forceWin(),
@@ -515,6 +530,7 @@ function boot(container: HTMLElement) {
   (window as unknown as { sproutSiege: typeof handle }).sproutSiege = handle;
   return handle;
 }
+
 
 const container = document.getElementById("app");
 if (!container) throw new Error("Missing #app container");

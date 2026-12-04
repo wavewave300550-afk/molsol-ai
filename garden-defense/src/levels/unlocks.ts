@@ -26,3 +26,17 @@ export function isPlantUnlocked(speciesId: string, levels: readonly LevelDefinit
 export function unlockedPlants<T extends { readonly id: string }>(species: readonly T[], levels: readonly LevelDefinition[], progress: Progress): T[] {
   return species.filter((s) => isPlantUnlocked(s.id, levels, progress));
 }
+
+/**
+ * The seeds the player may use in a level: every plant earned, narrowed to
+ * the level's own roster if it has one (kept in catalogue order).
+ */
+export function levelRoster<T extends { readonly id: string }>(
+  species: readonly T[],
+  levels: readonly LevelDefinition[],
+  progress: Progress,
+  level: LevelDefinition | null,
+): T[] {
+  const earned = unlockedPlants(species, levels, progress);
+  return level?.roster ? earned.filter((s) => level.roster!.includes(s.id)) : earned;
+}

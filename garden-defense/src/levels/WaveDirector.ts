@@ -58,7 +58,7 @@ export class WaveDirector implements System {
   /** Seconds left in the current prep/calm/warning, or until the next arrival. */
   private timer = 0;
   private waveIndex = -1;
-  private queue: string[] = [];
+  private queue: { species: string; rows: readonly number[] | undefined }[] = [];
   private arrivedInWave = 0;
   private time = 0;
   private readonly lastArrival = new Map<number, number>();
@@ -224,7 +224,7 @@ export class WaveDirector implements System {
 
   private startArrivals(level: LevelDefinition): void {
     const wave = level.waves[this.waveIndex]!;
-    this.queue = wave.enemies.flatMap((g) => Array.from({ length: g.count }, () => g.species));
+    this.queue = wave.enemies.flatMap((g) => Array.from({ length: g.count }, () => ({ species: g.species, rows: g.rows })));
     this.arrivedInWave = 0;
     this.stateValue = "arriving";
     this.timer = Math.max(this.timer, 0);
@@ -233,8 +233,8 @@ export class WaveDirector implements System {
 
   private arrive(level: LevelDefinition): boolean {
     const wave = level.waves[this.waveIndex]!;
-    const species = this.queue[this.arrivedInWave];
-    if (species === undefined) {
+    const next = this.queue[this.arrivedInWave];
+    if (next === undefined) {
       this.endWave(level);
       return true;
     }
@@ -250,8 +250,8 @@ export class WaveDirector implements System {
       this.timer = HOLD_RETRY;
       return false;
     }
-    const row = this.pickLane(!!wave.big, perLane);
-    if (row === null || !this.o.spawn(species, row)) {
+    const row = this.pickLane(!!wave.big, perLane, next.rows);
+    if (row === null || !this.o.spawn(next.species, row)) {
       this.stats.laneWaits++;
       this.timer = 0.25;
       return false;
@@ -299,16 +299,19 @@ export class WaveDirector implements System {
   /**
    * A fair lane: one that hasn't had an arrival for a while, weighted towards
    * lanes with fewer arrivals (recently and over the level) and fewer
-   * enemies in them now.
+   * enemies in them now. `allowed` narrows the choice (a group aimed at a
+   * few lanes); with a single lane allowed, the gap rules still pace it.
    */
-  private pickLane(big: boolean, perLane: Map<number, number>): number | null {
+  private pickLane(big: boolean, perLane: Map<number, number>, allowed?: readonly number[]): number | null {
     const minGap = big ? LANE_GAP_BIG : LANE_GAP;
+    const rows = allowed ? this.o.rows.filter((r) => allowed.includes(r)) : this.o.rows;
     const weights: [number, number][] = [];
     let sum = 0;
     let least = Infinity;
-    for (const row of this.o.rows) least = Math.min(least, this.perLevel.get(row) ?? 0);
-    for (const row of this.o.rows) {
+    for (const row of rows) least = Math.min(least, this.perLevel.get(row) ?? 0);
+    for (const row of rows) {
       const last = this.lastArrival.get(row);
+      // A focused group needs a lane even if it is busy: the per-lane gap still applies.
       if (last !== undefined && this.time - last < minGap) continue;
       let w = 1 / (1 + 0.9 * (this.recent.get(row) ?? 0) + 0.6 * (perLane.get(row) ?? 0));
       // Lanes that have had more than their share this level are picked less.

@@ -3,6 +3,18 @@ export interface SpawnGroup {
   /** Enemy species id (from the enemy registry). */
   readonly species: string;
   readonly count: number;
+  /**
+   * Lanes this group arrives in (rows, 0 = the top lane). Omit for any lane.
+   * The director still spreads arrivals fairly among the lanes allowed.
+   */
+  readonly rows?: readonly number[];
+}
+
+/** A plant already growing in the garden when a level starts (free, and the player's to keep or dig up). */
+export interface PresetPlant {
+  readonly species: string;
+  readonly row: number;
+  readonly col: number;
 }
 
 /**
@@ -52,10 +64,26 @@ export interface LevelDefinition {
   readonly tips?: readonly string[];
   /** A plant (species id) the player earns by winning this level for the first time. */
   readonly reward?: string;
+  /**
+   * The only seeds the player may use in this level, if it restricts them
+   * (each must have been earned before the level). Omit for every plant earned.
+   */
+  readonly roster?: readonly string[];
+  /** Plants already in the ground at the start. */
+  readonly preset?: readonly PresetPlant[];
+  /** The level's twist, in a few words, for its card (e.g. "No Lanterns"). */
+  readonly rule?: string;
 }
 
 /** Level card scenery. */
-export type LevelScene = "morning" | "noon" | "party" | "sunset" | "dusk";
+export type LevelScene = "morning" | "noon" | "party" | "sunset" | "dusk" | "night" | "circus";
+
+/** How many of a species a level sends. */
+export function levelSpeciesCount(level: LevelDefinition, species: string): number {
+  let n = 0;
+  for (const wave of level.waves) for (const group of wave.enemies) if (group.species === species) n += group.count;
+  return n;
+}
 
 /** Total number of enemies a level sends. */
 export function levelEnemyCount(level: LevelDefinition): number {
