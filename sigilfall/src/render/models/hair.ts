@@ -24,6 +24,8 @@ interface LockDef {
   emitTip?: boolean;
   radial?: number;
   segs?: number;
+  /** explicit frame reference (thickness axis); defaults to the scalp normal */
+  ref?: V3;
 }
 
 function rnd(seed: number) {
@@ -103,7 +105,7 @@ export function buildHair(c: Ctx): void {
       const sw = sweep * (1 - Math.abs(u) * 0.3);
       locks.push({
         pts: [scalp(th0, ph, 0.03), scalp((th0 + th1) * 0.5, ph + sw * 0.5, 0.12), scalp(th1 - 0.04 * PI, ph + sw * 0.9, 0.1), scalp(th1, ph + sw * 1.1 + u * 0.05, 0.06)],
-        w: R * (0.3 - Math.abs(u) * 0.06), th: R * 0.08, sharp: 1.15,
+        w: R * (0.44 - Math.abs(u) * 0.1), th: R * 0.075, sharp: 1.25,
       });
     }
   };
@@ -142,27 +144,30 @@ export function buildHair(c: Ctx): void {
 
   switch (style) {
     case 'spiky': {
-      bangs(5, 0.55, 0.06, -0.06, -0.12);
-      // crown spikes radiating up/back
-      for (let i = 0; i < 11; i++) {
-        const ph = PI + (i / 10 - 0.5) * 2.6 + (r() - 0.5) * 0.2;
-        const th = 0.14 * PI + (i % 3) * 0.1 * PI;
-        const p0 = scalp(th, ph, 0.02);
+      bangs(5, 0.55, 0.08, -0.04, -0.14);
+      // chunky spikes sweeping back and up (anime protagonist), nape flicks, side spikes
+      const spike = (th: number, ph: number, len: number, up: number, back: number, w: number) => {
+        const p0 = scalp(th, ph, 0.0);
         const o = outward(p0);
-        const len = R * (0.75 + r() * 0.35) * (i % 2 ? 1 : 0.85);
-        const p1 = p0.clone().addScaledVector(o, len * 0.45).add(v3(0, len * 0.18, -len * 0.08));
-        const p2 = p0.clone().addScaledVector(o, len).add(v3(0, len * 0.32, -len * 0.3));
-        locks.push({ pts: [p0, p1, p2], w: R * 0.3, th: R * 0.13, sharp: 1.4 });
+        const tipP = p0.clone().addScaledVector(o, len * 0.6).add(v3(Math.sin(ph) * len * 0.12, len * up, -len * back));
+        const mid = p0.clone().lerp(tipP, 0.5).addScaledVector(o, len * 0.1);
+        locks.push({ pts: [p0.clone().addScaledVector(o, -R * 0.05), mid, tipP], w, th: w * 0.62, sharp: 1.0, radial: 6 });
+      };
+      for (let i = 0; i < 7; i++) {
+        const ph = PI + (i / 6 - 0.5) * 2.6;
+        spike(0.24 * PI + (i % 2) * 0.06 * PI, ph, R * (0.85 + 0.25 * r()), 0.28, 0.7, R * 0.58);
       }
-      // nape spikes
+      for (let i = 0; i < 4; i++) {
+        const ph = (i < 2 ? -1 : 1) * (0.35 + (i % 2) * 0.45);
+        spike(0.14 * PI, ph, R * (0.75 + 0.2 * r()), 0.45, 0.45, R * 0.55);
+      }
+      spike(0.05 * PI, 0.2, R * 0.85, 0.5, 0.5, R * 0.55);
       for (let i = 0; i < 5; i++) {
-        const ph = PI + (i / 4 - 0.5) * 1.5;
-        const p0 = scalp(0.55 * PI, ph, 0.06);
-        locks.push({ pts: [p0, scalp(0.68 * PI, ph, 0.14), scalp(0.74 * PI, ph * 1.02, 0.28).add(v3(0, -R * 0.12, 0))], w: R * 0.26, th: R * 0.09, sharp: 1.3 });
+        const ph = PI + (i / 4 - 0.5) * 1.7;
+        spike(0.52 * PI, ph, R * (0.5 + 0.2 * r()), -0.35, 0.5, R * 0.46);
       }
-      sideLocks(0.0, 1, undefined, 0.26);
-      // one rebel strand over the forehead
-      locks.push({ pts: [scalp(0.18 * PI, 0.18, 0.06), scalp(0.32 * PI, 0.3, 0.16), scalp(0.5 * PI, 0.22, 0.1)], w: R * 0.2, th: R * 0.07, sharp: 1.3 });
+      for (const sx of [-1, 1]) spike(0.4 * PI, sx * 0.5 * PI, R * 0.55, -0.25, 0.15, R * 0.42);
+      sideLocks(0.0, 1, undefined, 0.3);
       break;
     }
     case 'long': {
@@ -208,26 +213,29 @@ export function buildHair(c: Ctx): void {
       break;
     }
     case 'mane': {
+      // a lion's mane of fire: thick swept-back locks in three tiers falling to the shoulders,
+      // flame tufts licking backwards off the crown, tips glowing when glowTips is set
       const hb = addSpring('hairB', [0, head.hc, -head.RZ * 0.9], 20, 4, 0.6);
-      bangs(4, 0.5, 0.0, 0, 0);
+      bangs(5, 0.55, 0.05, 0, 0);
       for (let row = 0; row < 3; row++) for (let i = 0; i < 9 - row; i++) {
         const u = (i / (8 - row)) * 2 - 1;
-        const ph = PI + u * (1.8 - row * 0.25);
-        const th = (0.15 + row * 0.17) * PI;
-        const p0 = scalp(th, ph, 0.03);
+        const ph = PI + u * (1.85 - row * 0.3);
+        const th = (0.14 + row * 0.16) * PI;
+        const p0 = scalp(th, ph, 0.02);
         const o = outward(p0);
-        const len = R * (1.0 + r() * 0.5 + row * 0.15);
-        const p1 = p0.clone().addScaledVector(o, len * 0.4).add(v3(0, len * 0.08, -len * 0.25));
-        const p2 = p0.clone().addScaledVector(o, len * 0.7).add(v3(Math.sin(ph) * len * 0.1, -len * 0.25 - row * R * 0.2, -len * 0.55));
-        locks.push({ pts: [p0, p1, p2], w: R * 0.36, th: R * 0.14, sharp: 1.2, bone: row > 0 ? hb : undefined, emitTip: H.glowTips });
+        const len = R * (1.15 + r() * 0.35 + row * 0.3);
+        const p1 = p0.clone().addScaledVector(o, len * 0.32).add(v3(0, len * 0.12, -len * 0.25));
+        const p2 = p0.clone().addScaledVector(o, len * 0.55).add(v3(Math.sin(ph) * len * 0.12, -len * 0.2 - row * R * 0.25, -len * 0.55));
+        const p3 = p2.clone().add(v3(Math.sin(ph) * len * 0.05, -len * 0.3, -len * 0.1 + (r() - 0.5) * R * 0.2));
+        locks.push({ pts: [p0, p1, p2, p3], w: R * (0.6 - row * 0.06), th: R * 0.3, sharp: 1.05, bone: row > 0 ? hb : undefined, emitTip: H.glowTips, segs: 10 });
       }
-      // flame/crown tufts on top
+      // flame tufts on the crown, swept back
       for (let i = 0; i < 5; i++) {
-        const ph = (i / 4 - 0.5) * 1.6;
-        const p0 = scalp(0.1 * PI, ph, 0.02);
-        locks.push({ pts: [p0, p0.clone().add(v3(Math.sin(ph) * R * 0.2, R * 0.45, -R * 0.1)), p0.clone().add(v3(Math.sin(ph) * R * 0.35, R * 0.8, -R * 0.45))], w: R * 0.3, th: R * 0.12, sharp: 1.5, emitTip: H.glowTips });
+        const ph = (i / 4 - 0.5) * 1.5;
+        const p0 = scalp(0.12 * PI, ph, 0.02);
+        locks.push({ pts: [p0, p0.clone().add(v3(Math.sin(ph) * R * 0.15, R * 0.38, -R * 0.12)), p0.clone().add(v3(Math.sin(ph) * R * 0.3, R * 0.52, -R * 0.62)), p0.clone().add(v3(Math.sin(ph) * R * 0.36, R * 0.42, -R * 1.0))], w: R * 0.48, th: R * 0.17, sharp: 1.3, emitTip: H.glowTips, segs: 10 });
       }
-      sideLocks(c.k * 0.08, 1, undefined, 0.3);
+      sideLocks(c.k * 0.08, 1, undefined, 0.36);
       break;
     }
     case 'wild': {
@@ -283,10 +291,14 @@ function tail(c: Ctx, locks: LockDef[], root: V3, R: number, bone: string, r: ()
 function emitLocks(c: Ctx, locks: LockDef[], base: number, tip: number, C: V3, r: () => number = Math.random): void {
   const { rb } = c;
   const headM = rb.rest('head');
+  let li = 0;
   for (const L of locks) {
+    li++;
     const col = L.col ?? hslHex(base, (r() - 0.5) * 0.015, 0, (r() - 0.5) * 0.06);
+    const streak = L.emitTip || li % 4 === 1;
+    const tipC = streak ? tip : mixHex(base, tip, 0.25);
     const sharp = L.sharp ?? 1;
-    const ref = (_s: number, p: V3) => p.clone().sub(C).normalize();
+    const ref = L.ref ? L.ref : (_s: number, p: V3) => p.clone().sub(C).normalize();
     const geo = tube(L.pts, {
       r: (t) => {
         const f = (0.7 + 0.3 * Math.min(1, t * 4)) * Math.pow(Math.max(0, 1 - t), sharp) + 0.004;
@@ -296,7 +308,7 @@ function emitLocks(c: Ctx, locks: LockDef[], base: number, tip: number, C: V3, r
       segs: L.segs ?? Math.max(6, L.pts.length * 3),
       ref,
       caps: [true, false],
-      paint: (t) => mixHex(shadeHex(col, -0.16), mixHex(col, tip, 0.65), Math.pow(t, 1.4)),
+      paint: (t) => mixHex(shadeHex(col, -0.16), mixHex(col, tipC, L.emitTip ? 0.85 : 0.6), Math.pow(t, 1.5)),
     });
     let emitAttr: Float32Array | null = null;
     if (L.emitTip) {
@@ -325,7 +337,7 @@ function emitLocks(c: Ctx, locks: LockDef[], base: number, tip: number, C: V3, r
 
 // ====================================================================== beards
 export function buildBeard(c: Ctx): void {
-  const { s, head } = c;
+  const { rb, s, head } = c;
   const bd = s.beard!;
   const col = bd.color;
   const R = head.R;
@@ -333,22 +345,25 @@ export function buildBeard(c: Ctx): void {
   const locks: LockDef[] = [];
   const C = v3(0, head.hc, 0);
   if (bd.style === 'full') {
-    for (let i = 0; i < 9; i++) {
-      const u = (i / 8) * 2 - 1;
-      head.surface(u * R * 0.78, head.mouthY - head.RY * (0.12 + (1 - Math.abs(u)) * 0.18), p, n);
-      const root = p.clone().addScaledVector(n, -0.005);
-      const len = R * (0.42 + (1 - Math.abs(u)) * 0.35);
-      locks.push({ pts: [root, root.clone().add(v3(u * R * 0.05, -len * 0.5, R * 0.08)), root.clone().add(v3(u * R * 0.02, -len, R * 0.02))], w: R * 0.3, th: R * 0.12, sharp: 1.1 });
-    }
-    // sideburns
+    // sculpted, neatly trimmed beard: a shell over the jaw that starts below the lower lip,
+    // climbs the jawline into sideburns, plus a short moustache
+    const C = v3(0, head.hc, 0);
+    const shellG = sphere(22, 8, (d, o) => {
+      head.fn(d, o);
+      const ph = Math.atan2(d.x, d.z);
+      const th = Math.acos(Math.max(-1, Math.min(1, d.y)));
+      const a = Math.abs(ph);
+      // beard line (theta where the beard starts) by angle around the head
+      const line = a < 0.45 ? PI * (0.86 + 0.03 * (a / 0.45)) : a < 1.55 ? PI * (0.89 - 0.33 * ((a - 0.45) / 1.1)) : PI * 0.56;
+      const inside = th < line || a > 1.75;
+      const depth = inside ? -0.01 : 0.07 * Math.min(1, (th - line) / 0.18) * (a > 1.45 ? 0.5 : 1);
+      o.sub(C).multiplyScalar(1 + depth).add(C);
+      if (!inside && d.z > 0.3) o.y -= R * 0.05 * Math.max(0, -d.y); // fuller chin
+    }, { thetaStart: PI * 0.5, thetaEnd: () => PI, paint: (d) => (Math.sin(Math.atan2(d.x, d.z) * 22) > 0.6 ? shadeHex(col, -0.12) : col) });
+    rb.add('head', shellG, null, { mat: 'hair' });
     for (const sx of [-1, 1]) {
-      head.surface(sx * R * 0.86, head.eyesY - head.RY * 0.1, p, n);
-      locks.push({ pts: [p.clone(), p.clone().add(v3(sx * R * 0.02, -R * 0.3, R * 0.05)), p.clone().add(v3(-sx * R * 0.05, -R * 0.6, R * 0.12))], w: R * 0.26, th: R * 0.1, sharp: 0.7 });
-    }
-    // moustache
-    for (const sx of [-1, 1]) {
-      head.surface(sx * R * 0.08, head.mouthY + head.RY * 0.12, p, n);
-      locks.push({ pts: [p.clone().addScaledVector(n, 0.004), p.clone().add(v3(sx * R * 0.22, -R * 0.04, 0.0)), p.clone().add(v3(sx * R * 0.38, -R * 0.14, -R * 0.06))], w: R * 0.14, th: R * 0.06, sharp: 1.1 });
+      head.surface(sx * R * 0.06, head.mouthY + head.RY * 0.11, p, n);
+      locks.push({ pts: [p.clone().addScaledVector(n, 0.003), p.clone().add(v3(sx * R * 0.16, -R * 0.02, -R * 0.01)), p.clone().add(v3(sx * R * 0.3, -R * 0.1, -R * 0.08))], w: R * 0.12, th: R * 0.05, sharp: 1.1 });
     }
   } else if (bd.style === 'goatee') {
     head.surface(0, head.chin + head.RY * 0.12, p, n);

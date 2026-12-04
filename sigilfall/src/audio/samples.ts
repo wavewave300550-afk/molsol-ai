@@ -857,6 +857,14 @@ export function prewarm(ctx: BaseAudioContext, keys: Iterable<string>): void {
   setTimeout(step, 0);
 }
 
+/** How many of `keys` are not generated yet for `ctx`. */
+export function missingCount(ctx: BaseAudioContext, keys: Iterable<string>): number {
+  const m = store(ctx);
+  let n = 0;
+  for (const k of keys) if (!m.has(k)) n++;
+  return n;
+}
+
 /** Total bytes of generated sample data held for `ctx` (for diagnostics). */
 export function bankBytes(ctx: BaseAudioContext): number {
   let n = 0;

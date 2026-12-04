@@ -31,7 +31,7 @@ export const MATS = {
   metal: [0.3, 1, SURF_CLASS.generic],
   steel: [0.24, 1, SURF_CLASS.generic],
   gold: [0.26, 1, SURF_CLASS.generic],
-  darkmetal: [0.38, 0.92, SURF_CLASS.generic],
+  darkmetal: [0.4, 0.78, SURF_CLASS.generic],
   dull: [0.5, 0.75, SURF_CLASS.generic],
   gem: [0.08, 0.1, SURF_CLASS.gem],
   glass: [0.05, 0, SURF_CLASS.gem],

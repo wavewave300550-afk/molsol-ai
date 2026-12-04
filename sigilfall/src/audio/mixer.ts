@@ -29,7 +29,7 @@ export interface Mixer {
 }
 
 /** Internal scaling so that music sits under the SFX at the default volumes. */
-export const MUSIC_SCALE = 0.5;
+export const MUSIC_SCALE = 0.56;
 export const SFX_SCALE = 1.0;
 const MASTER_GAIN = 0.72;
 const HALL_RETURN = 0.42;

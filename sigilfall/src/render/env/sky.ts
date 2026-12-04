@@ -25,8 +25,10 @@ export interface SkySpec {
   moon?: { dir: [number, number, number]; color: number; size?: number; glow?: number };
   clouds?: { cover: number; lit: number; shade: number; scale?: number; speed?: number; alpha?: number };
   bank?: { height: number; lit: number; shade: number; alpha?: number };
-  nebula?: { a: number; b: number; strength: number; tilt?: number };
-  stars?: { count: number; size?: number; color?: number; brightness?: number };
+  /** nebula band: centre elevation (sin, default 0.32) and width (default 1) */
+  nebula?: { a: number; b: number; strength: number; tilt?: number; center?: number; width?: number };
+  /** `full` spreads stars over the whole sphere (void scenes seen from above) */
+  stars?: { count: number; size?: number; color?: number; brightness?: number; full?: boolean };
 }
 
 const VERT = /* glsl */ `
@@ -43,7 +45,7 @@ uniform vec3 uSun2Dir, uSun2Col; uniform float uSun2Size, uSun2Glow, uSun2Disc;
 uniform vec3 uMoonDir, uMoonCol; uniform float uMoonSize, uMoonGlow;
 uniform vec3 uCloudLit, uCloudShade; uniform float uCloudCover, uCloudScale, uCloudSpeed, uCloudAlpha;
 uniform vec3 uBankLit, uBankShade; uniform float uBankH, uBankAlpha;
-uniform vec3 uNebA, uNebB; uniform float uNeb, uNebTilt;
+uniform vec3 uNebA, uNebB; uniform float uNeb, uNebTilt, uNebC, uNebW;
 uniform float uTime; uniform sampler2D tNoise;
 varying vec3 vDir;
 
@@ -66,8 +68,8 @@ void main() {
 
   // nebula band (rift / altar)
   if (uNeb > 0.0) {
-    float bandY = 0.32 + uNebTilt * sin(az * 6.2831853 + 0.7);
-    float band = exp(-pow((h - bandY) * 2.6, 2.0));
+    float bandY = uNebC + uNebTilt * sin(az * 6.2831853 + 0.7);
+    float band = exp(-pow((h - bandY) * 2.6 / uNebW, 2.0));
     vec2 nuv = vec2(az * 3.0, h * 1.1);
     float n1 = texture2D(tNoise, nuv * 0.9 + vec2(uTime * 0.002, 0.0)).r;
     float n2 = texture2D(tNoise, nuv * 2.2 + 0.31).g;
@@ -130,14 +132,14 @@ void main() {
 
 const STAR_VERT = /* glsl */ `
 attribute vec3 aStar; // size, phase, brightness
-uniform float uTime, uViewH, uSize;
+uniform float uTime, uViewH, uSize, uFull;
 varying float vA;
 varying float vB;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   float tw = 0.65 + 0.35 * sin(uTime * (1.2 + aStar.y * 2.5) + aStar.y * 40.0);
-  vA = aStar.z * tw * smoothstep(0.02, 0.28, normalize(position).y);
+  vA = aStar.z * tw * max(uFull, smoothstep(0.02, 0.28, normalize(position).y));
   vB = aStar.x;
   gl_PointSize = max(1.0, uSize * aStar.x * uViewH / 720.0);
 }`;
@@ -209,6 +211,8 @@ export function buildSky(spec: SkySpec, u: EnvUniforms): SkyBuild {
       uNebB: { value: col(spec.nebula?.b ?? 0) },
       uNeb: { value: spec.nebula?.strength ?? 0 },
       uNebTilt: { value: spec.nebula?.tilt ?? 0.12 },
+      uNebC: { value: spec.nebula?.center ?? 0.32 },
+      uNebW: { value: spec.nebula?.width ?? 1 },
     },
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 24), mat);
@@ -228,7 +232,7 @@ export function buildSky(spec: SkySpec, u: EnvUniforms): SkyBuild {
     const rnd = () => ((s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 4294967296);
     for (let i = 0; i < n; i++) {
       const th = rnd() * Math.PI * 2;
-      const y = 0.02 + Math.pow(rnd(), 0.8) * 0.98;
+      const y = spec.stars.full ? rnd() * 1.9 - 0.9 : 0.02 + Math.pow(rnd(), 0.8) * 0.98;
       const r = Math.sqrt(1 - y * y);
       pos.set([Math.cos(th) * r * R * 0.9, y * R * 0.9, Math.sin(th) * r * R * 0.9], i * 3);
       const big = rnd();
@@ -244,7 +248,7 @@ export function buildSky(spec: SkySpec, u: EnvUniforms): SkyBuild {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       fog: false,
-      uniforms: { uTime: u.uTime, uViewH: { value: 800 }, uSize: { value: spec.stars.size ?? 3.2 }, uColor: { value: col(spec.stars.color ?? 0xe8f0ff, 1.4) } },
+      uniforms: { uTime: u.uTime, uFull: { value: spec.stars.full ? 1 : 0 }, uViewH: { value: 800 }, uSize: { value: spec.stars.size ?? 3.2 }, uColor: { value: col(spec.stars.color ?? 0xe8f0ff, 1.4) } },
     });
     const pts = new THREE.Points(g, sm);
     pts.frustumCulled = false;

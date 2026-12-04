@@ -85,7 +85,10 @@ function boom(c: ActCtx, at: THREE.Vector3 | null, o: { flash?: string; flashAmt
   v.hitStop(o.stop ?? 0.1);
   v.impulse(at, o.radial ?? 0.22, o.chroma ?? 5);
   v.punch(0.07);
-  if (o.sound !== false) sfx('ultimateBoom');
+  if (o.sound !== false) {
+    sfx('ultimateBoom');
+    if ((o.shake ?? 0.5) >= 0.5) sfx('explosion', 0.55);
+  }
 }
 
 // ====================================================================== movement
@@ -99,7 +102,7 @@ async function approach(c: ActCtx, t: UnitView, gap = 0.35): Promise<void> {
   void a.anim.play('run', { fade: 0.08 });
   expr(a, 'determined');
   fx.dust(a.feet(), 0.45);
-  sfx('swing', 0.35, 0.7);
+  sfx('whoosh', 0.5, 1.1);
   const from = a.group.position.clone();
   const off = c.v.clock.onFrame(() => {
     // speed streaks behind the dash
@@ -144,7 +147,7 @@ function meleeImpact(c: ActCtx, id: VfxId, t: UnitView): void {
   switch (id) {
     case 'heavySlash':
       fx.slash(p, yaw, c.col, 1.9, -0.85, 0.36); fx.ring(t.feet(), c.col, 0.4, 2.4, 0.45); fx.debris(t.feet(), 0x5a4c40, 8, 4);
-      c.v.shake(0.24); c.v.hitStop(0.08); sfx('heavyHit'); break;
+      c.v.shake(0.24); c.v.hitStop(0.08); sfx('heavyHit'); sfx('impact', 0.6); break;
     case 'twinSlash':
       fx.slash(p, yaw, c.col, 1.35, -0.55); fx.slash(p, yaw + 0.2, c.glow, 1.3, 0.6); sfx('slash', 0.8, 1.15); break;
     case 'scythe':
@@ -161,7 +164,7 @@ function meleeImpact(c: ActCtx, id: VfxId, t: UnitView): void {
       fx.sparks(p, c.col, 10); sfx('heavyHit', 0.7, 1.2); break;
     case 'smash':
       fx.ring(t.feet(), c.col, 0.3, 2.8, 0.5); fx.dust(t.feet(), 1); fx.debris(t.feet(), 0x6a5a48, 10, 5);
-      c.v.shake(0.26); c.v.hitStop(0.08); sfx('heavyHit'); break;
+      c.v.shake(0.26); c.v.hitStop(0.08); sfx('heavyHit'); sfx('impact', 0.6); break;
     case 'thrust': {
       const d = V().subVectors(p, c.actor.group.position).setY(0).normalize();
       fx.flare(p, c.glow, 1.4, 0.25);
@@ -258,7 +261,7 @@ async function rangedDelivery(c: ActCtx, id: VfxId, from: THREE.Vector3, t: Unit
       break;
     case 'beam':
       sfx('magicCast', 0.7, 0.8);
-      fx.beam(from, to, c.col, 0.2, 0.45); await wait(c, 0.12); fx.burst(to, c.glow, 14, 3); sfx('magicHit'); break;
+      fx.beam(from, to, c.col, 0.2, 0.45); sfx('beam', 0.5, 1.2); await wait(c, 0.12); fx.burst(to, c.glow, 14, 3); sfx('magicHit'); break;
     case 'bolt':
     default:
       sfx('magicCast', 0.5);
@@ -286,6 +289,7 @@ export function chargeAura(c: ActCtx): () => void {
   });
   fx.ring(a.feet(), c.glow, 0.3, r * 1.6, 0.5);
   fx.light(a.chestWorld().add(V(0, 0.6, 0.8)), c.glow, 7, 1.2);
+  sfx('charge');
   return () => { off(); ring.remove(); };
 }
 
@@ -305,6 +309,7 @@ const ULTS: Partial<Record<VfxId, (c: ActCtx) => Promise<void>>> = {
     sfx('rift', 1, 0.8);
     for (let k = 0; k < 3; k++) fx.slash(center.clone().add(V(0, 1.1 + k * 0.4, 0)), Math.PI / 2, k % 2 ? 0x7ff3ff : 0xff58d2, 4.6 - k * 0.6, -0.2 + 0.2 * k, 0.55);
     fx.beam(center.clone().add(V(-4.5, 1.3, 1.5)), center.clone().add(V(4.5, 1.3, -1.5)), 0xffd6f6, 0.22, 0.55);
+    sfx('beam', 0.8);
     boom(c, center.clone().setY(1.2), { flash: '#ffd6f6', flashAmt: 0.85, shake: 0.55, stop: 0.14, radial: 0.3, chroma: 8, sound: false });
     await wait(c, 0.22);
     for (const t of c.targets) {
@@ -365,6 +370,7 @@ const ULTS: Partial<Record<VfxId, (c: ActCtx) => Promise<void>>> = {
       await strikeAt(a, 'smash');
       fx.ring(a.feet(), 0xffd36a, 0.5, 6, 0.7);
       fx.pillar(a.feet(), 0xffd36a, 0.9, 5, 0.8);
+      sfx('pillar', 0.5);
       v.impulse(a.chestWorld(), 0.1, 2);
       sfx('shield');
     }
@@ -428,6 +434,7 @@ const ULTS: Partial<Record<VfxId, (c: ActCtx) => Promise<void>>> = {
     await v.clock.tween(0.18, (k) => a.group.position.lerpVectors(above, strikePos, k), Ease.inCubic);
     fx.nova(t.feet().setY(0.4), 0x9fe8ff, 2.6, 0xbff4ff);
     fx.pillar(t.feet(), 0x9fe8ff, 0.8, 9, 0.6);
+    sfx('pillar', 0.7);
     fx.scorch(t.feet(), 1.3, 0x7fc8ff);
     boom(c, t.chestWorld(), { flash: '#d8f4ff', flashAmt: 0.85, shake: 0.65, stop: 0.15, radial: 0.3, chroma: 8 });
     c.land(0);
@@ -556,6 +563,7 @@ const ULTS: Partial<Record<VfxId, (c: ActCtx) => Promise<void>>> = {
     for (const u of v.units.values()) {
       if (u.unit.side !== side || u.dead) continue;
       fx.pillar(u.feet(), 0xfff2b0, 0.75, 7, 1.0);
+      sfx('pillar', 0.45);
       expr(u, 'happy');
     }
     fx.particles.emit(70, { pos: center.clone().setY(0.3), spread: 4, spreadY: 0.1, vel: V(0, 3, 0), speed: 0.6, color: 0xfff6c0, color2: 0xffd36a, life: [0.6, 1.2], size: [0.03, 0.06], drag: 0.6, shape: 'spark', intensity: 2.2 });
@@ -603,6 +611,7 @@ const ULTS: Partial<Record<VfxId, (c: ActCtx) => Promise<void>>> = {
     await v.clock.tween(0.2, (k) => spear.mesh.position.lerpVectors(sky, t.chestWorld(), k), Ease.inCubic);
     spear.remove();
     fx.pillar(t.feet(), 0xffe27a, 1.1, 12, 0.8);
+    sfx('pillar');
     fx.nova(t.chestWorld(), 0xffe27a, 2.4, 0xffffff);
     fx.scorch(t.feet(), 1.2, 0xffd36a);
     boom(c, t.chestWorld(), { flash: '#fff8d8', flashAmt: 0.9, shake: 0.6, stop: 0.15, radial: 0.3, chroma: 7 });
@@ -727,6 +736,7 @@ const ULTS: Partial<Record<VfxId, (c: ActCtx) => Promise<void>>> = {
     sfx('dark', 0.8, 1.4);
     const me = a.chestWorld();
     for (const t of c.targets) fx.beam(me, t.chestWorld(), c.col, 0.1, 0.7);
+    sfx('beam', 0.7, 0.8);
     await v.clock.tween(0.6, () => {
       for (const t of c.targets) {
         const p = t.chestWorld();
@@ -765,6 +775,7 @@ const ULTS: Partial<Record<VfxId, (c: ActCtx) => Promise<void>>> = {
     }
     v.impulse(v.sideCenter(side).setY(1), 0.12, 3);
     sfx('ultimateBoom', 0.8);
+    sfx('shatter', 0.8);
     await wait(c, 0.45);
   },
 

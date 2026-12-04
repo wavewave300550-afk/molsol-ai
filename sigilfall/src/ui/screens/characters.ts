@@ -103,7 +103,7 @@ export class CharactersScreen implements Screen {
     for (const img of this.root.querySelectorAll<HTMLImageElement>('img[data-hero]')) this.ctx.portraits.into(img, getHero(img.dataset.hero!), 'face');
     for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-h]')) b.onclick = () => {
       if (b.dataset.h === this.sel) return;
-      audio.sfx('tap'); this.sel = b.dataset.h!; this.render();
+      audio.sfx('select'); this.sel = b.dataset.h!; this.render();
     };
     for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-f]')) b.onclick = () => { audio.sfx('tab'); this.filter = b.dataset.f as Race | 'all'; this.render(); };
     for (const b of this.root.querySelectorAll<HTMLButtonElement>('[data-t]')) b.onclick = () => { audio.sfx('tab'); this.tab = b.dataset.t as Tab; this.render(); };

@@ -66,7 +66,7 @@ export interface HumanoidSpec {
   horns?: { style: 'dragon' | 'demon' | 'ram' | 'antler' | 'crystal'; color: Color };
   snout?: 'dragon' | 'none';
   beard?: { style: 'full' | 'goatee' | 'braided'; color: Color };
-  helm?: { style: 'knight' | 'winged' | 'dragon' | 'hood' | 'wizard' | 'crown' | 'circlet' | 'kabuto' | 'halo' | 'bandana' | 'tricorn' | 'mitre' | 'greathelm' | 'visor'; color: Color; trim?: Color };
+  helm?: { style: 'knight' | 'winged' | 'dragon' | 'hood' | 'wizard' | 'crown' | 'circlet' | 'kabuto' | 'halo' | 'bandana' | 'tricorn' | 'mitre' | 'greathelm' | 'visor'; color: Color; trim?: Color; plume?: Color };
   torso: { style: 'plate' | 'robe' | 'leather' | 'coat' | 'bare' | 'kimono' | 'rags'; color: Color; trim?: Color; accent?: Color };
   shoulders?: { style: 'plate' | 'spiked' | 'fur' | 'round' | 'feather' | 'crystal' | 'skull' | 'lion'; color: Color; trim?: Color; /** only one side: the weapon arm (R) or shield arm (L) */ side?: 'R' | 'L' };
   arms: { color: Color; gauntlet?: Color };

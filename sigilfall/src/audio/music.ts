@@ -10,7 +10,7 @@
 import type { MusicTrack } from './audio';
 import { CHORD_INST, INST_FX, NOTE_INST, PART_FX, sampleKeyFor, type ChordInst, type InstName, type NoteInst } from './instruments';
 import type { Mixer } from './mixer';
-import { prewarm } from './samples';
+import { missingCount, prewarm } from './samples';
 import { SONGS, type PartDef, type SongDef } from './songs';
 import { type Bus, clamp, gainNode } from './synth';
 
@@ -562,6 +562,11 @@ export class SongPlayer {
     return out;
   }
 
+  /** True once every sample buffer the song uses has been generated (see `prewarm`). */
+  get ready(): boolean {
+    return missingCount(this.ctx, this.song.sampleKeys) === 0;
+  }
+
   /** Enable / disable a part (disabled parts schedule nothing; used for soloing). */
   setPartEnabled(i: number, on: boolean): void {
     if (on) this.disabled.delete(i);
@@ -657,10 +662,12 @@ const TICK_MS = 40;
 const XFADE_OUT = 1.2;
 const XFADE_IN = 1.0;
 const START_FADE = 0.35;
+/** longest wait for a new track's sample buffers (generated in idle chunks) before it starts anyway */
+const WARM_WAIT = 1.5;
 
 /** Owns the current track, crossfades and the lookahead timer. */
 export class MusicDirector {
-  private cur: { name: MusicTrack; p: SongPlayer } | null = null;
+  private cur: { name: MusicTrack; p: SongPlayer; fadeIn: number; since: number; started: boolean } | null = null;
   private fading: Array<{ p: SongPlayer; until: number }> = [];
   private timer: ReturnType<typeof setInterval> | null = null;
 
@@ -686,8 +693,8 @@ export class MusicDirector {
     if (name) {
       const p = new SongPlayer(this.ctx, getSong(name), this.dest);
       for (const g of [p.out, p.hall, p.room]) g.gain.value = 0;
-      p.fade(1, hadPrev ? XFADE_IN : START_FADE);
-      this.cur = { name, p };
+      // the fade-in starts with the first note (after the sample buffers are warm)
+      this.cur = { name, p, fadeIn: hadPrev ? XFADE_IN : START_FADE, since: now, started: false };
     }
     this.ensureTimer();
     this.tick();
@@ -697,7 +704,14 @@ export class MusicDirector {
     if (this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime;
     const until = now + LOOKAHEAD;
-    if (this.cur) this.cur.p.schedule(until, now);
+    const cur = this.cur;
+    if (cur) {
+      if (!cur.started && (cur.p.ready || now - cur.since > WARM_WAIT)) {
+        cur.started = true;
+        cur.p.fade(1, cur.fadeIn);
+      }
+      if (cur.started) cur.p.schedule(until, now);
+    }
     this.fading = this.fading.filter((f) => {
       if (now >= f.until) {
         f.p.dispose();

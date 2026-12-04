@@ -96,7 +96,7 @@ export class AdventureScreen implements Screen {
       n.setAttribute('aria-label', `Stage ${s.id} ${s.name}`);
       n.onclick = () => {
         if (!unlocked) { audio.sfx('error'); this.ctx.app.toast('Clear the previous stage first.', 'err'); return; }
-        audio.sfx('tap');
+        audio.sfx('select');
         this.select(s);
       };
       this.nodesEl.appendChild(n);

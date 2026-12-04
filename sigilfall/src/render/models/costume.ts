@@ -332,23 +332,44 @@ function buildGarment(c: Ctx, ex: Set<string>): void {
       const col = T.color;
       const lap = T.trim ?? 0xf4efe6;
       const bareR = s.bareArm === 'R', bareL = s.bareArm === 'L';
-      // kimono top: one shoulder may be slipped off (bare side handled by the body paint)
-      shell(c, Y0 + 0.06 * k, Y0 + 0.545 * k, 0.01, (p, a) => {
-        const x = p.x, front = Math.sin(a) > 0;
-        // crossed collar (left over right): a diagonal lapel stripe
-        const d = Math.abs(x + (p.y - (Y0 + 0.3 * k)) * 0.55);
-        if (front && d < 0.022) return lap;
-        if (front && d < 0.03) return accent;
-        if ((bareR && x < -0.02 && p.y > Y0 + 0.32 * k + x * 0.9) || (bareL && x > 0.02 && p.y > Y0 + 0.32 * k - x * 0.9)) return c.skin;
-        return col;
-      }, 'silk', 7, 24, 'torso');
+      // kimono top: crossed collar (wearer's left over right) as a raised collar band; a
+      // slipped-off shoulder shows bare skin on the wearer's side of the overlap line
+      const ax = 0.05 * c.B.sh, ay = Y0 + 0.53 * k, bx = -0.08 * c.B.sh, by = Y0 + 0.13 * k;
+      const lx = bx - ax, ly = by - ay, ll = Math.hypot(lx, ly);
+      const lineX = (y: number) => ax + ((y - ay) / ly) * lx; // overlap edge x at height y
+      const backX = (y: number) => -0.075 * c.B.sh * clamp01((ay - y) / (ay - by));
+      const yBare = Y0 + 0.17 * k;
+      shell(c, Y0 + 0.06 * k, Y0 + 0.545 * k, 0.01, (p) => {
+        const front = p.z > 0;
+        const sd = (lx * (p.y - ay) - ly * (p.x - ax)) / ll; // >0: wearer's right of the overlap edge
+        if (bareR && p.y > yBare && (front ? sd > 0.004 : p.x < backX(p.y) - 0.004)) return c.skin;
+        if (bareL && p.y > Y0 + 0.3 * k && p.x > 0.03) return c.skin;
+        if (front && sd > -0.01 && sd < 0.03 && !bareR) return lap; // under-collar visible in the V
+        return front && sd > -0.05 && sd < 0 ? shadeHex(col, -0.1) : col;
+      }, 'silk', 12, 32, 'torso');
+      {
+        const angAt = (x: number, y: number, front: boolean): [number, number] => {
+          const r = ringAt(c.rings, y);
+          const a = Math.acos(Math.max(-1, Math.min(1, x / (r.rx + 0.012))));
+          return [y, front ? a : -a];
+        };
+        const path: Array<[number, number]> = [];
+        if (bareR) for (let i = 0; i <= 3; i++) { const y = by + 0.02 * k + ((ay + 0.01 * k - by) * i) / 3; path.push(angAt(backX(y), y, false)); }
+        else for (let i = 0; i <= 3; i++) { const y = Y0 + 0.3 * k + ((0.25 * k) * i) / 3; path.push(angAt(0.012 + (-0.06 * c.B.sh - 0.012) * (i / 3), y, true)); }
+        path.push([Y0 + 0.552 * k, bareR ? -PI / 2 - 0.25 : PI / 2 + 0.9], [Y0 + 0.556 * k, -PI / 2], [Y0 + 0.552 * k, -0.4], [Y0 + 0.548 * k, PI / 2 - 0.9]);
+        for (let i = 0; i <= 5; i++) { const y = ay - ((ay - by - 0.02 * k) * i) / 5; path.push(angAt(lineX(y), y, true)); }
+        strap(c, path, 0.016, 0.016 * k, lap, 'silk');
+      }
       // obi + knot
       band(c, Y0 + 0.11 * k, 0.085 * k, 0.022, (p) => (Math.abs(p.y - (Y0 + 0.11 * k)) < 0.008 * k ? accent : shadeHex(lap, -0.05)), 'silk', 0.008);
       const kb = onBody(c, Y0 + 0.11 * k, -PI / 2, 0.03);
       for (const sx of [-1, 1]) c.rb.add('hips', blob(0.06 * k, 0.04 * k, 0.025, 10, 8), lap, { world: true, pos: [kb.x + sx * 0.045 * k, kb.y + 0.01, kb.z - 0.01], rot: [0, 0, sx * 0.5], chain: c.torsoChain, mat: 'silk' });
       // hakama (wide pleated trousers-skirt) to the ankles
       const hk = skirtCol ?? s.legs.color;
-      skirt(c, { yTop: Y0 + 0.08 * k, yBot: c.footH + 0.02, flare: 0.13, depth: 0.7, col: hk, pleats: 12, pleatDepth: 0.014, nu: 36, nv: 8, backGap: 0, paint: (_u, v) => (v < 0.04 ? shadeHex(hk, -0.25) : hk), mat: 'cloth' });
+      skirt(c, { yTop: Y0 + 0.08 * k, yBot: c.footH + 0.05, flare: 0.15, depth: 0.7, col: hk, pleats: 10, pleatDepth: 0.024, nu: 50, nv: 8, backGap: 0, paint: (u, v) => {
+        const fold = 0.5 + 0.5 * Math.cos(u * 10 * PI * 2);
+        return shadeHex(hk, (v < 0.05 ? -0.25 : 0) - 0.2 * fold * (1 - v * 0.5) + 0.08 * v);
+      }, mat: 'cloth' });
       // wide kimono sleeves
       if (!bareR) kimonoSleeve(c, 'R', col, lap);
       if (!bareL) kimonoSleeve(c, 'L', col, lap);
@@ -821,7 +842,15 @@ function buildExtras(c: Ctx, ex: Set<string>): void {
     const col = s.accent2 ?? 0x7ff3ff;
     const y = Y0 + 0.575 * k;
     // wrapped roll around the neck
-    rb.add('hips', loft([ringOff(c, y - 0.035 * k, 0.012), ringOff(c, y, 0.03), ringOff(c, y + 0.04 * k, 0.012)], { radial: 18, sub: 2, capTop: false, capBottom: false, paint: (_p, a) => (Math.abs(Math.sin(a * 3)) < 0.15 ? shadeHex(col, -0.2) : col) }), null, { world: true, chain: c.torsoChain, mat: 'cloth' });
+    const nb = rb.wpos('neck');
+    const nr = 0.052 * c.B.neck * (0.75 + 0.25 * c.hs) + 0.04;
+    const ring: V3[] = [];
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * PI * 2;
+      ring.push(v3(Math.sin(a) * nr * 1.12, nb.y + 0.0 * k - Math.cos(a) * 0.012 * k, Math.cos(a) * nr * 1.05 + 0.008));
+    }
+    rb.add('torso', tube([...ring, ring[0], ring[1]], { r: () => [0.03 * k, 0.026 * k], radial: 8, segs: 32, ref: v3(0, 1, 0), caps: [false, false], paint: (t) => (Math.abs(Math.sin(t * PI * 10)) < 0.2 ? shadeHex(col, -0.18) : col) }), null, { world: true, mat: 'cloth' });
+    rb.add('torso', blob(0.04 * k, 0.035 * k, 0.03 * k, 10, 8), col, { world: true, pos: [0.04 * k, nb.y - 0.01 * k, nr + 0.01], mat: 'cloth' });
     // trailing ends from the back of the neck
     const zb = ringAt(c.rings, y).zb;
     rb.bone('scarf', 'torso', [0.03, y - c.torsoY, -(zb + 0.02)]);

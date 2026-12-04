@@ -90,12 +90,12 @@ const tmpQ2 = new THREE.Quaternion();
 
 // ====================================================================== head shape
 export function makeHead(scale: number, kind: 'human' | 'goblin' | 'beast' | 'dragon' | 'skull' | 'gentle'): HeadShape {
-  const R = 0.152 * scale * (kind === 'beast' ? 1.06 : kind === 'goblin' ? 1.04 : 1);
-  const RY = 0.17 * scale;
+  const R = 0.157 * scale * (kind === 'beast' ? 1.06 : kind === 'goblin' ? 1.04 : 1);
+  const RY = 0.166 * scale;
   const RZ = 0.166 * scale * (kind === 'goblin' ? 1.05 : 1);
   const hc = RY * 1.12;
-  const jaw = kind === 'beast' ? 0.3 : kind === 'goblin' ? 0.5 : kind === 'gentle' ? 0.46 : kind === 'skull' ? 0.3 : 0.42;
-  const chinDrop = kind === 'goblin' ? 0.3 : kind === 'beast' ? 0.16 : 0.22;
+  const jaw = kind === 'beast' ? 0.26 : kind === 'goblin' ? 0.46 : kind === 'gentle' ? 0.42 : kind === 'skull' ? 0.3 : 0.38;
+  const chinDrop = kind === 'goblin' ? 0.26 : kind === 'beast' ? 0.12 : 0.15;
   const fn = (d: V3, out: V3) => {
     let x = d.x * R, y = d.y * RY, z = d.z * RZ;
     if (d.y < 0.18) {
@@ -144,8 +144,8 @@ export function makeHead(scale: number, kind: 'human' | 'goblin' | 'beast' | 'dr
   };
   return {
     R, RY, RZ, hc, fn, surface,
-    eyesY: hc - RY * 0.2,
-    mouthY: hc - RY * 0.82,
+    eyesY: hc - RY * 0.24,
+    mouthY: hc - RY * 0.74,
     browY: hc + RY * 0.2,
     top: hc + RY * 1.0,
     chin: hc - RY * (1 + chinDrop),
@@ -166,7 +166,7 @@ export function buildHumanoid(rb: RigBuilder, s: HumanoidSpec): HumanoidResult {
   const torsoY = hipY + waist;
   const shY = torsoY + chestH;
   const neckY = torsoY + chestH + 0.045 * k;
-  const neckLen = 0.06 * k * B.neck + 0.012;
+  const neckLen = 0.034 * k * B.neck + 0.008;
   const headY = neckY + neckLen;
   const hs = B.hs * (0.5 + 0.5 * k) * 1.12;
   const shX = 0.2 * B.sh * (s.build === 'small' ? 0.9 : 1);
@@ -219,10 +219,10 @@ export function buildHumanoid(rb: RigBuilder, s: HumanoidSpec): HumanoidResult {
   };
   const upright = (t?: string) => t === 'staff' || t === 'scythe' || t === 'spear' || t === 'halberd' || t === 'lance';
   if (wr) {
-    if (upright(wr)) aim('weaponR', v3(-0.06, 1, wr === 'spear' || wr === 'lance' ? 0.42 : 0.2));
-    else if (wr === 'axe' || wr === 'hammer' || wr === 'club' || wr === 'greatsword') aim('weaponR', v3(-0.18, 0.9, 0.55));
+    if (upright(wr)) aim('weaponR', wr === 'spear' || wr === 'lance' || wr === 'halberd' ? v3(-0.34, 1, 0.2) : v3(-0.1, 1, 0.16));
+    else if (wr === 'axe' || wr === 'hammer' || wr === 'club' || wr === 'greatsword') aim('weaponR', v3(-0.42, 0.9, 0.3));
     else if (wr === 'talisman' || wr === 'tome' || wr === 'orb' || wr === 'claws') aim('weaponR', v3(0, 0.3, 1));
-    else aim('weaponR', v3(-0.14, 0.55, 0.84));
+    else aim('weaponR', v3(-0.22, 0.72, 0.62));
   }
   if (wl) {
     if (wl === 'bow') aim('weaponL', v3(0.05, 1, 0.12));
@@ -329,7 +329,7 @@ export function buildHumanoid(rb: RigBuilder, s: HumanoidSpec): HumanoidResult {
       { iris: eyeCol, ink: dark, brow: mixHex(shadeHex(hairCol, -0.25), dark, 0.35), skin, glow: s.eyeGlow ? 2.2 : 0 },
       shared,
       head.surface,
-      { eyes: { y: head.eyesY, w: R * 1.78, h: (R * 1.78) / 2.67 }, mouth: { y: head.mouthY, w: R * 0.74, h: R * 0.37 } },
+      { eyes: { y: head.eyesY, w: R * 1.86, h: (R * 1.86) / 2.67 }, mouth: { y: head.mouthY, w: R * 0.7, h: R * 0.35 } },
       { monster: headKind === 'goblin' || (s.face === 'fierce' && s.build === 'small') },
     );
     rb.bones.head.add(rig.mesh);
@@ -364,14 +364,14 @@ function sculptMuscles(c: Ctx): void {
   const y0 = c.hipY;
   // pectorals
   for (const sx of [-1, 1]) {
-    const p = c.bodyAt(y0 + 0.44 * k, PI / 2 - sx * 0.42, -0.028);
-    rb.add('torso', blob(0.085 * ch, 0.058 * k, 0.05 * ch, 14, 10), sk, { world: true, pos: [p.x, p.y, p.z], rot: [0.1, sx * 0.3, sx * 0.12], mat: 'skin' });
+    const p = c.bodyAt(y0 + 0.445 * k, PI / 2 - sx * 0.45, -0.02);
+    rb.add('torso', blob(0.092 * ch, 0.05 * k, 0.03 * ch, 14, 8), sk, { world: true, pos: [p.x, p.y, p.z], rot: [0.18, sx * 0.38, sx * 0.16], mat: 'skin' });
   }
   // abs (2x3) + obliques
   for (let i = 0; i < 3; i++) for (const sx of [-1, 1]) {
     const y = y0 + (0.2 + i * 0.07) * k;
     const p = c.bodyAt(y, PI / 2 - sx * 0.2, -0.016);
-    rb.add(i < 1 ? 'hips' : 'torso', blob(0.036 * B.waist, 0.03 * k, 0.02, 10, 8), shadeHex(sk, -0.03), { world: true, pos: [p.x, p.y, p.z], mat: 'skin' });
+    rb.add(i < 1 ? 'hips' : 'torso', blob(0.034 * B.waist, 0.028 * k, 0.014, 8, 6), shadeHex(sk, -0.03), { world: true, pos: [p.x, p.y, p.z], mat: 'skin' });
   }
   // trapezius bulk for big builds
   if (B.chest > 1.1) for (const sx of [-1, 1]) rb.add('torso', blob(0.09 * ch, 0.05, 0.07, 12, 8), sk, { world: true, pos: [sx * 0.1 * ch, y0 + 0.565 * k, -0.02], rot: [0, 0, -sx * 0.4], mat: 'skin' });
@@ -558,7 +558,7 @@ function buildNeckHead(c: Ctx): void {
   const { rb, s, k, head } = c;
   const top = rb.wpos('head', [0, head.chin * 0.4 + head.RY * 0.35, -head.RZ * 0.22]);
   const bot = rb.wpos('torso', [0, 0.35 * k, -0.01]);
-  const nr = 0.048 * c.B.neck * (0.75 + 0.25 * c.hs);
+  const nr = 0.052 * c.B.neck * (0.75 + 0.25 * c.hs);
   const neck = tube([bot, bot.clone().lerp(top, 0.5), top], { r: (t) => { const r = nr * (1.15 - 0.15 * t); return [r, r * 0.95]; }, radial: 12, segs: 6, caps: [false, true] });
   const nh = rb.wpos('head');
   rb.add('neck', neck, s.face === 'none' ? 0x0b0a12 : c.skin, {

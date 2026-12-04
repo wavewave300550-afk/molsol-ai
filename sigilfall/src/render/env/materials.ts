@@ -180,7 +180,7 @@ export function terrainMaterial(u: EnvUniforms, o: TerrainMatOpts = {}): THREE.M
           float es = min(fract(s), 1.0 - fract(s)) * (6.2831853 * max(r, 0.3) / segs) / uTile;
           float d = ri < 0.5 ? er : min(er, es);
           float g = 1.0 - smoothstep(uGrout * 0.35, uGrout + fwidth(d) * 1.5, d);
-          return vec3(g, envHash12(vec2(ri, si)), ri);
+          return vec3(g, envHash12(vec2(ri, ri < 0.5 ? 0.0 : si)), ri);
         #elif ENV_PATTERN == 3
           vec4 t = texture2D(tNoise, p / uTile);
           float g = 1.0 - smoothstep(0.0, uGrout + fwidth(t.b) * 1.5, t.b);
@@ -409,4 +409,30 @@ export function grassMaterial(u: EnvUniforms, o: { sway?: number; root?: number;
 /** Unlit vertex-coloured material for far silhouettes (no fog: colours are pre-hazed). */
 export function backdropMaterial(): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, depthWrite: true });
+}
+
+// ------------------------------------------------------------------ cloud puffs
+/**
+ * Instanced cloud puffs: soft up-bent normals, a bright crown fading to a cool belly and a
+ * translucent lift so the shadow side never goes grey. Fogged like everything else.
+ */
+export function cloudMaterial(o: { belly?: number; lift?: number } = {}): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, envMapIntensity: 0.6 });
+  const loc = { uBelly: { value: new THREE.Color(o.belly ?? 0x9aaad0) }, uLift: { value: o.lift ?? 0.35 } };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, loc);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vCY;')
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n objectNormal = normalize(objectNormal + vec3(0.0, 0.7, 0.0));')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vCY = position.y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uBelly; uniform float uLift; varying float vCY;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float cy = smoothstep(-0.9, 0.8, vCY);
+        diffuseColor.rgb *= mix(uBelly, vec3(1.08), cy);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * uLift * (0.6 + 0.4 * cy);`);
+  };
+  m.customProgramCacheKey = () => 'env-cloud';
+  return m;
 }

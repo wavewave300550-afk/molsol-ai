@@ -211,7 +211,7 @@ export class App {
     const close = (silent = false) => {
       if (!open) return;
       open = false;
-      if (!silent) audio.sfx('back');
+      if (!silent) audio.sfx('panelClose');
       m.classList.add('out');
       m.style.pointerEvents = 'none';
       setTimeout(() => m.remove(), 180);
@@ -220,6 +220,7 @@ export class App {
     if (o.dismiss !== false) m.addEventListener('pointerdown', (e) => { if (e.target === m) close(); });
     for (const b of m.querySelectorAll<HTMLButtonElement>('[data-a=close]')) b.onclick = () => close();
     this.ui.appendChild(m);
+    audio.sfx('panelOpen', { volume: 0.7 });
     return { root: m, card, close };
   }
 

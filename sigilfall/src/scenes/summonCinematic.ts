@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { Ease, type Clock } from '../core/tween';
 import type { Fx, OrbHandle } from '../render/vfx/effects';
 import type { PostPulse } from '../render/post';
+import { audio } from '../audio/audio';
 
 export interface SummonHost {
   readonly camera: THREE.PerspectiveCamera;
@@ -129,6 +130,7 @@ export class SummonCinematic {
       // ---------------------------------------------------------------- 1. invocation
       const c1 = fx.circle(floor, col, 2.3, 0, true);
       live.push(c1);
+      audio.sfx('portal');
       offs.push(clock.onFrame((dt) => {
         if (Math.random() < dt * 40) fx.converge(P, col, 3.6, 2, 0.6);
       }));
@@ -174,6 +176,7 @@ export class SummonCinematic {
       // a hero pull cracks the azure core open into gold mid-orbit
       await clock.wait(0.5);
       if (hero) {
+        audio.sfx('rarityUp');
         col = GOLD;
         pulse.flash = 0.55;
         pulse.flashColor.set(GOLD);
@@ -203,6 +206,8 @@ export class SummonCinematic {
       for (const l of live) l.remove();
       live.length = 0;
       onBurst?.();
+      audio.sfx('summonBurst');
+      audio.sfx('pillar', { volume: 0.8 });
       pulse.flash = 1;
       pulse.flashColor.set(hero ? 0xfff2d0 : 0xe8fbff);
       pulse.radial = 0.3;

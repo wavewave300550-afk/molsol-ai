@@ -93,18 +93,31 @@ export function buildHeadgear(c: Ctx): void {
         add(G.torus(R * 1.05, 0.012 * hs, 4, 20, PI * 0.9), shadeHex(col, 0.1), { pos: [0, head.browY + R * 0.18, R * 0.15], rot: [-PI / 2 + 0.45, 0, PI * 0.05], scl: [1, 0.95, 1], mat: 'steel' });
         add(G.box(0.018 * hs, R * 0.45, 0.012, 0.3), trim, { pos: [0, head.browY - R * 0.05, head.RZ * 1.12], rot: [-0.15, 0, 0], mat: 'gold' });
       }
-      // plume: a sweep of locks from the crest to the back
-      const pc = H.trim !== undefined && H.style === 'knight' ? (s.cape?.color ?? 0xc02030) : (s.cape?.color ?? 0xc02030);
-      for (let i = 0; i < 7; i++) {
-        const u = (i / 6 - 0.5);
-        const p0 = v3(u * R * 0.12, head.top + R * 0.12, R * (0.2 - i * 0.08));
-        const g2 = tube([p0, p0.clone().add(v3(u * 0.03, R * 0.45, -R * 0.3)), p0.clone().add(v3(u * 0.06, R * 0.38, -R * 0.95)), p0.clone().add(v3(u * 0.08, -R * 0.1, -R * 1.45))], {
-          r: (t) => { const f = Math.sin(Math.min(1, t * 1.2 + 0.08) * PI) * (1 - t * 0.4); return [0.028 * hs * f + 0.003, 0.016 * hs * f + 0.002]; },
-          radial: 6, segs: 12, ref: v3(1, 0, 0), paint: (t) => mixHex(pc, shadeHex(pc, 0.35), t),
+      // raised crest fin along the skull ridge
+      {
+        const pts: V3[] = [];
+        for (let i = 0; i <= 8; i++) {
+          const th = -0.35 * PI + (i / 8) * 0.95 * PI;
+          const d = v3(0, Math.cos(th), -Math.sin(th));
+          const o = v3();
+          head.fn(d, o);
+          o.sub(C).multiplyScalar(1 + lift + 0.05).add(C);
+          pts.push(o);
+        }
+        add(tube(pts, { r: (t) => [0.008 * hs, (0.03 + 0.03 * Math.sin(t * PI)) * hs], radial: 6, segs: 16, ref: v3(1, 0, 0), paint: (t) => mixHex(trim, shadeHex(trim, 0.3), t) }), null, { mat: 'gold' });
+      }
+      // plume: a sweep of long locks from the crest falling down the back
+      const pc = H.plume ?? s.cape?.color ?? 0xc02030;
+      for (let i = 0; i < 9; i++) {
+        const u = (i / 8 - 0.5);
+        const p0 = v3(u * R * 0.2, head.top + R * 0.16, R * (0.05 - Math.abs(u) * 0.2));
+        const g2 = tube([p0, p0.clone().add(v3(u * 0.05, R * 0.55, -R * 0.35)), p0.clone().add(v3(u * 0.1, R * 0.45, -R * 1.1)), p0.clone().add(v3(u * 0.16, -R * 0.2, -R * 1.65)), p0.clone().add(v3(u * 0.2, -R * 0.9, -R * 1.85))], {
+          r: (t) => { const f = Math.sin(Math.min(1, t * 1.15 + 0.1) * PI) * (1 - t * 0.35); return [0.045 * hs * f + 0.003, 0.02 * hs * f + 0.002]; },
+          radial: 6, segs: 14, ref: v3(1, 0, 0), paint: (t) => mixHex(shadeHex(pc, -0.15), shadeHex(pc, 0.4), t),
         });
         add(g2, null, { mat: 'feather' });
       }
-      add(G.cyl(0.02 * hs, 0.026 * hs, 0.04 * hs, 10), trim, { pos: [0, head.top + R * 0.1, R * 0.05], mat: 'gold' });
+      add(G.cyl(0.022 * hs, 0.03 * hs, 0.05 * hs, 10), trim, { pos: [0, head.top + R * 0.13, R * 0.02], mat: 'gold' });
       break;
     }
     case 'winged': {

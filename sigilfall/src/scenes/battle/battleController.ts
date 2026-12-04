@@ -672,6 +672,10 @@ export class BattleController {
   private async killView(v: UnitView): Promise<void> {
     if (v.dead) return;
     audio.sfx('death', { volume: 0.6 });
+    // the blow that ends the battle lands with a heavier finisher sting
+    const b = this.battle;
+    if (v.unit.side === 'enemy' && !b.living('enemy').length && b.wave + 1 >= b.waveCount) audio.sfx('finisher');
+    else if (v.unit.isBoss) audio.sfx('finisher', { volume: 0.8 });
     const p = v.chestWorld();
     const color = hex(RACE_INFO[v.unit.def.race].glow);
     expr(v, 'ko');

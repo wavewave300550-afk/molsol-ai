@@ -139,8 +139,7 @@ export function buildWeapon(rb: RigBuilder, bone: string, w: WeaponSpec, k = 1):
         add(g, null, { pos: [off, 0.11 * S + a * L + i * 0.03 * S, 0], rot: [0, 0, (i % 2 ? -1 : 1) * 0.04 * i], mat: 'steel' });
         // rift light bridging the gap
         if (i > 0) {
-          glow(G.oct(0.04 * S), i % 2 ? core : 0x7ff3ff, { pos: [off * 0.5, 0.11 * S + a * L + i * 0.03 * S - 0.018 * S, 0], scl: [1.4, 0.35, 0.5] });
-          aura(G.sphere(0.06 * S, 8, 6), core, { pos: [off * 0.5, 0.11 * S + a * L + i * 0.03 * S - 0.018 * S, 0], scl: [1.3, 0.6, 0.6] });
+          glow(G.oct(0.022 * S), i % 2 ? core : 0x7ff3ff, { pos: [off * 0.5, 0.11 * S + a * L + i * 0.03 * S - 0.016 * S, 0], scl: [1.6, 0.4, 0.6] });
         }
       });
       // a glowing seam down the fuller
@@ -158,17 +157,22 @@ export function buildWeapon(rb: RigBuilder, bone: string, w: WeaponSpec, k = 1):
         const pts: Array<[number, number]> = [];
         for (let i = 0; i <= 10; i++) { const a = -0.95 + (i / 10) * 1.9; pts.push([0.08 + Math.cos(a) * 0.36 * sz - 0.08 * sz, Math.sin(a) * 0.32 * sz]); }
         pts.push([0.04, 0.09 * sz], [0.0, 0.07], [0.0, -0.07], [0.04, -0.09 * sz]);
-        const g = G.shape(pts.map(([x, y]) => [x * S, y * S]), 0.035 * S, 0.012 * S, 3);
+        const g = G.shape(pts.map(([x, y]) => [x * S, y * S]), 0.03 * S, 0.014 * S, 3);
         if (sx < 0) g.rotateY(PI);
-        add(g, col, { pos: [0, hy, 0], mat: 'darkmetal' });
+        const reachX = (0.36 * sz - 0.02) * S;
+        // forged look: dark core, bright honed edge band, darker spine
+        add(g, null, { pos: [0, hy, 0], mat: 'steel', paint: (p) => {
+          const t = Math.abs(p.x) / reachX;
+          return t > 0.8 ? shadeHex(col, 0.55) : t > 0.72 ? shadeHex(col, 0.15) : t < 0.25 ? shadeHex(col, -0.35) : shadeHex(col, -0.12);
+        } });
       };
-      bit(1.15, 1);
-      bit(0.75, -1);
+      bit(0.88, -1);
+      bit(0.55, 1);
       add(G.cyl(0.05 * S, 0.05 * S, 0.16 * S, 10), shadeHex(acc, 0.25), { pos: [0, hy, 0], mat: 'darkmetal' });
       add(G.cone(0.035 * S, 0.2 * S, 6), shadeHex(col, 0.15), { pos: [0, hy + 0.17 * S, 0], mat: 'darkmetal' });
       // molten edge
-      if (gl !== undefined) for (const sz of [1.15, 0.75]) {
-        const sx = sz > 1 ? 1 : -1;
+      if (gl !== undefined) for (const sz of [0.88, 0.55]) {
+        const sx = sz > 0.7 ? -1 : 1;
         const pts: V3[] = [];
         for (let i = 0; i <= 12; i++) { const a = -0.92 + (i / 12) * 1.84; pts.push(v3(sx * (0.08 + Math.cos(a) * 0.36 * sz - 0.08 * sz + 0.012) * S, hy + Math.sin(a) * 0.32 * sz * S, 0)); }
         glow(tube(pts, { r: () => [0.01 * S, 0.024 * S], radial: 4, segs: 18, ref: v3(0, 0, 1) }), gl);

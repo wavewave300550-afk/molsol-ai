@@ -48,9 +48,9 @@ float gCel = 0.3;
 vec3 miniStudioEnv( vec3 r, float rough ) {
   // soft studio: warm ground, bright horizon band, cool sky, a key "softbox" up-left
   float y = r.y;
-  vec3 ground = vec3( 0.16, 0.13, 0.12 );
+  vec3 ground = vec3( 0.26, 0.22, 0.2 );
   vec3 sky = vec3( 0.62, 0.7, 0.86 );
-  vec3 col = mix( ground, sky, smoothstep( -0.18, 0.35, y ) );
+  vec3 col = mix( ground, sky, smoothstep( -0.45, 0.4, y ) );
   col += vec3( 1.1, 1.0, 0.9 ) * smoothstep( 0.1, 0.0, abs( y - 0.06 ) ) * ( 1.0 - rough );
   float box = smoothstep( 0.82, 0.96, dot( r, normalize( vec3( -0.45, 0.65, 0.6 ) ) ) );
   col += vec3( 2.4, 2.2, 1.9 ) * box * ( 1.0 - rough * 0.8 );
@@ -144,6 +144,13 @@ export function miniMaterial(opts: {
 		radiance += miniStudioEnv( miniR, material.roughness ) * uEnvFallback;
 		iblIrradiance += mix( vec3( 0.22, 0.2, 0.2 ), vec3( 0.55, 0.6, 0.7 ), inverseTransformDirection( geometryNormal, viewMatrix ).y * 0.5 + 0.5 ) * uEnvFallback * 0.35;
 	}
+	#else
+	{
+		// painted-metal look (like a miniature painter's NMM highlights): blend the studio
+		// reflection into metals so blades and plates always read bright, whatever the scene
+		vec3 miniR = inverseTransformDirection( reflect( - geometryViewDir, geometryNormal ), viewMatrix );
+		radiance = mix( radiance, miniStudioEnv( miniR, material.roughness ), 0.5 * sf.y );
+	}
 	#endif`,
       )
       .replace(
@@ -172,7 +179,7 @@ export function miniMaterial(opts: {
     shader.fragmentShader = fs;
     fs = '';
   };
-  m.customProgramCacheKey = () => (ghost ? 'mini-pbr-ghost-v3' : 'mini-pbr-v3');
+  m.customProgramCacheKey = () => (ghost ? 'mini-pbr-ghost-v4' : 'mini-pbr-v4');
   return m as MiniMaterial;
 }
 
