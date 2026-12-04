@@ -1,0 +1,29 @@
+{
+  "name": "sigilfall",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Sigilfall: Otherworld Saga — a 3D turn-based isekai fantasy RPG for landscape mobile browsers",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build && node scripts/inline-build.mjs",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "sim": "vite-node scripts/simulate.ts",
+    "e2e": "node scripts/e2e.mjs",
+    "audio-check": "node scripts/audio-check.mjs --quick"
+  },
+  "dependencies": {
+    "three": "^0.181.0"
+  },
+  "devDependencies": {
+    "@fontsource/bangers": "^5.3.0",
+    "@fontsource/cinzel": "^5.3.0",
+    "@types/three": "^0.181.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-node": "^6.0.0",
+    "vitest": "^5.1.2"
+  }
+}
