@@ -1135,6 +1135,13 @@ export class DivaModel extends EnemyModelBase {
     this.blinkT = -1;
     this.fidget = "none";
     this.nextBlink = this.nextFidget = Number.POSITIVE_INFINITY;
+    // A fixed, knowing glance towards the audience.
+    this.yaw = this.yawTarget = 0.3;
+    this.lookTarget.set(0.008, 0, 0);
+    this.look.copy(this.lookTarget);
+    // Start the wobbly bits from rest, so every settle lands on the same pose.
+    for (const spring of Object.values(this.springs)) spring.reset();
+    for (const spring of this.bagSwing) spring.value = spring.velocity = 0;
     this.settling = true;
     super.settle(gaitPhase);
     this.settling = false;
