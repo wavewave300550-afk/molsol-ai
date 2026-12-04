@@ -76,7 +76,6 @@ export const HEROES: HeroDef[] = [
     model: {
       rig: 'humanoid', build: 'broad', skin: 0xf1c7a0, eyes: 0x3a5a8a, face: 'hero',
       hair: { style: 'short', color: 0x7a5030 },
-      beard: { style: 'goatee', color: 0x6a4028 },
       helm: { style: 'knight', color: 0xd2dae4, trim: 0xf2c14e, plume: 0xf4f1ea },
       torso: { style: 'plate', color: 0xd2dae4, trim: 0xf2c14e, accent: 0x2c56a8 },
       shoulders: { style: 'lion', color: 0xd2dae4, trim: 0xf2c14e },
@@ -86,7 +85,7 @@ export const HEROES: HeroDef[] = [
       cape: { color: 0x2c56a8, inner: 0xf2c14e },
       weaponR: { type: 'sword', color: 0xe6edf5, accent: 0xf2c14e, glow: 0x9fd8ff },
       weaponL: { type: 'shield', color: 0x2c56a8, accent: 0xf2c14e, glow: 0x9fd8ff, variant: 'lion' },
-      glow: 0x9fd8ff, accent2: 0xc08a3a, extras: ['tabard', 'lionMantle'],
+      glow: 0x9fd8ff, accent2: 0xc08a3a, extras: ['tabard', 'crest'],
     },
     bio: 'Knight-Commander of the fallen city of Highmere. When the rifts swallowed his order, Aldric swore the Bulwark Vow: no one under his shield would die before he did.',
     quote: 'Stand behind me — no one falls today!',

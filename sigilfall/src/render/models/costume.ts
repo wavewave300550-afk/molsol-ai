@@ -214,8 +214,11 @@ function buildGarment(c: Ctx, ex: Set<string>): void {
         const front = Math.sin(a);
         const keel = Math.exp(-Math.pow(Math.cos(a) / 0.07, 2)) * Math.max(0, front);
         if (p.y < Y0 + 0.215 * k) return trim;
-        return mixHex(metal, shadeHex(metal, 0.35), keel * 0.6);
-      }, 'steel', 8, 24, 'torso');
+        // engraved line under the pectoral plates + a filigree arc at the collar
+        const pecLine = Math.abs(p.y - (Y0 + 0.34 * k + Math.abs(p.x) * 0.55));
+        if (front > 0.2 && pecLine < 0.007 * k) return shadeHex(trim, -0.1);
+        return mixHex(metal, shadeHex(metal, 0.4), keel * 0.7);
+      }, 'steel', 12, 30, 'torso');
       band(c, Y0 + 0.2 * k, 0.026 * k, 0.02, trim, 'gold', 0.004);
       band(c, Y0 + 0.545 * k, 0.02 * k, 0.012, trim, 'gold', 0.004);
       // faulds: overlapping lames over the belly / hips

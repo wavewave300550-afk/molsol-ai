@@ -305,6 +305,17 @@ export function buildHumanoid(rb: RigBuilder, s: HumanoidSpec): HumanoidResult {
   if (s.weaponL) {
     if (s.weaponL.type === 'shield') {
       rb.bone('shield', 'foreL', [0.075 * B.lw, -fore * 0.52, 0.02], [0, PI / 2 - 0.18, 0]);
+      {
+        // face the shield forward-left in root space (kite point down), readable from the front
+        const b = rb.bones.shield;
+        rb.bones.root.updateMatrixWorld(true);
+        b.parent!.getWorldQuaternion(tmpQ);
+        const zf = v3(0.55, 0.0, 0.84).normalize();
+        const xr = v3(0, 1, 0).cross(zf).normalize();
+        const yu = zf.clone().cross(xr);
+        tmpQ2.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xr, yu, zf));
+        b.quaternion.copy(tmpQ.invert().multiply(tmpQ2));
+      }
       buildWeapon(rb, 'shield', s.weaponL, k);
     } else buildWeapon(rb, 'weaponL', s.weaponL, k);
   }
