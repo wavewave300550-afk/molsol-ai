@@ -18,7 +18,11 @@ export interface CombatSystemOptions {
   /** Lane centre lines (Z) by row. */
   laneZ: (row: number) => number;
   groundHeight: (x: number) => number;
+  /** Tile size in world units (burst reach is measured in tiles). */
+  tileSize?: number;
   effects?: CombatEffects;
+  /** The burst plant's explosion (seeds, petals, flash, shock ring). */
+  burstEffects?: { burst(at: Vector3, floor: number, reach: number): void };
   audio?: AudioEngine;
 }
 
@@ -27,6 +31,11 @@ interface ShooterState {
   cooldown: number;
   /** Seconds until the seed being wound up leaves the nozzle, or null. */
   pendingShot: number | null;
+}
+
+interface BursterState {
+  /** Seconds until the lit fuse bursts, or null while waiting. */
+  fuse: number | null;
 }
 
 interface BiterState {
@@ -45,6 +54,8 @@ const BEHIND_TOLERANCE = 0.3;
 const FIRST_BITE_DELAY = 0.2;
 /** Plants that don't shoot still notice an enemy closing in: within this far ahead of them (world X). */
 const NOTICE_RANGE = 4.2;
+/** A burst plant also goes off for an enemy right beside it in a neighbouring row: within this of its centre (world X). */
+const BESIDE = 1;
 
 const _muzzle = new Vector3();
 const _dir = new Vector3();
@@ -70,8 +81,9 @@ export class CombatSystem implements System {
   private readonly o: CombatSystemOptions;
   private readonly shooters = new Map<number, ShooterState>();
   private readonly biters = new Map<number, BiterState>();
+  private readonly bursters = new Map<number, BursterState>();
   /** Running totals, for tests and diagnostics. */
-  readonly stats = { shots: 0, bites: 0, hits: 0, plantsLost: 0, enemiesDefeated: 0 };
+  readonly stats = { shots: 0, bites: 0, hits: 0, plantsLost: 0, enemiesDefeated: 0, reflected: 0, bursts: 0, burstHits: 0, slowed: 0 };
 
   constructor(options: CombatSystemOptions) {
     this.o = options;
@@ -79,10 +91,8 @@ export class CombatSystem implements System {
       this.stats.plantsLost++;
       options.audio?.play("plantDeath");
     });
-    options.events.on("enemy:died", ({ id }) => {
+    options.events.on("enemy:died", () => {
       this.stats.enemiesDefeated++;
-      const enemy = options.enemies.get(id);
-      options.audio?.play("zombieDeath", { pan: enemy ? enemy.x / 12 : 0 });
     });
   }
 
@@ -112,9 +122,15 @@ export class CombatSystem implements System {
     // Impact on the body's front surface (or where the seed is, if it started inside).
     const x = Math.max(fromX, Math.min(toX, bestFront));
     _at.set(x, projectile.position.y, projectile.position.z);
-    this.o.effects?.impact(_at, _incoming, this.o.groundHeight(x) + 0.02);
-    this.o.audio?.play("impact", { pan: x / 12, volume: result.killed ? 1.2 : 1 });
-    this.o.events.emit("projectile:hit", { enemyId: best.id, row: best.row, x });
+    const floor = this.o.groundHeight(x) + 0.02;
+    if (projectile.kind === "dew") {
+      this.o.effects?.splat(_at, _incoming, floor);
+    } else {
+      this.o.effects?.impact(_at, _incoming, floor);
+      this.o.audio?.play("impact", { pan: x / 12, volume: result.killed ? 1.2 : 1 });
+    }
+    if (projectile.slow && !result.killed && this.o.enemies.applySlow(best.id, projectile.slow)) this.stats.slowed++;
+    this.o.events.emit("projectile:hit", { enemyId: best.id, row: best.row, x, kind: projectile.kind, killed: result.killed });
     return true;
   };
 
@@ -166,9 +182,10 @@ export class CombatSystem implements System {
       enemy.eating = contact;
       enemy.model.setEating(contact);
 
-      // Cooldowns only build up while there is something to bite.
-      state.cooldown = contact ? state.cooldown - dt : Math.max(0, state.cooldown - dt);
-      if (!contact) state.pendingBite = null;
+      // Cooldowns only build up while there is something to bite (not mid-tantrum).
+      const tantrum = enemy.model.throwingTantrum;
+      state.cooldown = contact && !tantrum ? state.cooldown - dt : Math.max(0, state.cooldown - dt);
+      if (!contact || tantrum) state.pendingBite = null;
 
       // A bite in progress lands when the jaws close, and only on the plant it started on.
       if (state.pendingBite) {
@@ -182,17 +199,23 @@ export class CombatSystem implements System {
         }
       }
 
-      if (contact && !state.pendingBite && state.cooldown <= 0) {
+      if (contact && !tantrum && !state.pendingBite && state.cooldown <= 0) {
         const impact = enemy.model.bite();
         // If the bite was due earlier in this frame, that time has already passed.
         state.pendingBite = { timer: impact + state.cooldown, plantId: plant.id };
-        state.cooldown += enemy.species.combat.bite.interval;
+        // Rage bites sooner; sticky goo slows the jaws down.
+        state.cooldown += enemy.species.combat.bite.interval * this.o.enemies.biteScale(enemy);
       }
     }
   }
 
   private bitePlant(enemy: ActiveEnemy, plant: PlacedPlant): void {
-    const taken = this.o.plants.damage(plant.id, enemy.species.combat.bite.damage);
+    // A lit burst plant is past caring: the bite lands but it is about to go off.
+    const taken = plant.model.igniting ? 0 : this.o.plants.damage(plant.id, enemy.species.combat.bite.damage);
+    if (plant.model.igniting) {
+      enemy.model.setEating(true);
+      return;
+    }
     if (taken <= 0) return;
     this.stats.bites++;
     const c = plant.tile.center;
@@ -208,6 +231,28 @@ export class CombatSystem implements System {
       _at.set(c.x, c.y + 0.3, c.z);
       this.o.effects?.plantDeath(_at, c.y + 0.02);
     }
+    const reflect = plant.species.combat.reflect;
+    if (reflect && reflect > 0) this.prick(enemy, plant, reflect);
+  }
+
+  /** Thorns: the biter gets a mouthful of spines. */
+  private prick(enemy: ActiveEnemy, plant: PlacedPlant, amount: number): void {
+    plant.model.prick();
+    const result = this.o.enemies.damage(enemy.id, amount);
+    if (result.taken <= 0) return;
+    this.stats.reflected += result.taken;
+    const c = plant.tile.center;
+    if (!plant.model.getMuzzle(_muzzle, _dir)) _muzzle.set(c.x + 0.8, c.y + 0.8, c.z);
+    this.o.effects?.thorns(_muzzle, c.y + 0.02);
+    this.o.events.emit("plant:reflected", {
+      plantId: plant.id,
+      enemyId: enemy.id,
+      speciesId: plant.species.id,
+      enemySpeciesId: enemy.species.id,
+      row: enemy.row,
+      x: _muzzle.x,
+      amount: result.taken,
+    });
   }
 
   /** The nearest enemy a plant can shoot at: same lane, ahead of it, in range and targetable. */
@@ -249,16 +294,87 @@ export class CombatSystem implements System {
   reset(): void {
     this.shooters.clear();
     this.biters.clear();
-    this.stats.shots = 0;
-    this.stats.bites = 0;
-    this.stats.hits = 0;
-    this.stats.plantsLost = 0;
-    this.stats.enemiesDefeated = 0;
+    this.bursters.clear();
+    for (const key of Object.keys(this.stats) as (keyof typeof this.stats)[]) this.stats[key] = 0;
+  }
+
+  /** Whether an enemy is close enough to set a burst plant off: ahead in its row, or right beside it. */
+  private triggers(plant: PlacedPlant, enemy: ActiveEnemy, trigger: number): boolean {
+    if (!this.o.enemies.isActive(enemy) || !enemy.model.targetable) return false;
+    const px = plant.tile.center.x;
+    const body = enemy.species.combat.body;
+    const dr = Math.abs(enemy.row - plant.tile.row);
+    if (dr === 0) return enemy.x - body.front <= px + trigger && enemy.x + body.back >= px - BESIDE;
+    return dr === 1 && Math.abs(enemy.x - px) <= BESIDE;
+  }
+
+  /** Single-use burst plants: watch for zombies, light the fuse, then go off. */
+  private updateBurster(plant: PlacedPlant, burst: NonNullable<PlacedPlant["species"]["combat"]["burst"]>, dt: number): void {
+    let state = this.bursters.get(plant.id);
+    if (!state) {
+      state = { fuse: null };
+      this.bursters.set(plant.id, state);
+    }
+    if (plant.model.spent) return;
+    if (state.fuse === null) {
+      if (plant.health.dead || !plant.model.ready) {
+        this.watch(plant);
+        return;
+      }
+      let near: ActiveEnemy | null = null;
+      for (const enemy of this.o.enemies.enemies) {
+        if (this.triggers(plant, enemy, burst.trigger)) {
+          near = enemy;
+          break;
+        }
+      }
+      if (!near) {
+        this.watch(plant);
+        return;
+      }
+      plant.model.setAlert(_aim.set(near.x, near.model.root.position.y + near.species.combat.body.height * 0.6, near.z));
+      state.fuse = plant.model.ignite() || burst.fuse;
+      const c = plant.tile.center;
+      this.o.events.emit("plant:ignited", { plantId: plant.id, speciesId: plant.species.id, row: plant.tile.row, x: c.x, fuse: state.fuse });
+      return;
+    }
+    state.fuse -= dt;
+    if (state.fuse <= 0) this.detonate(plant, burst);
+  }
+
+  /** The burst: every enemy in the tiles around the plant takes the damage at once. */
+  private detonate(plant: PlacedPlant, burst: NonNullable<PlacedPlant["species"]["combat"]["burst"]>): void {
+    const c = plant.tile.center;
+    const tile = this.o.tileSize ?? 2;
+    const halfWidth = (burst.radius + 0.5) * tile;
+    plant.model.detonate();
+    if (!plant.model.getBurstOrigin(_at)) _at.set(c.x, c.y + 0.7, c.z);
+    let hits = 0;
+    let defeated = 0;
+    for (const enemy of [...this.o.enemies.enemies]) {
+      if (!this.o.enemies.isActive(enemy) || Math.abs(enemy.row - plant.tile.row) > burst.radius) continue;
+      const body = enemy.species.combat.body;
+      if (enemy.x + body.back < c.x - halfWidth || enemy.x - body.front > c.x + halfWidth) continue;
+      const result = this.o.enemies.damage(enemy.id, burst.damage);
+      if (result.taken <= 0) continue;
+      hits++;
+      if (result.killed) defeated++;
+    }
+    this.o.plants.spend(plant.id);
+    this.stats.bursts++;
+    this.stats.burstHits += hits;
+    this.o.burstEffects?.burst(_at, c.y + 0.02, halfWidth);
+    this.o.events.emit("plant:burst", { plantId: plant.id, speciesId: plant.species.id, row: plant.tile.row, col: plant.tile.col, x: c.x, hits, defeated });
   }
 
   private updatePlants(dt: number): void {
     for (const plant of this.o.plants.plants) {
-      const attack = plant.species.combat.attack;
+      const combat = plant.species.combat;
+      if (combat.burst) {
+        this.updateBurster(plant, combat.burst, dt);
+        continue;
+      }
+      const attack = combat.attack;
       if (!attack) {
         this.watch(plant);
         continue;
@@ -289,7 +405,7 @@ export class CombatSystem implements System {
         if (state.pendingShot <= 0) {
           const overshoot = -state.pendingShot;
           state.pendingShot = null;
-          this.fire(plant, attack.damage, attack.projectileSpeed, overshoot);
+          this.fire(plant, attack, overshoot);
         }
       }
 
@@ -301,35 +417,46 @@ export class CombatSystem implements System {
         if (state.pendingShot <= 0) {
           const overshoot = -state.pendingShot;
           state.pendingShot = null;
-          this.fire(plant, attack.damage, attack.projectileSpeed, overshoot);
+          this.fire(plant, attack, overshoot);
         }
       }
     }
   }
 
-  private fire(plant: PlacedPlant, damage: number, speed: number, overshoot: number): void {
+  private fire(plant: PlacedPlant, attack: NonNullable<PlacedPlant["species"]["combat"]["attack"]>, overshoot: number): void {
     const c = plant.tile.center;
     if (!plant.model.getMuzzle(_muzzle, _dir)) _muzzle.set(c.x + 1, c.y + 1.2, c.z);
+    const kind = attack.projectile ?? "seed";
     this.o.projectiles.spawn({
       row: plant.tile.row,
       laneZ: this.o.laneZ(plant.tile.row),
       sourceId: plant.id,
       position: _muzzle,
       originX: c.x,
-      speed,
-      damage,
+      speed: attack.projectileSpeed,
+      damage: attack.damage,
       advance: overshoot,
+      kind,
+      slow: attack.slow ?? null,
     });
     this.stats.shots++;
-    this.o.effects?.muzzle(_muzzle, _dir);
-    this.o.audio?.play("shoot", { pan: c.x / 12, volume: 0.85 });
-    this.o.events.emit("plant:attack", { plantId: plant.id, row: plant.tile.row, speciesId: plant.species.id });
+    if (kind === "dew") {
+      this.o.effects?.dewMuzzle(_muzzle, _dir);
+    } else {
+      this.o.effects?.muzzle(_muzzle, _dir);
+      this.o.audio?.play("shoot", { pan: c.x / 12, volume: 0.85 });
+    }
+    this.o.events.emit("plant:attack", { plantId: plant.id, row: plant.tile.row, speciesId: plant.species.id, kind, x: c.x });
   }
 
   private forgetGone(): void {
     if (this.shooters.size > this.o.plants.plants.length) {
       const ids = new Set(this.o.plants.plants.map((p) => p.id));
       for (const id of this.shooters.keys()) if (!ids.has(id)) this.shooters.delete(id);
+    }
+    if (this.bursters.size > this.o.plants.plants.length) {
+      const ids = new Set(this.o.plants.plants.map((p) => p.id));
+      for (const id of this.bursters.keys()) if (!ids.has(id)) this.bursters.delete(id);
     }
     if (this.biters.size > this.o.enemies.enemies.length) {
       const ids = new Set(this.o.enemies.enemies.map((e) => e.id));

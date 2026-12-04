@@ -39,6 +39,18 @@ export interface PlantSystemOptions {
   requestShadowUpdate?: () => void;
 }
 
+/** A plant the shovel just dug up: it pops out of the ground and shrinks away (no longer on the lawn). */
+interface Uprooting {
+  model: PlantModel;
+  age: number;
+  spin: number;
+  baseY: number;
+  scale: number;
+}
+
+/** How long a dug-up plant takes to pop out and vanish, in seconds. */
+export const UPROOT_DURATION = 0.55;
+
 /** How often swaying plants refresh their shadows, in seconds. */
 const IDLE_SHADOW_INTERVAL = 1 / 12;
 /** Big motions (growing, recoil, flinching, wilting away) refresh up to this often. */
@@ -54,6 +66,7 @@ const ACTIVE_SHADOW_INTERVAL = 1 / 30;
 export class PlantSystem implements System {
   private readonly o: PlantSystemOptions;
   private readonly placed: PlacedPlant[] = [];
+  private readonly uprooting: Uprooting[] = [];
   private nextId = 1;
   private shadowClock = 0;
   private wasAnimating = false;
@@ -155,6 +168,39 @@ export class PlantSystem implements System {
     return taken;
   }
 
+  /**
+   * A single-use plant used itself up: it stops counting as a living plant
+   * (nothing eats or targets it, and it is not "lost") while its burst
+   * animation plays; its tile frees up when the model is finished.
+   */
+  spend(id: number): boolean {
+    const plant = this.byId(id);
+    if (!plant || plant.health.dead) return false;
+    plant.health.damage(plant.health.current);
+    if (!plant.model.spent) plant.model.detonate();
+    this.o.requestShadowUpdate?.();
+    return true;
+  }
+
+  /**
+   * The shovel: digs a plant up. It leaves the lawn at once (its tile is free
+   * and nothing fights it any more) and pops out of the soil with a little
+   * spin before vanishing. Returns the plant, or null if the tile was empty
+   * or its plant is already on its way out.
+   */
+  uproot(cell: CellCoord): PlacedPlant | null {
+    const plant = this.at(cell);
+    if (!plant || plant.health.dead || plant.model.spent) return null;
+    this.o.grid.remove(cell);
+    this.placed.splice(this.placed.indexOf(plant), 1);
+    const root = plant.model.root;
+    this.uprooting.push({ model: plant.model, age: 0, spin: Math.random() < 0.5 ? -1 : 1, baseY: root.position.y, scale: root.scale.x });
+    this.o.burst?.(new Vector3(plant.tile.center.x, plant.tile.center.y, plant.tile.center.z));
+    this.o.requestShadowUpdate?.();
+    this.o.events.emit("plant:uprooted", { tile: plant.tile, speciesId: plant.species.id });
+    return plant;
+  }
+
   /** Removes a plant and frees its tile (after a defeat animation; later: selling). */
   remove(cell: CellCoord): PlacedPlant | null {
     const plant = this.at(cell);
@@ -194,7 +240,7 @@ export class PlantSystem implements System {
   }
 
   update(dt: number, elapsed: number): void {
-    let animating = false;
+    let animating = this.updateUprooting(dt, elapsed);
     for (const plant of [...this.placed]) {
       plant.model.motion = this.motion;
       plant.model.update(dt, elapsed);
@@ -216,9 +262,32 @@ export class PlantSystem implements System {
     this.wasAnimating = animating;
   }
 
+  /** Dug-up plants hop out of the soil, spin, shrink and vanish. Returns true while any are moving. */
+  private updateUprooting(dt: number, elapsed: number): boolean {
+    for (let i = this.uprooting.length - 1; i >= 0; i--) {
+      const u = this.uprooting[i]!;
+      u.age += dt;
+      const t = Math.min(1, u.age / UPROOT_DURATION);
+      const root = u.model.root;
+      // A quick hop with a stretch, then a shrink into nothing.
+      root.position.y = u.baseY + Math.sin(t * Math.PI) * 0.9;
+      root.rotation.z = u.spin * t * 0.9;
+      const shrink = t < 0.45 ? 1 + Math.sin((t / 0.45) * Math.PI) * 0.12 : 1 - (t - 0.45) / 0.55;
+      root.scale.set(u.scale * Math.max(1e-3, shrink * (1 - t * 0.2)), u.scale * Math.max(1e-3, shrink * (1 + t * 0.25)), u.scale * Math.max(1e-3, shrink * (1 - t * 0.2)));
+      u.model.update(dt, elapsed);
+      if (t >= 1) {
+        u.model.dispose();
+        this.uprooting.splice(i, 1);
+      }
+    }
+    return this.uprooting.length > 0;
+  }
+
   /** Pulls every plant up at once (a fresh level). */
   clear(): void {
     for (const plant of [...this.placed]) this.remove({ row: plant.tile.row, col: plant.tile.col });
+    for (const u of this.uprooting) u.model.dispose();
+    this.uprooting.length = 0;
     this.wasAnimating = false;
     this.shadowClock = 0;
   }

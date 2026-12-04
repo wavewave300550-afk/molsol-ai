@@ -2,7 +2,7 @@ import type { CellCoord } from "../grid/GridLayout.ts";
 import type { TileRecord } from "../grid/GridModel.ts";
 import type { EnergyReason } from "../economy/BloomBank.ts";
 import type { SeedRefusal } from "../economy/SeedShop.ts";
-import type { PlantRejection } from "../plants/types.ts";
+import type { PlantRejection, ProjectileKind } from "../plants/types.ts";
 
 /** A wave of a level, as announced to the UI. */
 export interface WaveInfo {
@@ -49,6 +49,8 @@ export interface GameEvents {
   "tile:select": { cell: CellCoord | null; tile: TileRecord | null; source: "pointer" | "keyboard" };
   /** A seed card was picked up (ready to plant) or put down (`null`). */
   "seed:armed": { speciesId: string | null };
+  /** The shovel was picked up (true) or put back (false). */
+  "shovel:armed": { armed: boolean };
   /** A plant was put in the ground. */
   "plant:placed": { tile: TileRecord; speciesId: string };
   /** Planting was refused, e.g. because the tile is taken. */
@@ -64,7 +66,7 @@ export interface GameEvents {
   /** A plant released a Bloom bud of energy (it still has to be collected). */
   "plant:produced": { plantId: number; speciesId: string; row: number; amount: number };
   /** A plant released a shot. */
-  "plant:attack": { plantId: number; row: number; speciesId: string };
+  "plant:attack": { plantId: number; row: number; speciesId: string; kind: ProjectileKind; x: number };
   /** A plant took damage (amount only; never shown on screen). */
   "plant:damaged": { tile: TileRecord; speciesId: string; amount: number };
   /** A plant was defeated (its death animation is starting). */
@@ -72,11 +74,25 @@ export interface GameEvents {
   /** An enemy's jaws closed on a plant. */
   "enemy:bite": { id: number; row: number; plantId: number };
   /** A projectile struck an enemy. */
-  "projectile:hit": { enemyId: number; row: number; x: number };
+  "projectile:hit": { enemyId: number; row: number; x: number; kind: ProjectileKind; killed: boolean };
   /** An enemy took damage (amount only; never shown on screen). */
   "enemy:damaged": { id: number; row: number; amount: number };
   /** An enemy was defeated (its death animation is starting). */
   "enemy:died": { id: number; speciesId: string; row: number };
+  /** An enemy flew into its permanent rage (the Diva losing her wig). */
+  "enemy:enraged": { id: number; speciesId: string; row: number; x: number; tantrum: number };
+  /** A sticky hit slowed an enemy (`fresh` false: it was already slowed and only topped up). */
+  "enemy:slowed": { id: number; row: number; fresh: boolean };
+  /** A footfall (`stomp` for an angry stamp). Audio only. */
+  "enemy:step": { id: number; speciesId: string; x: number; stomp: boolean };
+  /** A thorny plant pricked the enemy biting it. */
+  "plant:reflected": { plantId: number; enemyId: number; speciesId: string; enemySpeciesId: string; row: number; x: number; amount: number };
+  /** A single-use plant lit its fuse. */
+  "plant:ignited": { plantId: number; speciesId: string; row: number; x: number; fuse: number };
+  /** A single-use plant burst, damaging every enemy in reach. */
+  "plant:burst": { plantId: number; speciesId: string; row: number; col: number; x: number; hits: number; defeated: number };
+  /** The shovel dug a plant up (its tile is free again). */
+  "plant:uprooted": { tile: TileRecord; speciesId: string };
   /** The Bloom Energy balance changed (never negative). */
   "energy:changed": { balance: number; delta: number; reason: EnergyReason };
   /** A Bloom bud appeared over the lawn (world position of where it will hover). */

@@ -10,8 +10,10 @@ import { BloomBank } from "../economy/BloomBank.ts";
 import { BloomBuds, type CounterTarget } from "../economy/BloomBuds.ts";
 import { PlantProduction } from "../economy/PlantProduction.ts";
 import { SeedShop } from "../economy/SeedShop.ts";
+import { BurstEffects } from "../effects/BurstEffects.ts";
 import { CombatEffects } from "../effects/CombatEffects.ts";
 import { SoilBurst } from "../effects/SoilBurst.ts";
+import { StickyGoo } from "../effects/StickyGoo.ts";
 import type { EnemyRegistry } from "../enemies/EnemyRegistry.ts";
 import { EnemySystem } from "../enemies/EnemySystem.ts";
 import type { GridLayout } from "../grid/GridLayout.ts";
@@ -53,6 +55,10 @@ export interface BattlefieldHandle extends Battlefield {
   readonly projectiles: ProjectileSystem;
   readonly combat: CombatSystem;
   readonly effects: CombatEffects;
+  /** The Burst Balsam's explosions. */
+  readonly bursts: BurstEffects;
+  /** Sticky goo on slowed zombies. */
+  readonly goo: StickyGoo;
   readonly soil: SoilBurst;
   readonly bank: BloomBank;
   readonly shop: SeedShop;
@@ -127,8 +133,12 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
     exitX: spawnX + 1.2,
     groundHeight,
     resolveHit: (p, from, to) => combat?.resolveHit(p, from, to) ?? false,
-    trail: (at) => effects.trail(at),
+    trail: (at, kind) => effects.trail(at, kind),
   });
+  const bursts = new BurstEffects();
+  o.layers.effects.add(bursts.root);
+  const goo = new StickyGoo(enemies);
+  o.layers.effects.add(goo.root);
   combat = new CombatSystem({
     plants,
     enemies,
@@ -137,7 +147,9 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
     rangeMaxX: spawnX + 0.5,
     laneZ,
     groundHeight,
+    tileSize: layout.tileSize,
     effects,
+    burstEffects: bursts,
     audio: o.audio,
   });
 
@@ -173,6 +185,8 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
   group.add(enemies);
   group.add(projectiles);
   group.add(effects);
+  group.add(bursts);
+  group.add(goo);
   group.add(buds);
   group.add(production);
 
@@ -184,6 +198,8 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
     projectiles,
     combat,
     effects,
+    bursts,
+    goo,
     soil,
     bank,
     shop,
@@ -199,6 +215,8 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
       enemies.clear();
       projectiles.clear();
       effects.clear();
+      bursts.clear();
+      goo.clear();
       soil.clear();
       combat!.reset();
       production.reset();

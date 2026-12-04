@@ -1,4 +1,5 @@
 import {
+  ConeGeometry,
   ExtrudeGeometry,
   Group,
   Mesh,
@@ -24,7 +25,7 @@ interface Puff {
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const _v = new Vector3();
 
-function starGeometry(): ExtrudeGeometry {
+export function starGeometry(): ExtrudeGeometry {
   const s = new Shape();
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
@@ -50,6 +51,10 @@ export class CombatEffects implements System {
   private readonly chips: ParticlePool;
   private readonly flakes: ParticlePool;
   private readonly stars: ParticlePool;
+  /** Translucent sticky mucilage (Sticky Dew splats). */
+  private readonly goo: ParticlePool;
+  /** Golden spine slivers (Thorn Bastion pricks). */
+  private readonly needles: ParticlePool;
   private readonly puffs: Puff[] = [];
   private nextPuff = 0;
   /** Lower to thin effects out on slow devices (0..1). */
@@ -62,7 +67,12 @@ export class CombatEffects implements System {
     const flake = new SphereGeometry(1, 6, 4).scale(1, 0.16, 0.55);
     this.flakes = new ParticlePool(flake, cartoon({ rim: 0.2, doubleSided: true }), 160);
     this.stars = new ParticlePool(starGeometry(), cartoon({ rim: 0.3 }), 48);
-    this.root.add(this.droplets.mesh, this.chips.mesh, this.flakes.mesh, this.stars.mesh);
+    const gooMaterial = cartoon({ transparent: true, opacity: 0.7, rim: 0.6 });
+    gooMaterial.depthWrite = false;
+    this.goo = new ParticlePool(new SphereGeometry(1, 8, 6), gooMaterial, 140);
+    this.goo.mesh.renderOrder = 3;
+    this.needles = new ParticlePool(new ConeGeometry(0.22, 1, 5).translate(0, 0.5, 0), cartoon({ rim: 0.5 }), 60);
+    this.root.add(this.droplets.mesh, this.chips.mesh, this.flakes.mesh, this.stars.mesh, this.goo.mesh, this.needles.mesh);
     const puffGeometry = new SphereGeometry(1, 12, 8);
     for (let i = 0; i < 12; i++) {
       const material = cartoon({ color: 0xffffff, transparent: true, opacity: 0, rim: 0.05 });
@@ -109,8 +119,20 @@ export class CombatEffects implements System {
     this.puff(at.clone().addScaledVector(dir, 0.12), 0xf2ffd9, 0.1, 3.2, 0.32, dir.clone().multiplyScalar(0.8));
   }
 
-  /** A faint droplet left behind a flying seed. */
-  trail(at: Vector3): void {
+  /** A faint droplet left behind a flying shot (juice for seeds, a sticky drip for dew). */
+  trail(at: Vector3, kind: "seed" | "dew" = "seed"): void {
+    if (kind === "dew") {
+      this.goo.emit({
+        position: at,
+        velocity: new Vector3(rand(-0.15, 0.15), rand(-0.6, -0.2), rand(-0.15, 0.15)),
+        color: 0xffd0e2,
+        size: rand(0.028, 0.045),
+        life: rand(0.3, 0.45),
+        gravity: 6,
+        stretch: 1.6,
+      });
+      return;
+    }
     this.droplets.emit({
       position: at,
       velocity: new Vector3(rand(-0.3, 0.3), rand(-0.1, 0.4), rand(-0.3, 0.3)),
@@ -119,6 +141,71 @@ export class CombatEffects implements System {
       life: rand(0.18, 0.3),
       gravity: 2,
     });
+  }
+
+  /** A sundew flicking a glob: a few sticky strings and droplets spraying off the leaf tip. */
+  dewMuzzle(at: Vector3, dir: Vector3): void {
+    for (let i = 0; i < this.count(6); i++) {
+      _v.copy(dir).multiplyScalar(rand(1.2, 2.6)).add(new Vector3(rand(-0.8, 0.8), rand(-0.2, 0.9), rand(-0.8, 0.8)));
+      this.goo.emit({
+        position: at,
+        velocity: _v,
+        color: Math.random() < 0.6 ? 0xffd6e6 : 0xfff0f5,
+        size: rand(0.03, 0.055),
+        life: rand(0.25, 0.45),
+        gravity: 7,
+        drag: 2,
+        stretch: 1.8,
+      });
+    }
+  }
+
+  /** A sticky glob bursting on a zombie: gloopy droplets and strings, a pink-clear splash. */
+  splat(at: Vector3, incoming: Vector3, floor: number): void {
+    const back = incoming.clone().negate();
+    for (let i = 0; i < this.count(12); i++) {
+      this.goo.emit({
+        position: at,
+        velocity: new Vector3(rand(-1.3, 1.3), rand(0.2, 2.2), rand(-1.3, 1.3)).addScaledVector(back, rand(0.4, 1.4)),
+        color: i % 3 === 0 ? 0xff9cc0 : i % 3 === 1 ? 0xffd6e6 : 0xfff4f8,
+        size: rand(0.04, 0.085),
+        life: rand(0.45, 0.8),
+        gravity: 9,
+        drag: 1.4,
+        stretch: 1.2,
+        floor,
+        endSize: 0.7,
+      });
+    }
+    this.puff(at, 0xffe4ef, 0.14, 2.4, 0.3, back.multiplyScalar(0.3));
+  }
+
+  /** Thorns: golden spine slivers and bright sparks fly at whatever just bit. */
+  thorns(at: Vector3, floor: number): void {
+    for (let i = 0; i < this.count(7); i++) {
+      this.needles.emit({
+        position: at,
+        velocity: new Vector3(rand(0.6, 2.6), rand(0.6, 2.4), rand(-1.4, 1.4)),
+        color: Math.random() < 0.5 ? 0xffd34d : 0xfff0a8,
+        size: rand(0.05, 0.085),
+        life: rand(0.35, 0.6),
+        gravity: 9,
+        stretch: 0.8,
+        floor,
+      });
+    }
+    for (let i = 0; i < this.count(3); i++) {
+      this.stars.emit({
+        position: at,
+        velocity: new Vector3(rand(0.8, 1.8), rand(1, 2), rand(-1, 1)),
+        color: i % 2 ? 0xffe066 : 0xffffff,
+        size: rand(0.06, 0.09),
+        life: rand(0.25, 0.4),
+        gravity: 2,
+        drag: 2.5,
+        spin: 12,
+      });
+    }
   }
 
   /** Shell chips, juice and cartoon stars where a seed smacks into something. */
@@ -231,7 +318,10 @@ export class CombatEffects implements System {
   }
 
   get busy(): boolean {
-    return this.droplets.alive + this.chips.alive + this.flakes.alive + this.stars.alive > 0 || this.puffs.some((p) => p.mesh.visible);
+    return (
+      this.droplets.alive + this.chips.alive + this.flakes.alive + this.stars.alive + this.goo.alive + this.needles.alive > 0 ||
+      this.puffs.some((p) => p.mesh.visible)
+    );
   }
 
   update(dt: number): void {
@@ -239,6 +329,8 @@ export class CombatEffects implements System {
     this.chips.update(dt);
     this.flakes.update(dt);
     this.stars.update(dt);
+    this.goo.update(dt);
+    this.needles.update(dt);
     for (const p of this.puffs) {
       if (!p.mesh.visible) continue;
       p.age += dt;
@@ -258,6 +350,8 @@ export class CombatEffects implements System {
     this.chips.clear();
     this.flakes.clear();
     this.stars.clear();
+    this.goo.clear();
+    this.needles.clear();
     for (const p of this.puffs) p.mesh.visible = false;
   }
 }

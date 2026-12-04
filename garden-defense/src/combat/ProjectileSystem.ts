@@ -1,7 +1,9 @@
 import {
+  type BufferGeometry,
   CircleGeometry,
   DynamicDrawUsage,
   InstancedMesh,
+  type Material,
   Matrix4,
   MeshBasicMaterial,
   Quaternion,
@@ -11,6 +13,7 @@ import {
 } from "three";
 import type { System } from "../core/System.ts";
 import { PartBuilder } from "../geometry/PartBuilder.ts";
+import type { ProjectileKind, SlowEffect } from "../plants/types.ts";
 import { cartoon } from "../render/materials.ts";
 import { damp } from "../utils/math.ts";
 
@@ -25,6 +28,10 @@ export interface Projectile {
   readonly laneZ: number;
   /** Who fired it (plant id), for events and debugging. */
   readonly sourceId: number;
+  /** What it looks like ("seed" or a sticky "dew" glob). */
+  readonly kind: ProjectileKind;
+  /** A sticky shot slows what it hits. */
+  readonly slow: SlowEffect | null;
   readonly position: Vector3;
   /** X at the start of the current step (for swept collision). */
   previousX: number;
@@ -49,6 +56,8 @@ export interface SpawnProjectile {
   damage: number;
   /** Seconds of flight to fast-forward (the shot was due part-way through a frame). */
   advance?: number;
+  kind?: ProjectileKind;
+  slow?: SlowEffect | null;
 }
 
 /**
@@ -64,8 +73,8 @@ export interface ProjectileSystemOptions {
   /** Ground height under a point (for the seeds' little shadows). */
   groundHeight: (x: number) => number;
   resolveHit: HitResolver;
-  /** A juice droplet left behind a flying seed (optional effect). */
-  trail?: (at: Vector3) => void;
+  /** A droplet left behind a flying shot (optional effect). */
+  trail?: (at: Vector3, kind: ProjectileKind) => void;
   capacity?: number;
 }
 
@@ -104,6 +113,51 @@ function streakGeometry() {
 }
 
 /**
+ * A sticky glob of sundew mucilage: a clear, slightly pink drop with a bright
+ * glint and a few tiny trapped bubbles (drawn translucent, pointing +X).
+ */
+function dewGeometry() {
+  const b = new PartBuilder();
+  const body = new SphereGeometry(1, 16, 12);
+  body.scale(0.2, 0.17, 0.17);
+  b.add(body, { color: 0xffd3e4 });
+  const core = new SphereGeometry(1, 10, 8);
+  core.scale(0.1, 0.085, 0.085).translate(-0.03, -0.02, 0);
+  b.add(core, { color: 0xff9cc0 });
+  const glint = new SphereGeometry(1, 8, 6);
+  glint.scale(0.06, 0.035, 0.045).translate(0.05, 0.11, 0.06);
+  b.add(glint, { color: 0xffffff });
+  for (const [x, y, z, r] of [
+    [0.08, -0.05, 0.08, 0.022],
+    [-0.09, 0.04, -0.07, 0.018],
+    [0.02, -0.09, -0.05, 0.015],
+  ] as const) {
+    const bubble = new SphereGeometry(1, 6, 4);
+    bubble.scale(r, r, r).translate(x, y, z);
+    b.add(bubble, { color: 0xfff4f8 });
+  }
+  return b.build();
+}
+
+/** A stretchy string of goo trailing behind a glob (tail at -X). */
+function dewStringGeometry() {
+  const g = new SphereGeometry(1, 10, 6);
+  g.scale(0.5, 0.055, 0.055).translate(-0.42, 0, 0);
+  return g;
+}
+
+/** One kind of shot's meshes: body, trailing streak and ground shadow (three draw calls, whatever the count). */
+interface Look {
+  body: InstancedMesh;
+  streak: InstancedMesh;
+  shadow: InstancedMesh;
+  /** Squash-and-stretch wobble in flight (sticky globs jiggle). */
+  wobble: number;
+  /** Spin about the flight direction. */
+  spin: boolean;
+}
+
+/**
  * Every seed in flight, drawn as one instanced mesh (plus one for their soft
  * ground shadows), so a five-lane barrage costs two draw calls.
  *
@@ -115,9 +169,8 @@ function streakGeometry() {
 export class ProjectileSystem implements System {
   private readonly o: ProjectileSystemOptions;
   private readonly live: Projectile[] = [];
-  private readonly seeds: InstancedMesh;
-  private readonly streaks: InstancedMesh;
-  private readonly shadows: InstancedMesh;
+  private readonly looks: Record<ProjectileKind, Look>;
+  private readonly capacity: number;
   private nextId = 1;
   private trailClock = 0;
   /** Seeds fired / spent, for tests and diagnostics. */
@@ -126,27 +179,41 @@ export class ProjectileSystem implements System {
   constructor(options: ProjectileSystemOptions) {
     this.o = options;
     const capacity = options.capacity ?? 96;
-    this.seeds = new InstancedMesh(seedGeometry(), cartoon({ vertexColors: true, rim: 0.35 }), capacity);
-    this.seeds.name = "seeds";
-    this.seeds.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.seeds.frustumCulled = false;
-    this.seeds.count = 0;
-    const streakMaterial = cartoon({ color: 0xd9f5a6, transparent: true, opacity: 0.55, rim: 0.2 });
-    streakMaterial.depthWrite = false;
-    this.streaks = new InstancedMesh(streakGeometry(), streakMaterial, capacity);
-    this.streaks.name = "seed-streaks";
-    this.streaks.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.streaks.frustumCulled = false;
-    this.streaks.renderOrder = 2;
-    this.streaks.count = 0;
+    this.capacity = capacity;
+    const shadowGeometry = new CircleGeometry(0.17, 14);
     const shadowMaterial = new MeshBasicMaterial({ color: 0x1f3317, transparent: true, opacity: 0.2, depthWrite: false });
-    this.shadows = new InstancedMesh(new CircleGeometry(0.17, 14), shadowMaterial, capacity);
-    this.shadows.name = "seed-shadows";
-    this.shadows.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.shadows.frustumCulled = false;
-    this.shadows.renderOrder = 1;
-    this.shadows.count = 0;
-    options.layer.add(this.shadows, this.seeds, this.streaks);
+    const instanced = (name: string, geometry: BufferGeometry, material: Material, order: number) => {
+      const mesh = new InstancedMesh(geometry, material, capacity);
+      mesh.name = name;
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = order;
+      mesh.count = 0;
+      options.layer.add(mesh);
+      return mesh;
+    };
+    const seedStreak = cartoon({ color: 0xd9f5a6, transparent: true, opacity: 0.55, rim: 0.2 });
+    seedStreak.depthWrite = false;
+    const dewBody = cartoon({ vertexColors: true, transparent: true, opacity: 0.78, rim: 0.65 });
+    dewBody.depthWrite = false;
+    const dewString = cartoon({ color: 0xffe2ec, transparent: true, opacity: 0.5, rim: 0.4 });
+    dewString.depthWrite = false;
+    this.looks = {
+      seed: {
+        shadow: instanced("seed-shadows", shadowGeometry, shadowMaterial, 1),
+        body: instanced("seeds", seedGeometry(), cartoon({ vertexColors: true, rim: 0.35 }), 0),
+        streak: instanced("seed-streaks", streakGeometry(), seedStreak, 2),
+        wobble: 0,
+        spin: true,
+      },
+      dew: {
+        shadow: instanced("dew-shadows", shadowGeometry, shadowMaterial, 1),
+        body: instanced("dew-globs", dewGeometry(), dewBody, 3),
+        streak: instanced("dew-strings", dewStringGeometry(), dewString, 2),
+        wobble: 1,
+        spin: false,
+      },
+    };
   }
 
   get projectiles(): readonly Projectile[] {
@@ -154,7 +221,7 @@ export class ProjectileSystem implements System {
   }
 
   spawn(spec: SpawnProjectile): Projectile {
-    if (this.live.length >= this.seeds.instanceMatrix.count) this.live.shift(); // oldest makes way
+    if (this.live.length >= this.capacity) this.live.shift(); // oldest makes way
     const p: Projectile = {
       id: this.nextId++,
       row: spec.row,
@@ -162,6 +229,8 @@ export class ProjectileSystem implements System {
       speed: spec.speed,
       laneZ: spec.laneZ,
       sourceId: spec.sourceId,
+      kind: spec.kind ?? "seed",
+      slow: spec.slow ?? null,
       position: spec.position.clone(),
       previousX: Math.min(spec.originX, spec.position.x),
       age: 0,
@@ -188,7 +257,7 @@ export class ProjectileSystem implements System {
     if (trail) this.trailClock = 0;
     for (const p of this.live) {
       this.step(p, dt, p.position.x);
-      if (!p.spent && trail) this.o.trail!(p.position);
+      if (!p.spent && trail) this.o.trail!(p.position, p.kind);
     }
     for (let i = this.live.length - 1; i >= 0; i--) if (this.live[i]!.spent) this.live.splice(i, 1);
     this.writeInstances();
@@ -214,44 +283,49 @@ export class ProjectileSystem implements System {
   }
 
   private writeInstances(): void {
-    let n = 0;
-    for (const p of this.live) {
-      if (p.spent) continue;
-      // Shrink away over the last stretch before the exit, so seeds never pop.
-      const fade = Math.max(0, Math.min(1, (this.o.exitX - p.position.x) / 0.8));
-      const grow = Math.min(1, p.age / 0.06);
-      const k = Math.max(1e-3, fade * (0.55 + 0.45 * grow));
-      _q.setFromAxisAngle(_x, p.spin);
-      _s.set(k * 1.12, k, k);
-      _m.compose(p.position, _q, _s);
-      this.seeds.setMatrixAt(n, _m);
-      // The streak grows in over the first moments of flight.
-      const tail = k * Math.min(1, p.age / 0.12);
-      _s.set(Math.max(1e-3, tail), k, k);
-      _m.compose(p.position, _q, _s);
-      this.streaks.setMatrixAt(n, _m);
-      const ground = this.o.groundHeight(p.position.x) + 0.015;
-      const lift = Math.max(0, p.position.y - ground);
-      const sk = k * Math.max(0.5, 1.1 - lift * 0.25);
-      _s.set(sk * 1.3, sk, 1);
-      _m.compose(_at.set(p.position.x, ground, p.position.z), _down, _s);
-      this.shadows.setMatrixAt(n, _m);
-      n++;
+    for (const kind of Object.keys(this.looks) as ProjectileKind[]) {
+      const look = this.looks[kind];
+      let n = 0;
+      for (const p of this.live) {
+        if (p.spent || p.kind !== kind) continue;
+        // Shrink away over the last stretch before the exit, so shots never pop.
+        const fade = Math.max(0, Math.min(1, (this.o.exitX - p.position.x) / 0.8));
+        const grow = Math.min(1, p.age / 0.06);
+        const k = Math.max(1e-3, fade * (0.55 + 0.45 * grow));
+        // Sticky globs jiggle: stretch along the flight and squeeze across, out of phase.
+        const jiggle = look.wobble * Math.sin(p.spin * 1.1) * 0.13;
+        _q.setFromAxisAngle(_x, look.spin ? p.spin : Math.sin(p.spin * 0.5) * 0.4);
+        _s.set(k * (1.12 + jiggle), k * (1 - jiggle * 0.7), k * (1 - jiggle * 0.7));
+        _m.compose(p.position, _q, _s);
+        look.body.setMatrixAt(n, _m);
+        // The streak grows in over the first moments of flight.
+        const tail = k * Math.min(1, p.age / 0.12) * (1 + look.wobble * Math.sin(p.spin * 0.8) * 0.18);
+        _s.set(Math.max(1e-3, tail), k, k);
+        _m.compose(p.position, _q, _s);
+        look.streak.setMatrixAt(n, _m);
+        const ground = this.o.groundHeight(p.position.x) + 0.015;
+        const lift = Math.max(0, p.position.y - ground);
+        const sk = k * Math.max(0.5, 1.1 - lift * 0.25);
+        _s.set(sk * 1.3, sk, 1);
+        _m.compose(_at.set(p.position.x, ground, p.position.z), _down, _s);
+        look.shadow.setMatrixAt(n, _m);
+        n++;
+      }
+      for (const mesh of [look.body, look.streak, look.shadow]) {
+        mesh.count = n;
+        mesh.instanceMatrix.needsUpdate = true;
+      }
     }
-    this.seeds.count = n;
-    this.streaks.count = n;
-    this.shadows.count = n;
-    this.seeds.instanceMatrix.needsUpdate = true;
-    this.streaks.instanceMatrix.needsUpdate = true;
-    this.shadows.instanceMatrix.needsUpdate = true;
   }
 
   dispose(): void {
-    this.seeds.removeFromParent();
-    this.streaks.removeFromParent();
-    this.shadows.removeFromParent();
-    this.seeds.geometry.dispose();
-    this.streaks.geometry.dispose();
-    this.shadows.geometry.dispose();
+    const geometries = new Set<BufferGeometry>();
+    for (const look of Object.values(this.looks)) {
+      for (const mesh of [look.body, look.streak, look.shadow]) {
+        mesh.removeFromParent();
+        geometries.add(mesh.geometry);
+      }
+    }
+    for (const g of geometries) g.dispose();
   }
 }

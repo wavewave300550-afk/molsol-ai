@@ -4,8 +4,16 @@ import type { GameEvents } from "../core/events.ts";
 import type { System } from "../core/System.ts";
 import { Health } from "../combat/Health.ts";
 import { damp } from "../utils/math.ts";
+import type { SlowEffect } from "../plants/types.ts";
 import type { EnemyRegistry } from "./EnemyRegistry.ts";
 import type { EnemyModel, EnemySpecies } from "./types.ts";
+
+/** A sticky slow on an enemy: time left and how strong it is. */
+export interface SlowStatus {
+  left: number;
+  speed: number;
+  biteInterval: number;
+}
 
 /** An enemy on the lawn. */
 export interface ActiveEnemy {
@@ -34,6 +42,8 @@ export interface ActiveEnemy {
   eating: boolean;
   /** 0 walking heading → 1 squared up to the plant it is eating. */
   turn: number;
+  /** Sticky slow, or null. Hits never stack: they only top the time back up. */
+  slow: SlowStatus | null;
 }
 
 export interface EnemyDamageResult {
@@ -134,8 +144,12 @@ export class EnemySystem implements System {
       stopX: null,
       eating: false,
       turn: 0,
+      slow: null,
     };
     model.onDefeatLanded = (at) => this.o.onDefeatLanded?.(at, enemy);
+    model.onStep = (at, stomp) => {
+      if (this.isActive(enemy)) this.o.events.emit("enemy:step", { id: enemy.id, speciesId: species.id, x: at.x, stomp });
+    };
     model.root.rotation.y = this.o.heading ?? DEFAULT_HEADING;
     model.root.scale.setScalar(species.fieldScale ?? 1);
     model.motion = this.motion;
@@ -185,7 +199,61 @@ export class EnemySystem implements System {
       return { taken, killed: true };
     }
     enemy.model.hit();
+    this.checkRage(enemy);
     return { taken, killed: false };
+  }
+
+  /** Species with a rage snap once their health drops to the threshold: a tantrum, then faster for good. */
+  private checkRage(enemy: ActiveEnemy): void {
+    const rage = enemy.species.rage;
+    if (!rage || enemy.model.enraged || enemy.health.fraction > rage.threshold) return;
+    const tantrum = enemy.model.enrage();
+    if (tantrum <= 0 && !enemy.model.enraged) return;
+    this.o.requestShadowUpdate?.();
+    this.o.events.emit("enemy:enraged", { id: enemy.id, speciesId: enemy.species.id, row: enemy.row, x: enemy.x, tantrum });
+  }
+
+  /**
+   * Sticky slow. It never stacks: an enemy that is already slowed just has its
+   * time topped back up to the effect's duration (the strongest effect wins).
+   * Returns false if the enemy can't be slowed (defeated, leaving).
+   */
+  applySlow(id: number, effect: SlowEffect): boolean {
+    const enemy = this.get(id);
+    if (!enemy || !this.isActive(enemy)) return false;
+    const fresh = !enemy.slow;
+    if (enemy.slow) {
+      enemy.slow.left = Math.max(enemy.slow.left, effect.duration);
+      enemy.slow.speed = Math.min(enemy.slow.speed, effect.speed);
+      enemy.slow.biteInterval = Math.max(enemy.slow.biteInterval, effect.biteInterval);
+    } else {
+      enemy.slow = { left: effect.duration, speed: effect.speed, biteInterval: effect.biteInterval };
+    }
+    this.syncTempo(enemy);
+    this.o.events.emit("enemy:slowed", { id, row: enemy.row, fresh });
+    return true;
+  }
+
+  /** Walking speed multiplier right now (rage × sticky slow). */
+  speedScale(enemy: ActiveEnemy): number {
+    let k = 1;
+    if (enemy.model.enraged && enemy.species.rage) k *= enemy.species.rage.speed;
+    if (enemy.slow) k *= enemy.slow.speed;
+    return k;
+  }
+
+  /** Multiplier on the time between bites right now (rage × sticky slow). */
+  biteScale(enemy: ActiveEnemy): number {
+    let k = 1;
+    if (enemy.model.enraged && enemy.species.rage) k *= enemy.species.rage.biteInterval;
+    if (enemy.slow) k *= enemy.slow.biteInterval;
+    return k;
+  }
+
+  private syncTempo(enemy: ActiveEnemy): void {
+    enemy.model.tempo = 1 / this.biteScale(enemy);
+    // The goo shows fully until its last half second, then dries off.
+    enemy.model.sticky = enemy.slow ? Math.min(1, enemy.slow.left / 0.5) : 0;
   }
 
   remove(id: number): boolean {
@@ -204,7 +272,12 @@ export class EnemySystem implements System {
 
   update(dt: number, elapsed: number): void {
     for (const enemy of [...this.active]) {
-      let step = enemy.speed * enemy.model.stride * dt;
+      if (enemy.slow) {
+        enemy.slow.left -= dt;
+        if (enemy.slow.left <= 0 || enemy.health.dead) enemy.slow = null;
+      }
+      this.syncTempo(enemy);
+      let step = enemy.speed * this.speedScale(enemy) * enemy.model.stride * dt;
       // Never walk through a plant, however long the frame.
       if (enemy.stopX !== null) step = Math.max(0, Math.min(step, enemy.x - enemy.stopX));
       enemy.x -= step;
