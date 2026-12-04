@@ -2,6 +2,8 @@ import "./style.css";
 import "./ui/screens.css";
 import { AudioEngine } from "./audio/AudioEngine.ts";
 import { GameAudio } from "./audio/GameAudio.ts";
+import { Ambience } from "./audio/music/Ambience.ts";
+import { MusicPlayer } from "./audio/music/MusicPlayer.ts";
 import { GRID_CONFIG } from "./config.ts";
 import type { SessionState } from "./core/events.ts";
 import { Game } from "./core/Game.ts";
@@ -208,6 +210,9 @@ function boot(container: HTMLElement) {
     enemies: () => enemies.enemies,
     isActive: (e) => enemies.isActive(e),
     scene: () => session.level?.scene ?? null,
+    // Both are synthesised live and keep their own clock, so they carry on while paused (muffled).
+    createMusic: (buses) => new MusicPlayer(buses.context, buses.music),
+    createAmbience: (buses) => new Ambience(buses.context, buses.ambience),
   });
   // It lives in the battle's group, so zombies fall silent while the game is paused.
   field.group.add(gameAudio);
