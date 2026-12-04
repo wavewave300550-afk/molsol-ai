@@ -1,4 +1,4 @@
-import { type SfxName, SFX } from "./sfx.ts";
+import { DEFAULT_GAP, SFX, SFX_GAP, type SfxName } from "./sfx.ts";
 
 interface PlayOptions {
   /** Pitch multiplier (1 = normal). A little randomness is added automatically. */
@@ -9,28 +9,6 @@ interface PlayOptions {
   pan?: number;
 }
 
-/** Minimum gap between two plays of the same sound, so a volley doesn't turn into noise. */
-const MIN_GAP: Record<SfxName, number> = {
-  shoot: 0.04,
-  impact: 0.035,
-  bite: 0.06,
-  plantDeath: 0.15,
-  zombieDeath: 0.15,
-  collect: 0.05,
-  energyIn: 0.07,
-  budAppear: 0.5,
-  denied: 0.25,
-  plant: 0.1,
-  lanternRelease: 0.12,
-  waveStart: 1,
-  bigWave: 1.5,
-  finalWave: 1.5,
-  levelStart: 0.5,
-  victory: 1,
-  defeat: 1,
-  star: 0.08,
-  uiTap: 0.04,
-};
 const MAX_VOICES = 16;
 
 /**
@@ -97,7 +75,7 @@ export class AudioEngine {
   play(name: SfxName, options: PlayOptions = {}): boolean {
     if (!this.ctx || !this.master || !this.noise || this.mutedState || this.ctx.state !== "running") return false;
     const now = this.ctx.currentTime;
-    if (now - (this.last.get(name) ?? -1) < MIN_GAP[name]) return false;
+    if (now - (this.last.get(name) ?? -1) < (SFX_GAP[name] ?? DEFAULT_GAP)) return false;
     if (this.voices >= MAX_VOICES) return false;
     this.last.set(name, now);
     const out = this.ctx.createGain();

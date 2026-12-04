@@ -54,6 +54,22 @@ export interface PlantModel {
   getProduceOrigin(position: Vector3): boolean;
   readonly dying: boolean;
   readonly finished: boolean;
+
+  // --- Single-use plants (`burst`) ---------------------------------------------
+  /** Lights the fuse: the plant swells up, ready to burst. Returns seconds until it should go off. */
+  ignite(): number;
+  /** True from `ignite()` until the burst. */
+  readonly igniting: boolean;
+  /** The burst itself: the plant is spent, flies apart, and `finished` turns true shortly after. */
+  detonate(): void;
+  /** True once `detonate()` has been called. */
+  readonly spent: boolean;
+  /** Where a burst comes from (world position). Returns false if the plant never bursts. */
+  getBurstOrigin(position: Vector3): boolean;
+
+  // --- Thorny plants (`reflect`) --------------------------------------------------
+  /** The spines pricked something that bit the plant: bristle and flash. */
+  prick(): void;
   dispose(): void;
 }
 
@@ -73,7 +89,45 @@ export interface PlantCombatStats {
     readonly interval: number;
     /** World units per second. */
     readonly projectileSpeed: number;
+    /** What the shot looks like (default `"seed"`). */
+    readonly projectile?: ProjectileKind;
+    /** A sticky shot that slows what it hits (see `SlowEffect`). */
+    readonly slow?: SlowEffect;
   };
+  /** Thorns: damage dealt back to an enemy each time it bites this plant. */
+  readonly reflect?: number;
+  /**
+   * Single-use burst: once grown, the plant lights its fuse when an enemy
+   * comes close, then bursts, damaging every enemy in the 3×3 tiles around it.
+   */
+  readonly burst?: BurstStats;
+}
+
+/** How a shot looks in flight and when it lands. */
+export type ProjectileKind = "seed" | "dew";
+
+/**
+ * Sticky slowing. Hits never stack: another hit while an enemy is already
+ * slowed only tops its time back up to `duration`.
+ */
+export interface SlowEffect {
+  /** Walking speed multiplier while slowed (0.5 = half speed). */
+  readonly speed: number;
+  /** Multiplier on the time between bites while slowed (1.6 = bites 60% further apart). */
+  readonly biteInterval: number;
+  /** Seconds a hit keeps it slowed. */
+  readonly duration: number;
+}
+
+export interface BurstStats {
+  /** Damage to every enemy caught in the burst. */
+  readonly damage: number;
+  /** Seconds from lighting the fuse to the burst (the pods swell meanwhile). */
+  readonly fuse: number;
+  /** An enemy in the plant's own row this far ahead of its tile centre (world X) or closer lights the fuse. */
+  readonly trigger: number;
+  /** Rows above and below, and columns either side, that the burst reaches (1 = 3×3 tiles). */
+  readonly radius: number;
 }
 
 export type { PortraitFraming } from "../render/portrait.ts";

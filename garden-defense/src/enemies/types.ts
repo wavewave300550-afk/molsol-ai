@@ -47,6 +47,28 @@ export interface EnemyModel {
   die(): void;
   /** Called once when a defeated enemy hits the ground (dust, a thud). */
   onDefeatLanded: ((at: Vector3) => void) | null;
+  /** Called on every footfall (world position of the foot): footsteps, stomps. */
+  onStep: ((at: Vector3, stomp: boolean) => void) | null;
+
+  // --- Status effects -----------------------------------------------------------
+  /**
+   * Animation speed for bites and fidgets: 1 normal, below 1 when slowed by
+   * goo, above 1 when enraged. `bite()` returns the impact time at this tempo.
+   */
+  tempo: number;
+  /** 0..1 how gooey and stuck it is (sticky slow), for species that show it on their body. */
+  sticky: number;
+
+  // --- Rage (species with `rage`) -----------------------------------------------
+  /**
+   * Flips into a permanent rage (e.g. the Diva losing her wig). The enemy
+   * stands still for a tantrum, then charges on. Returns the tantrum's length
+   * in seconds. Calling it again does nothing and returns 0.
+   */
+  enrage(): number;
+  readonly enraged: boolean;
+  /** True during the tantrum (it stands its ground and does not bite). */
+  readonly throwingTantrum: boolean;
   dispose(): void;
 }
 
@@ -84,4 +106,15 @@ export interface EnemySpecies {
   readonly hitVolumes: readonly Box3[];
   readonly portrait: PortraitFraming;
   readonly combat: EnemyCombatStats;
+  /** Goes into a permanent rage when its health drops to `threshold` (omit for calm species). */
+  readonly rage?: RageStats;
+}
+
+export interface RageStats {
+  /** Health fraction at (or below) which it snaps, e.g. 0.5. */
+  readonly threshold: number;
+  /** Walking speed multiplier once enraged. */
+  readonly speed: number;
+  /** Multiplier on the time between bites once enraged (0.7 = bites 30% sooner). */
+  readonly biteInterval: number;
 }

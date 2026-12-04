@@ -1,4 +1,4 @@
-import { Group, type Vector3 } from "three";
+import { Group, Vector3 } from "three";
 import { Spring } from "../utils/easing.ts";
 import { damp } from "../utils/math.ts";
 import type { EnemyModel, EnemyPhase } from "./types.ts";
@@ -28,6 +28,14 @@ export interface EnemyFrame {
   wear: number;
   /** Defeat animation progress 0..1 (0 unless dying). */
   death: number;
+  /** Seconds since it flew into a rage, or -1 while calm. The tantrum is the first `tantrum` seconds. */
+  rage: number;
+  /** Length of the tantrum (stands and screams/stomps), in seconds. */
+  tantrum: number;
+  /** 0..1 how gooey and stuck it is (sticky slow). */
+  sticky: number;
+  /** Animation speed multiplier for bites and fidgets (below 1 slowed, above 1 enraged). */
+  tempo: number;
 }
 
 /**
@@ -46,6 +54,13 @@ export abstract class EnemyModelBase implements EnemyModel {
   protected readonly body = new Group();
   motion = 1;
   onDefeatLanded: ((at: Vector3) => void) | null = null;
+  onStep: ((at: Vector3, stomp: boolean) => void) | null = null;
+  tempo = 1;
+  sticky = 0;
+  /** Seconds the rage tantrum lasts (species with `rage`). */
+  protected tantrumDuration = 1.5;
+  /** Sideways offset of each foot from the body's centre line, for footstep positions. */
+  protected footSpread = 0.18;
   /** World units of stride per full gait cycle (two steps). */
   protected strideLength = 1.2;
   protected riseDuration = 1.6;
@@ -69,6 +84,8 @@ export abstract class EnemyModelBase implements EnemyModel {
   private healthValue = 1;
   private wearLevel = 0;
   private readonly offset = Math.random() * 100;
+  private rageTime = -1;
+  private lastStep = Number.NaN;
 
   constructor() {
     this.root.add(this.body);
@@ -82,6 +99,14 @@ export abstract class EnemyModelBase implements EnemyModel {
     if (this.currentPhase === "walking") return this.walkWeight;
     if (this.currentPhase === "sinking") return this.walkWeight * Math.max(0, 1 - this.phaseTime / (this.sinkDuration * 0.7));
     return 0;
+  }
+
+  get enraged(): boolean {
+    return this.rageTime >= 0;
+  }
+
+  get throwingTantrum(): boolean {
+    return this.rageTime >= 0 && this.rageTime < this.tantrumDuration && this.currentPhase === "walking";
   }
 
   get targetable(): boolean {
@@ -118,7 +143,27 @@ export abstract class EnemyModelBase implements EnemyModel {
     if (this.currentPhase === "dying" || this.currentPhase === "gone") return 0;
     this.biteTime = 0;
     this.onBite();
-    return this.biteImpact;
+    return this.biteImpact / this.safeTempo;
+  }
+
+  enrage(): number {
+    if (this.rageTime >= 0 || this.currentPhase === "dying" || this.currentPhase === "gone") return 0;
+    this.rageTime = 0;
+    this.biteTime = -1;
+    this.onEnrage();
+    return this.tantrumDuration;
+  }
+
+  private get safeTempo(): number {
+    return Math.max(0.2, Math.min(4, Number.isFinite(this.tempo) ? this.tempo : 1));
+  }
+
+  /** Reports a footfall at a foot (0 left, 1 right) to whoever listens (footstep sounds). */
+  protected footfall(foot: 0 | 1, stomp = false): void {
+    if (!this.onStep) return;
+    this.root.updateMatrixWorld();
+    const at = new Vector3(foot === 0 ? this.footSpread : -this.footSpread, 0, 0).applyMatrix4(this.root.matrixWorld);
+    this.onStep(at, stomp);
   }
 
   hit(): void {
@@ -158,8 +203,9 @@ export abstract class EnemyModelBase implements EnemyModel {
         this.body.position.y = 0;
       }
     } else if (this.currentPhase === "walking") {
-      // Plant the feet quickly to eat; get going again a little more slowly.
-      this.walkWeight = damp(this.walkWeight, this.eating ? 0 : 1, this.eating ? 7 : 3.2, dt);
+      // Plant the feet quickly to eat (or for a tantrum); get going again a little more slowly.
+      const stand = this.eating || this.throwingTantrum;
+      this.walkWeight = damp(this.walkWeight, stand ? 0 : 1, stand ? 9 : this.rageTime >= 0 ? 5 : 3.2, dt);
       this.emergeWeight = damp(this.emergeWeight, 0, 5, dt);
       this.body.position.y = 0;
     } else if (this.currentPhase === "sinking") {
@@ -174,9 +220,18 @@ export abstract class EnemyModelBase implements EnemyModel {
       if (this.phaseTime >= this.deathDuration) this.currentPhase = "gone";
     }
     this.eatWeight = damp(this.eatWeight, this.eating && this.currentPhase === "walking" ? 1 : 0, this.eating ? 6 : 4, dt);
+    if (this.rageTime >= 0 && this.currentPhase !== "dying") this.rageTime += dt;
     if (this.biteTime >= 0) {
-      this.biteTime += dt;
+      this.biteTime += dt * this.safeTempo;
       if (this.biteTime >= this.biteDuration) this.biteTime = -1;
+    }
+    // A footfall twice per gait cycle, while actually walking.
+    const steps = Math.floor((distance / this.strideLength) * 2);
+    if (steps !== this.lastStep) {
+      if (!Number.isNaN(this.lastStep) && this.walkWeight > 0.5 && (this.currentPhase === "walking" || this.currentPhase === "sinking")) {
+        this.footfall(steps % 2 === 0 ? 0 : 1);
+      }
+      this.lastStep = steps;
     }
     this.flash = Math.max(0, this.flash - dt * 7);
     this.wearLevel = damp(this.wearLevel, 1 - this.healthValue, 3, dt);
@@ -194,6 +249,10 @@ export abstract class EnemyModelBase implements EnemyModel {
       hitFlash: this.flash,
       wear: this.wearLevel,
       death: this.currentPhase === "dying" ? Math.min(1, this.phaseTime / this.deathDuration) : 0,
+      rage: this.rageTime,
+      tantrum: this.tantrumDuration,
+      sticky: this.sticky,
+      tempo: this.safeTempo,
     });
   }
 
@@ -219,6 +278,10 @@ export abstract class EnemyModelBase implements EnemyModel {
         hitFlash: 0,
         wear: this.wearLevel,
         death: 0,
+        rage: this.rageTime >= 0 ? this.tantrumDuration + 1 : -1,
+        tantrum: this.tantrumDuration,
+        sticky: 0,
+        tempo: 1,
       });
     }
   }
@@ -229,4 +292,6 @@ export abstract class EnemyModelBase implements EnemyModel {
   protected onHit(): void {}
   protected onDie(): void {}
   protected onHealthChanged(_now: number, _before: number): void {}
+  /** Rage begins (lose the wig, scream...). */
+  protected onEnrage(): void {}
 }

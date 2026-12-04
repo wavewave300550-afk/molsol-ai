@@ -33,6 +33,12 @@ export interface PlantFrame {
   energy: number;
   /** Seconds since energy was released, or -1 when not releasing. */
   release: number;
+  /** Single-use plants: fuse progress 0 → 1 (pods swelling); 0 when not lit. */
+  fuse: number;
+  /** Single-use plants: seconds since the burst, or -1 before it. */
+  burst: number;
+  /** 1 the instant the spines prick a biter, fading quickly (thorny plants). */
+  prick: number;
 }
 
 const _inverse = new Matrix4();
@@ -60,6 +66,15 @@ export abstract class PlantModelBase implements PlantModel {
   protected releaseDuration = 1.4;
   /** Where released energy emerges (producers set this). */
   protected produceMarker: Object3D | null = null;
+  /** Single-use plants: seconds from `ignite()` to the burst. */
+  protected fuseDuration = 0.9;
+  /** Single-use plants: seconds the burst animation lasts before the plant is gone. */
+  protected burstDuration = 0.6;
+  /** Where a burst comes from (single-use plants set this). */
+  protected burstMarker: Object3D | null = null;
+  private fuseTime = -1;
+  private burstTime = -1;
+  private prickLevel = 0;
   private energyLevel = 0;
   private releaseTime = -1;
   private growTime = Number.POSITIVE_INFINITY;
@@ -101,11 +116,19 @@ export abstract class PlantModelBase implements PlantModel {
   }
 
   get isAnimating(): boolean {
-    return this.growTime < this.growDuration + 0.4 || !this.squash.resting || !this.wobble.resting || this.dying || this.releaseTime >= 0;
+    return (
+      this.growTime < this.growDuration + 0.4 ||
+      !this.squash.resting ||
+      !this.wobble.resting ||
+      this.dying ||
+      this.releaseTime >= 0 ||
+      this.fuseTime >= 0 ||
+      this.prickLevel > 0
+    );
   }
 
   get ready(): boolean {
-    return !this.dying && this.growTime >= this.growDuration;
+    return !this.dying && !this.spent && this.growTime >= this.growDuration;
   }
 
   get dying(): boolean {
@@ -113,7 +136,45 @@ export abstract class PlantModelBase implements PlantModel {
   }
 
   get finished(): boolean {
-    return this.deathTime >= this.deathDuration;
+    return this.deathTime >= this.deathDuration || this.burstTime >= this.burstDuration;
+  }
+
+  get igniting(): boolean {
+    return this.fuseTime >= 0 && this.burstTime < 0;
+  }
+
+  get spent(): boolean {
+    return this.burstTime >= 0;
+  }
+
+  ignite(): number {
+    if (this.dying || this.spent || this.fuseTime >= 0) return 0;
+    this.fuseTime = 0;
+    this.setMood("surprised", this.fuseDuration + 1);
+    this.onIgnite();
+    return this.fuseDuration;
+  }
+
+  detonate(): void {
+    if (this.spent) return;
+    if (this.fuseTime < 0) this.fuseTime = this.fuseDuration;
+    this.burstTime = 0;
+    this.alertTarget = null;
+    this.onDetonate();
+  }
+
+  getBurstOrigin(position: Vector3): boolean {
+    const marker = this.burstMarker ?? this.produceMarker ?? this.muzzleMarker;
+    if (!marker) return false;
+    this.root.updateMatrixWorld(true);
+    marker.getWorldPosition(position);
+    return true;
+  }
+
+  prick(): void {
+    if (this.dying) return;
+    this.prickLevel = 1;
+    this.onPrick();
   }
 
   /** True between `attack()` and the moment the projectile leaves. */
@@ -122,7 +183,7 @@ export abstract class PlantModelBase implements PlantModel {
   }
 
   setAlert(target: Vector3 | null): void {
-    if (this.dying) return;
+    if (this.dying || this.spent) return;
     if (!target) {
       this.alertTarget = null;
       return;
@@ -181,7 +242,7 @@ export abstract class PlantModelBase implements PlantModel {
   }
 
   die(): void {
-    if (this.dying) return;
+    if (this.dying || this.spent) return;
     this.deathTime = 0;
     this.alertTarget = null;
     this.attackTime = -1;
@@ -226,6 +287,9 @@ export abstract class PlantModelBase implements PlantModel {
       if (this.attackTime > this.attackWindup + 0.8) this.attackTime = -1;
     }
     if (this.deathTime >= 0) this.deathTime = Math.min(this.deathDuration, this.deathTime + dt);
+    if (this.fuseTime >= 0 && this.burstTime < 0) this.fuseTime = Math.min(this.fuseDuration, this.fuseTime + dt);
+    if (this.burstTime >= 0) this.burstTime = Math.min(this.burstDuration, this.burstTime + dt);
+    this.prickLevel = Math.max(0, this.prickLevel - dt * 4);
     if (this.releaseTime >= 0) {
       this.releaseTime += dt;
       if (this.releaseTime > this.releaseDuration) this.releaseTime = -1;
@@ -254,6 +318,9 @@ export abstract class PlantModelBase implements PlantModel {
       death: this.deathTime >= 0 ? this.deathTime / this.deathDuration : 0,
       energy: this.energyLevel,
       release: this.releaseTime,
+      fuse: this.fuseTime >= 0 ? Math.min(1, this.fuseTime / this.fuseDuration) : 0,
+      burst: this.burstTime,
+      prick: this.prickLevel,
     };
   }
 
@@ -281,4 +348,7 @@ export abstract class PlantModelBase implements PlantModel {
   protected onHurt(): void {}
   protected onDie(): void {}
   protected onProduce(): void {}
+  protected onIgnite(): void {}
+  protected onDetonate(): void {}
+  protected onPrick(): void {}
 }

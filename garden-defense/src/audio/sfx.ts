@@ -1,106 +1,12 @@
-/** Everything a sound recipe needs. */
-export interface SfxContext {
-  ctx: AudioContext;
-  out: AudioNode;
-  noise: AudioBuffer;
-  at: number;
-  pitch: number;
-}
+import { drum, envelope, horn, noiseBurst, type SfxRecipe, tone } from "./synth.ts";
 
-export type SfxName =
-  | "shoot"
-  | "impact"
-  | "bite"
-  | "plantDeath"
-  | "zombieDeath"
-  | "collect"
-  | "energyIn"
-  | "budAppear"
-  | "denied"
-  | "plant"
-  | "lanternRelease"
-  | "waveStart"
-  | "bigWave"
-  | "finalWave"
-  | "levelStart"
-  | "victory"
-  | "defeat"
-  | "star"
-  | "uiTap";
-
-/** A short envelope: quick attack, exponential decay. */
-function envelope(g: GainNode, at: number, peak: number, attack: number, decay: number): void {
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(peak, at + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
-}
-
-function noiseBurst(s: SfxContext, type: BiquadFilterType, freq: number, q: number, peak: number, attack: number, decay: number, at = s.at): void {
-  const src = s.ctx.createBufferSource();
-  src.buffer = s.noise;
-  src.playbackRate.value = 0.8 + Math.random() * 0.4;
-  const filter = s.ctx.createBiquadFilter();
-  filter.type = type;
-  filter.frequency.value = freq * s.pitch;
-  filter.Q.value = q;
-  const g = s.ctx.createGain();
-  envelope(g, at, peak, attack, decay);
-  src.connect(filter).connect(g).connect(s.out);
-  src.start(at, Math.random() * 0.5);
-  src.stop(at + attack + decay + 0.02);
-}
-
-function tone(s: SfxContext, type: OscillatorType, from: number, to: number, peak: number, attack: number, decay: number, at = s.at): OscillatorNode {
-  const osc = s.ctx.createOscillator();
-  osc.type = type;
-  osc.frequency.setValueAtTime(from * s.pitch, at);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(20, to * s.pitch), at + attack + decay);
-  const g = s.ctx.createGain();
-  envelope(g, at, peak, attack, decay);
-  osc.connect(g).connect(s.out);
-  osc.start(at);
-  osc.stop(at + attack + decay + 0.02);
-  return osc;
-}
-
-
-/** A held, filtered "brass" note: detuned saws through a low-pass that opens and closes. */
-function horn(s: SfxContext, freq: number, at: number, length: number, peak: number, glideTo = freq): void {
-  const g = s.ctx.createGain();
-  g.gain.setValueAtTime(0.0001, at);
-  g.gain.exponentialRampToValueAtTime(peak, at + 0.06);
-  g.gain.setValueAtTime(peak, at + length * 0.7);
-  g.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  const lp = s.ctx.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.Q.value = 3;
-  lp.frequency.setValueAtTime(300 * s.pitch, at);
-  lp.frequency.exponentialRampToValueAtTime(1800 * s.pitch, at + 0.12);
-  lp.frequency.exponentialRampToValueAtTime(500 * s.pitch, at + length);
-  lp.connect(g).connect(s.out);
-  for (const detune of [-9, 7]) {
-    const osc = s.ctx.createOscillator();
-    osc.type = "sawtooth";
-    osc.detune.value = detune;
-    osc.frequency.setValueAtTime(freq * s.pitch, at);
-    osc.frequency.exponentialRampToValueAtTime(glideTo * s.pitch, at + length);
-    osc.connect(lp);
-    osc.start(at);
-    osc.stop(at + length + 0.02);
-  }
-}
-
-/** A soft drum hit (low tom). */
-function drum(s: SfxContext, at: number, peak: number, freq = 120): void {
-  tone(s, "sine", freq, freq * 0.45, peak, 0.003, 0.2, at);
-  noiseBurst(s, "lowpass", 600, 0.7, peak * 0.5, 0.002, 0.09, at);
-}
+export type { SfxContext, SfxRecipe } from "./synth.ts";
 
 /**
  * Sound recipes. Each schedules its nodes and returns its length in seconds.
  * They are deliberately cartoony and distinct from one another.
  */
-export const SFX: Record<SfxName, (s: SfxContext) => number> = {
+const BASE_SFX = {
   /** A wet, springy "pthoo!": the squirting cucumber spitting a seed. */
   shoot(s) {
     noiseBurst(s, "bandpass", 1700, 1.2, 0.5, 0.004, 0.09);
@@ -339,4 +245,36 @@ export const SFX: Record<SfxName, (s: SfxContext) => number> = {
     tone(s, "triangle", 1240, 1240, 0.04, 0.002, 0.05);
     return 0.1;
   },
+} satisfies Record<string, SfxRecipe>;
+
+/** Every sound effect in the game, by name. */
+export const SFX = { ...BASE_SFX } satisfies Record<string, SfxRecipe>;
+
+export type SfxName = keyof typeof SFX;
+
+/**
+ * Minimum seconds between two plays of the same sound, so a volley never turns
+ * into noise. Sounds not listed get `DEFAULT_GAP`.
+ */
+export const SFX_GAP: Partial<Record<SfxName, number>> = {
+  shoot: 0.04,
+  impact: 0.035,
+  bite: 0.06,
+  plantDeath: 0.15,
+  zombieDeath: 0.15,
+  collect: 0.05,
+  energyIn: 0.07,
+  budAppear: 0.5,
+  denied: 0.25,
+  plant: 0.1,
+  lanternRelease: 0.12,
+  waveStart: 1,
+  bigWave: 1.5,
+  finalWave: 1.5,
+  levelStart: 0.5,
+  victory: 1,
+  defeat: 1,
+  star: 0.08,
+  uiTap: 0.04,
 };
+export const DEFAULT_GAP = 0.05;
