@@ -342,10 +342,11 @@ lanterns.
 - **Card:** its own seed card (key `2`), with a portrait rendered from the 3D
   model.
 
-Cost per plant: 6 draw calls and about 26k triangles (it has three
-lanterns). Geometry is shared between all Lantern Blooms; only the paper,
-glow and stem materials are per plant, so each one glows on its own
-schedule.
+Cost per plant: 7 draw calls (six meshes and its glow sprite) and about 26k
+triangles: it has three lanterns, and the hero lantern's surface is fine
+enough to carry its painted vein network. Geometry is shared between all
+Lantern Blooms; only the paper, glow and stem materials are per plant, so
+each one glows on its own schedule.
 
 ## Waves
 
@@ -609,6 +610,17 @@ Node 22.18+ is needed (the tests run TypeScript directly with `node --test`).
   - 15 zombies cost about 0.05 ms of JavaScript per frame;
   - 15 zombies plus 20 plants draw about 160 calls and 830k triangles per
     frame, measured in a desktop browser.
+- **Lantern Blooms:** shared geometry, like every plant. The glow is
+  material values per plant (no extra lights), and the charge-up motes and
+  release sparkles come from two shared instanced particle pools.
+- **A late-game lawn** (10 Lantern Blooms, 20 Seed Blasters, zombies
+  fighting, buds in the air) takes about 0.6 ms of game logic per frame and
+  draws about 250 calls and 1M triangles per frame. Frames that refresh the
+  shadow map add about 80 calls. Measured in a desktop browser.
+- **Screens, banners and the wave meter** are plain HTML and CSS over the
+  canvas, and touch the DOM only when what they show changes.
+- **Backgrounding:** the game pauses by itself when the tab is hidden or the
+  phone is locked.
 - **Resolution:** the pixel ratio is capped at 2 (iPhones report 3). An
   adaptive governor lowers it in 0.25 steps if frames run slow, and raises it
   again when there is headroom.
