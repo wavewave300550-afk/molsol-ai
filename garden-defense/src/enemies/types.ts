@@ -49,6 +49,8 @@ export interface EnemyModel {
   onDefeatLanded: ((at: Vector3) => void) | null;
   /** Called on every footfall (world position of the foot): footsteps, stomps. */
   onStep: ((at: Vector3, stomp: boolean) => void) | null;
+  /** Called when something the enemy lost (a wig, a bag) first hits the ground: its name and where. */
+  onDrop: ((item: string, at: Vector3) => void) | null;
 
   // --- Status effects -----------------------------------------------------------
   /**

@@ -134,8 +134,11 @@ export class GameAudio implements System {
     on("enemy:enraged", ({ speciesId, x }) => {
       const v = voice(speciesId);
       if (v.scream) this.play(v.scream, { pan: pan(x), volume: 1 });
-      // The wig lands on the lawn a moment later.
-      this.play("wigLand", { pan: pan(x - 0.6), delay: 0.85, volume: 0.9 });
+    });
+    // Lost things land on the lawn: the wig with a fluffy flump, anything else a softer, lower one.
+    on("enemy:dropped", ({ item, x }) => {
+      if (item === "wig") this.play("wigLand", { pan: pan(x), volume: 0.95 });
+      else this.play("wigLand", { pan: pan(x), volume: 0.55, pitch: 0.7 });
     });
 
     // --- Plants ---------------------------------------------------------------

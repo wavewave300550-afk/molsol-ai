@@ -150,6 +150,7 @@ export class EnemySystem implements System {
     model.onStep = (at, stomp) => {
       if (this.isActive(enemy)) this.o.events.emit("enemy:step", { id: enemy.id, speciesId: species.id, x: at.x, stomp });
     };
+    model.onDrop = (item, at) => this.o.events.emit("enemy:dropped", { id: enemy.id, speciesId: species.id, item, x: at.x });
     model.root.rotation.y = this.o.heading ?? DEFAULT_HEADING;
     model.root.scale.setScalar(species.fieldScale ?? 1);
     model.motion = this.motion;

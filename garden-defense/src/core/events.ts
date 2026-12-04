@@ -87,6 +87,8 @@ export interface GameEvents {
   "enemy:slowed": { id: number; row: number; fresh: boolean };
   /** A footfall (`stomp` for an angry stamp). Audio only. */
   "enemy:step": { id: number; speciesId: string; x: number; stomp: boolean };
+  /** Something an enemy lost (the Diva's wig, her bag) landed on the lawn. Audio only. */
+  "enemy:dropped": { id: number; speciesId: string; item: string; x: number };
   /** A thorny plant pricked the enemy biting it. */
   "plant:reflected": { plantId: number; enemyId: number; speciesId: string; enemySpeciesId: string; row: number; x: number; amount: number };
   /** A single-use plant lit its fuse. */

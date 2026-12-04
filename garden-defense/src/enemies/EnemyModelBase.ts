@@ -55,6 +55,7 @@ export abstract class EnemyModelBase implements EnemyModel {
   motion = 1;
   onDefeatLanded: ((at: Vector3) => void) | null = null;
   onStep: ((at: Vector3, stomp: boolean) => void) | null = null;
+  onDrop: ((item: string, at: Vector3) => void) | null = null;
   tempo = 1;
   sticky = 0;
   /** Seconds the rage tantrum lasts (species with `rage`). */

@@ -249,8 +249,10 @@ test("zombies sound like themselves: the Diva's scream and wig, thorns, deaths, 
   const d = director();
   d.wake();
   d.events.emit("enemy:enraged", { id: 3, speciesId: "diva", row: 1, x: 4, tantrum: 1.6 });
+  assert.deepEqual(d.names(), ["divaScream"]);
+  // The wig flumps when it actually touches the lawn.
+  d.events.emit("enemy:dropped", { id: 3, speciesId: "diva", item: "wig", x: 3.4 });
   assert.deepEqual(d.names(), ["divaScream", "wigLand"]);
-  assert.ok((d.played[1]!.options.delay ?? 0) > 0.5, "the wig lands a moment later");
   d.played.length = 0;
   d.events.emit("plant:reflected", { plantId: 1, enemyId: 3, speciesId: "thorn-bastion", enemySpeciesId: "diva", row: 1, x: 2, amount: 7 });
   assert.deepEqual(d.names(), ["thornPrick", "zombieOuch"]);
