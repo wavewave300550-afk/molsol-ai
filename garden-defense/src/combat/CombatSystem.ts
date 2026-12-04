@@ -48,6 +48,8 @@ interface DevourerState {
   timer: number;
   /** The zombie being lunged at. */
   prey: number | null;
+  /** The zombie just swallowed, while it is still flying into the mouth. */
+  meal: number | null;
 }
 
 /** A shy plant's shield: seconds of shield left, and until it can fold up again. */
@@ -585,7 +587,7 @@ export class CombatSystem implements System {
   private updateDevourer(plant: PlacedPlant, devour: NonNullable<PlacedPlant["species"]["combat"]["devour"]>, dt: number): void {
     let state = this.devourers.get(plant.id);
     if (!state) {
-      state = { phase: "ready", timer: 0, prey: null };
+      state = { phase: "ready", timer: 0, prey: null, meal: null };
       this.devourers.set(plant.id, state);
     }
     const c = plant.tile.center;
@@ -622,6 +624,7 @@ export class CombatSystem implements System {
         }
         if (!plant.model.getMouth(_at)) _at.set(c.x + 0.3, c.y + 1.2, c.z);
         this.o.enemies.swallow(prey.id, _at);
+        state.meal = prey.id;
         this.stats.swallowed++;
         this.o.effects?.impact(_at, _outgoing, c.y + 0.02);
         state.phase = "digest";
@@ -640,6 +643,12 @@ export class CombatSystem implements System {
       }
       case "digest": {
         state.timer -= dt;
+        // The swallowed zombie flies into the mouth, wherever the mouth moves meanwhile.
+        if (state.meal !== null) {
+          const gulp = this.o.enemies.get(state.meal)?.gulp;
+          if (gulp && plant.model.getMouth(_at)) gulp.to.copy(_at);
+          else if (!gulp) state.meal = null;
+        }
         plant.model.setAlert(null);
         plant.model.setDigestion(Math.min(1, Math.max(0, state.timer / devour.digest)));
         if (state.timer > 0) return;
