@@ -889,7 +889,8 @@ function buildLeaflets(world: readonly Matrix4[]): { geometry: BufferGeometry; t
         const openOrder = 0.48 * t + 0.06 * ((j + 2) % PINNAE) + rng.range(0, 0.12);
         const wMid = smoothstep(0.3, 0.6, t);
         for (const side of [-1, 1]) {
-          const shed = 0.03 + 0.9 * (0.62 * rng.next() + 0.38 * (1 - t)) + (def.role === "low" ? -0.02 : 0.02);
+          // Damage level at which it drops: spread evenly, tip leaflets and the low skirt a little sooner.
+          const shed = 0.05 + 0.9 * clamp01(0.72 * rng.next() + 0.28 * (1 - t) + (def.role === "low" ? -0.04 : 0.03));
           const phase = rng.next();
           e.set(side * Math.cos(LEAFLET_BETA), Math.sin(LEAFLET_BETA), 0.14).normalize();
           n.set(0, 0, 1).addScaledVector(e, -e.z).normalize();
@@ -1097,7 +1098,7 @@ function leafletDepthMaterial(fold: FoldUniforms): MeshDepthMaterial {
 // --- The shield ----------------------------------------------------------------------------------
 
 /** Shield dome size (model units): radius and height. */
-const DOME_R = 0.98;
+const DOME_R = 0.95;
 const DOME_H = 1.12;
 
 const DOME_VERTEX = /* glsl */ `
@@ -1464,7 +1465,9 @@ export class ShyMimosaModel extends PlantModelBase {
   }
 
   override get isAnimating(): boolean {
-    return super.isAnimating || this.twitchOn.some((on) => on === 1);
+    if (super.isAnimating) return true;
+    for (let k = 0; k < F; k++) if (this.twitchOn[k]) return true;
+    return false;
   }
 
   override playPlanting(): void {
@@ -1504,7 +1507,8 @@ export class ShyMimosaModel extends PlantModelBase {
     this.eyes.blink();
     this.nextLook = 1.2;
     this.lookAt(LOOKS[1]!);
-    for (const rig of this.rigs) this.twitch(FRONDS.indexOf(rig.def), 0.55, 0.025 * rig.rank);
+    if (this.wasSheltering) return; // already folded up tight
+    for (let k = 0; k < F; k++) this.twitch(k, 0.55, 0.025 * this.rigs[k]!.rank);
   }
 
   protected override onAlert(): void {
@@ -1551,6 +1555,7 @@ export class ShyMimosaModel extends PlantModelBase {
 
   protected override onSettle(): void {
     this.eyes.settle();
+    this.eyes.pupils.visible = this.eyes.currentOpenness > 0.12;
   }
 
   private ownMaterial(): void {
@@ -1665,8 +1670,8 @@ export class ShyMimosaModel extends PlantModelBase {
         close = window01(s, 0.025 * rank, CLOSE_SECONDS);
         if (s >= S) {
           // Nervously, pair by pair: each frond in turn, with little hesitations.
-          const start = 0.02 + 0.04 * rank;
-          const p = clamp01((recover - start) / 0.6);
+          const start = 0.03 + 0.035 * rank;
+          const p = clamp01((recover - start) / 0.66);
           const hesitant = p + 0.045 * Math.sin(p * Math.PI * 5 + rank * 1.7) * Math.sin(Math.PI * p);
           open = clamp01(hesitant * 1.03);
           open = Math.max(0, open - 0.3 * this.hurtPulse[k]!);
@@ -1723,7 +1728,7 @@ export class ShyMimosaModel extends PlantModelBase {
       }
     }
     fold.uLeafTime.value = t;
-    fold.uShed.value = Math.max(smoothstep(0.06, 1, f.wilt) * 0.96, 0);
+    fold.uShed.value = f.wilt;
     this.leafMat.color.copy(WHITE).lerp(WILT_TINT, wilt * 0.55);
 
     // --- Stem, neck and head ---------------------------------------------------------------------
@@ -1761,14 +1766,15 @@ export class ShyMimosaModel extends PlantModelBase {
     // Brows: shyly raised in the middle; worried when alert or recovering, scrunched while hiding.
     const squeeze = shielded ? 1 - peek : 0;
     const worried = Math.max(alert, sheltering ? 1 - recover : 0, f.mood === "hurt" ? 1 : 0, shock);
-    BROWS.forEach((rest, k) => {
+    for (let k = 0; k < 2; k++) {
+      const rest = BROWS[k]!;
       const side = k === 0 ? -1 : 1;
       const bone = bones[B_BROW[k]!]!;
       const raise = 0.003 + 0.005 * worried - 0.01 * squeeze + (f.mood === "happy" ? 0.004 : 0) + 0.008 * shock - 0.004 * f.wilt;
       const tilt = side * (0.22 + 0.3 * worried + 0.1 * f.wilt);
       bone.position.copy(rest.pos).addScaledVector(rest.up, raise);
       bone.quaternion.setFromAxisAngle(rest.normal, tilt);
-    });
+    }
 
     // Mouth: a sweet small smile; an "o" of surprise, a worried wobble when hiding, a frown when wilting.
     let smile = f.mood === "happy" ? 1.3 : f.mood === "hurt" ? -1 : 1;
@@ -1779,7 +1785,8 @@ export class ShyMimosaModel extends PlantModelBase {
     narrow = Math.max(narrow, 0.45 * hide, 0.3 * alert);
     if (sheltering) smile += Math.sin(t * 13) * 0.25 * (1 - recover);
     const mouthOpen = Math.max(0.25, open);
-    MOUTH.forEach((rest, k) => {
+    for (let k = 0; k < 3; k++) {
+      const rest = MOUTH[k]!;
       const bone = bones[B_MOUTH[k]!]!;
       if (k === 1) {
         bone.position.copy(rest.pos).addScaledVector(MOUTH_UP, 0.003 * (smile - 1));
@@ -1789,11 +1796,12 @@ export class ShyMimosaModel extends PlantModelBase {
         bone.position.copy(rest.pos).addScaledVector(MOUTH_UP, 0.008 * (smile - 1));
         bone.position.addScaledVector(_v.copy(MOUTH[1]!.pos).sub(rest.pos), 0.35 * narrow);
       }
-    });
+    }
 
     // Cheeks: blushing harder when poked, startled or hiding; paling as it wilts.
     const blushK = (1 + 0.45 * this.blush + 0.25 * hide + 0.12 * alert + (growing && g > 1.0 ? 0.3 : 0)) * (1 - 0.45 * f.wilt) * (1 - collapse);
-    for (const k of B_CHEEK) bones[k]!.scale.setScalar(Math.max(1e-3, blushK));
+    bones[B_CHEEK[0]]!.scale.setScalar(Math.max(1e-3, blushK));
+    bones[B_CHEEK[1]]!.scale.setScalar(Math.max(1e-3, blushK));
 
     // Pom-poms: the bun bobs on its head; the tall one nods. Both wilt and droop as it is eaten.
     const crown = bones[B_CROWN]!;
@@ -1817,7 +1825,7 @@ export class ShyMimosaModel extends PlantModelBase {
       const pop = window01(s, popStart, S - popStart);
       // It flickers a little just before it pops.
       const warn = s > S - 0.8 ? 0.82 + 0.18 * Math.cos((s - (S - 0.8)) * 26) : 1;
-      const k = Math.max(1e-3, bloom * (1 + 0.14 * pop));
+      const k = Math.max(1e-3, bloom * (1 + 0.07 * pop));
       this.dome.scale.set(DOME_R * k, DOME_H * k * (1 + 0.02 * Math.sin(t * 3.1)), DOME_R * k);
       dome.uAlpha.value = clamp01(s / 0.1) * (1 - pop * pop) * warn;
       dome.uFlash.value = Math.exp(-s * 6) + 0.8 * pop;
@@ -1900,14 +1908,14 @@ export const SHY_MIMOSA: PlantSpecies = {
   fieldScale: 1.4,
   combat: {
     maxHealth: 260,
-    front: 0.7,
+    front: 0.68,
     shield: { duration: 3, recharge: 14, push: 2.4, reach: 2.6, rows: 1, stun: 0.8 },
   },
   seed: { cost: 100, cooldown: 18 },
   hitVolumes: HIT_VOLUMES,
   portrait: {
-    camera: new Vector3(1.45, 1.15, 2.35),
-    target: new Vector3(0.04, 0.55, 0.06),
+    camera: new Vector3(1.2, 1.02, 1.95),
+    target: new Vector3(0.03, 0.5, 0.04),
     fov: 32,
   },
 };
