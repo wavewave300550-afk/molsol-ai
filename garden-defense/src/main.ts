@@ -161,7 +161,7 @@ function boot(container: HTMLElement) {
   const { plants, enemies, bank, shop, buds, director } = field;
 
   // The spade that hovers over the plant the shovel would dig up.
-  const shovelCursor = game.addSystem(new ShovelCursor(layout.tileSize / 2));
+  const shovelCursor = game.addSystem(new ShovelCursor(layout.tileSize * 0.72));
   game.layers.overlay.add(shovelCursor.root);
 
   const seeds = game.addSystem(

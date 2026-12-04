@@ -32,6 +32,7 @@ export class Hud {
   private hovered: TileRecord | null = null;
   private selected: TileRecord | null = null;
   private armed: string | null = null;
+  private digging = false;
   private toastTimer = 0;
   private budTipShown = false;
   private budsCollected = 0;
@@ -85,6 +86,14 @@ export class Hud {
       }),
       events.on("seed:armed", ({ speciesId }) => {
         this.armed = speciesId;
+        this.render();
+      }),
+      events.on("shovel:armed", ({ armed }) => {
+        this.digging = armed;
+        this.render();
+      }),
+      events.on("plant:uprooted", ({ speciesId }) => {
+        this.show(`${this.name(speciesId)} dug up`, "good");
         this.render();
       }),
       events.on("plant:placed", ({ tile, speciesId }) => {
@@ -170,6 +179,7 @@ export class Hud {
     this.hovered = null;
     this.selected = null;
     this.armed = null;
+    this.digging = false;
     this.render();
   }
 
@@ -190,6 +200,15 @@ export class Hud {
 
   private render(): void {
     const where = (t: TileRecord) => `Row ${t.row + 1} · Column ${t.col + 1}`;
+    if (this.digging) {
+      this.hint.textContent = "Tap a plant to dig it up (no refund) · Tap the shovel again or press Q or Esc to put it back";
+      const tile = this.hovered;
+      const occupant = tile ? this.options.describeTile?.(tile) : null;
+      this.readout.dataset.mode = !tile || occupant ? "planting" : "blocked";
+      this.readoutLabel.textContent = !tile ? "Shovel" : occupant ? "Dig up" : "Nothing here";
+      this.readoutValue.textContent = !tile ? "pick a plant to dig up" : occupant ? `${occupant} · ${where(tile)}` : where(tile);
+      return;
+    }
     if (this.armed) {
       const name = this.name(this.armed);
       const tile = this.hovered;
@@ -206,7 +225,7 @@ export class Hud {
       this.readoutValue.textContent = where(tile);
       return;
     }
-    this.hint.textContent = "Tap glowing buds for Bloom Energy · Pick a seed card (1, 2), then tap a tile · Esc cancels · P pauses";
+    this.hint.textContent = "Tap glowing buds for Bloom Energy · Pick a seed card (number keys), then tap a tile · Q shovel · Esc cancels · P pauses";
     // Hover wins while pointing, so the player can compare with the selection.
     const tile = this.hovered ?? this.selected;
     const mode = this.hovered ? "hover" : this.selected ? "selected" : "idle";

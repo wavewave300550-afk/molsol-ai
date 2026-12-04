@@ -1235,11 +1235,6 @@ body {
     grid-auto-rows: 66px;
     gap: 5px;
   }
-  .seed-tray[data-count="1"],
-  .seed-tray[data-count="2"] {
-    grid-template-columns: 62px;
-    grid-auto-rows: 76px;
-  }
   .seed-tray .seed-card,
   .seed-tray .shovel-card {
     width: 100%;

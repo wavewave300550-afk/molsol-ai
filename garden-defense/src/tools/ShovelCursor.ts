@@ -142,7 +142,8 @@ export class ShovelCursor implements System, ShovelCursorLike {
       this.placed = false;
       return;
     }
-    this.root.position.set(this.place.x + 0.18, this.place.y + lift, this.place.z + 0.25);
+    // Beside the plant (toward the camera and right), so the plant itself stays in view.
+    this.root.position.set(this.place.x + 0.55, this.place.y + lift, this.place.z + 0.45);
     this.root.scale.setScalar(this.size);
     // The blade points down into the tile; the handle leans back up toward the camera.
     this.tool.rotation.set(-lean, 0.35, roll, "YXZ");
@@ -157,12 +158,13 @@ export class ShovelCursor implements System, ShovelCursorLike {
   private build(): void {
     const wood = this.material(0xc9894a);
     const paint = this.material(0x3f9b4f);
-    const steel = this.material(0xb9c6cf, 0.5);
+    const steel = this.material(0x9fb2bf, 0.3);
     const dark = this.material(0x5f6f7a);
     const add = (geometry: BufferGeometry, material: ReturnType<typeof cartoon>, parent: Object3D = this.tool) => {
       this.geometries.push(geometry);
       const mesh = new Mesh(geometry, material);
-      mesh.castShadow = true;
+      // No shadow: the lawn's shadows refresh only now and then, and a moving tool would leave one behind.
+      mesh.castShadow = false;
       parent.add(mesh);
       return mesh;
     };
