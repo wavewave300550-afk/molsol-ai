@@ -1306,3 +1306,45 @@ body {
   background: #d4609a;
   box-shadow: 0 2px 0 #9c3f6d;
 }
+
+/* Phone landscape with six or more plants: three columns (eight plants and the
+   shovel make a neat 3×3), and the energy counter on one compact row on top. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"]) {
+    grid-template-columns: repeat(3, 52px);
+    grid-auto-rows: 58px;
+    gap: 4px;
+  }
+  .seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"]) .seed-card-price {
+    font-size: 11.5px;
+  }
+  .seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"]) .seed-card-price svg {
+    width: 12px;
+    height: 12px;
+  }
+  .seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"]) .shovel-card-art svg {
+    width: 36px;
+    height: 36px;
+  }
+  .seed-bank:has(.seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"])) {
+    gap: 4px;
+  }
+  .seed-bank:has(.seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"])) .energy-counter {
+    flex-direction: row;
+    gap: 6px;
+    padding: 3px 8px 3px 4px;
+  }
+  .seed-bank:has(.seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"])) .energy-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .seed-bank:has(.seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"])) .energy-icon svg {
+    width: 28px;
+    height: 28px;
+  }
+  .seed-bank:has(.seed-tray:is([data-count="6"], [data-count="7"], [data-count="8"], [data-count="9"])) .energy-value {
+    flex: 1;
+    width: auto;
+    font-size: 16px;
+  }
+}
