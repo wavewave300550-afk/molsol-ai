@@ -22,7 +22,8 @@ for (const level of levels) {
     const started = performance.now();
     for (let seed = 1; seed <= seeds; seed++) {
       const game = createTestGame({ seed });
-      game.progress.unlockAll();
+      // As the campaign reaches it: earlier levels won, so the plants they award are in hand.
+      for (const earlier of LEVELS.slice(0, LEVELS.indexOf(level))) game.progress.recordWin(earlier.id, 3);
       runs.push(autoplay(game, level, profile, seed));
     }
     const wins = runs.filter((r) => r.outcome === "won");

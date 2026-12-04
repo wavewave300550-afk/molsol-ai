@@ -10,6 +10,7 @@ import { GridModel } from "../../src/grid/GridModel.ts";
 import { LEVELS } from "../../src/levels/levels.ts";
 import { ProgressStore, type StorageLike } from "../../src/levels/ProgressStore.ts";
 import type { LevelDefinition } from "../../src/levels/types.ts";
+import { isPlantUnlocked } from "../../src/levels/unlocks.ts";
 import { createPlantRegistry } from "../../src/plants/index.ts";
 import type { PlacedPlant } from "../../src/plants/PlantSystem.ts";
 
@@ -53,10 +54,11 @@ export function createTestGame(options: { seed?: number; levels?: readonly Level
   }));
   const random = seeded(options.seed ?? 1);
   let inputEnabled = true;
+  const plantRegistry = createPlantRegistry();
   const field = createBattlefield({
     layout,
     grid,
-    registry: createPlantRegistry(),
+    registry: plantRegistry,
     enemyRegistry: createEnemyRegistry(),
     lanes,
     events,
@@ -78,6 +80,7 @@ export function createTestGame(options: { seed?: number; levels?: readonly Level
     grid,
     events,
     field,
+    plantRegistry,
     progress,
     session,
     levels,
@@ -117,15 +120,17 @@ export interface BotProfile {
   readonly blastersPerRow: number;
   /** Seconds between decisions (one purchase at most per decision). */
   readonly think: number;
+  /** Uses the earned plants: Thorn Bastions in front, Sticky Dew per row, Burst Balsams on crowds. */
+  readonly tactics: boolean;
 }
 
 export const PROFILES = {
   /** Barely tries: slow, misses buds, few Lanterns, one Blaster per row. */
-  lazy: { name: "lazy", reaction: 3.2, attention: 0.6, lanterns: 3, blastersPerRow: 1, think: 1.5 },
+  lazy: { name: "lazy", reaction: 3.2, attention: 0.6, lanterns: 3, blastersPerRow: 1, think: 1.5, tactics: false },
   /** A first-time player. */
-  casual: { name: "casual", reaction: 2.2, attention: 0.8, lanterns: 5, blastersPerRow: 2, think: 1 },
-  /** Knows the game. */
-  good: { name: "good", reaction: 1.1, attention: 0.97, lanterns: 8, blastersPerRow: 3, think: 0.4 },
+  casual: { name: "casual", reaction: 2.2, attention: 0.8, lanterns: 5, blastersPerRow: 2, think: 1, tactics: false },
+  /** Knows the game, and uses every plant it has earned. */
+  good: { name: "good", reaction: 1.1, attention: 0.97, lanterns: 8, blastersPerRow: 3, think: 0.4, tactics: true },
 } as const satisfies Record<string, BotProfile>;
 
 export interface PlayResult {
@@ -151,6 +156,12 @@ export interface PlayResult {
 
 const LANTERN = "lantern-bloom";
 const BLASTER = "seed-blaster";
+const THORN = "thorn-bastion";
+const BALSAM = "burst-balsam";
+const DEW = "sticky-dew";
+/** Thorn Bastions stand in front of the Blasters; one Sticky Dew per row sits among them. */
+const THORN_COLS = [6, 7];
+const DEW_COLS = [3, 2, 4];
 /** Where each plant goes: Lanterns at the back, Blasters in front of them. */
 const LANTERN_SPOTS = [0, 1].flatMap((col) => [2, 1, 3, 0, 4].map((row) => ({ row, col })));
 const BLASTER_COLS = [2, 1, 3, 4, 5];
@@ -174,7 +185,29 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
   if (!session.start(level.id)) throw new Error(`Level ${level.id} is locked`);
 
   const living = (id: string) => plants.plants.filter((p) => p.species.id === id && plants.isAlive(p));
+  // Only plants the campaign has handed out by now (and that exist in this build).
+  const has = (id: string) => game.plantRegistry.get(id) !== undefined && isPlantUnlocked(id, game.levels, game.progress);
+  const tactics = profile.tactics;
+  const canThorn = tactics && has(THORN);
+  const canBalsam = tactics && has(BALSAM);
+  const canDew = tactics && has(DEW);
   const tryBuy = (id: string, cell: { row: number; col: number }) => plants.at(cell) === null && shop.check(id) === null && shop.buy(id, cell).ok;
+  const { tileSize } = game.layout;
+  const minX = game.layout.bounds.minX;
+  const colAt = (x: number) => Math.floor((x - minX) / tileSize);
+  /** A Burst Balsam just ahead of a bunch of zombies (or one furious Diva) close to the plants. */
+  const balsamTarget = (active: typeof enemies.enemies) => {
+    let best: { row: number; col: number; score: number } | null = null;
+    for (const e of active) {
+      const col = colAt(e.x) - 1;
+      if (col < 1 || col > 6) continue;
+      const near = active.filter((o) => Math.abs(o.row - e.row) <= 1 && Math.abs(o.x - e.x) <= tileSize * 1.5).length;
+      const furious = e.model.enraged ? 2 : 0;
+      const score = near + furious;
+      if (score >= 3 && (!best || score > best.score) && plants.at({ row: e.row, col }) === null) best = { row: e.row, col, score };
+    }
+    return best;
+  };
 
   const think = () => {
     // Buds: notice each one once, and tap it after the reaction time (if noticed at all).
@@ -196,9 +229,22 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
     const zombies = (row: number) => active.filter((e) => e.row === row).length;
     // A row needs a Blaster for every two zombies in it (one can't stop a crowd in time).
     const rowsInNeed = [...new Set(active.sort((a, b) => a.x - b.x).map((e) => e.row))].filter((row) => guards(row) < Math.ceil(zombies(row) / 2));
+    // An emergency first: a crowd (or an enraged Diva) bearing down gets a balsam in its path.
+    if (canBalsam) {
+      const target = balsamTarget(active);
+      if (target && tryBuy(BALSAM, target)) return;
+    }
     if (rowsInNeed.length > 0) {
       for (const row of rowsInNeed) for (const col of BLASTER_COLS) if (tryBuy(BLASTER, { row, col })) return;
       return; // save up for it
+    }
+    // A guarded row with a zombie on the way gets a thorny wall in front of its Blasters.
+    if (canThorn && living(LANTERN).length >= Math.min(4, profile.lanterns)) {
+      const walls = living(THORN);
+      for (const row of [...new Set(active.map((e) => e.row))]) {
+        if (guards(row) === 0 || walls.some((w) => w.tile.row === row)) continue;
+        for (const col of THORN_COLS) if (tryBuy(THORN, { row, col })) return;
+      }
     }
     if (living(LANTERN).length < profile.lanterns) {
       for (const spot of LANTERN_SPOTS) if (tryBuy(LANTERN, spot)) return;
@@ -206,6 +252,15 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
     }
     // Thicken the defence, busiest rows first.
     const rows = [0, 1, 2, 3, 4].sort((a, b) => zombies(b) - zombies(a));
+    // A Sticky Dew in every row once each has a Blaster: everything else gets more shots in.
+    if (canDew && rows.every((row) => guards(row) >= 1)) {
+      const dews = living(DEW);
+      for (const row of rows) {
+        if (dews.some((d) => d.tile.row === row)) continue;
+        for (const col of DEW_COLS) if (tryBuy(DEW, { row, col })) return;
+        return;
+      }
+    }
     for (let want = 1; want <= profile.blastersPerRow; want++) {
       for (const row of rows) {
         if (guards(row) >= want) continue;

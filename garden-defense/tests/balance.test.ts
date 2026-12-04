@@ -4,10 +4,10 @@ import { LANE_GAP_BIG, MIN_GAP } from "../src/levels/WaveDirector.ts";
 import { LEVELS } from "../src/levels/levels.ts";
 import { autoplay, createTestGame, PROFILES, type BotProfile, type PlayResult } from "./support/autoplay.ts";
 
-/** Plays one level from a fresh save with everything unlocked. */
+/** Plays one level as the campaign reaches it: every earlier level won, so the plants they award are in hand. */
 function play(levelIndex: number, profile: BotProfile, seed = 1): PlayResult {
   const game = createTestGame({ seed });
-  game.progress.unlockAll();
+  for (const level of LEVELS.slice(0, levelIndex)) game.progress.recordWin(level.id, 3);
   return autoplay(game, LEVELS[levelIndex]!, profile, seed);
 }
 

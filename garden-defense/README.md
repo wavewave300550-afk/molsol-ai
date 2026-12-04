@@ -18,6 +18,10 @@ branding).
   Energy; zombies now arrive by themselves in **waves**; and **five levels**
   with a level select screen, saved progress, pause, and victory and defeat
   screens.
+- **Phase 7:** three earned plants (the **Thorn Bastion**, **Burst Balsam**
+  and **Sticky Dew**), a second zombie (**The Diva**), a complete **sound
+  system** (music, garden ambience, voices and effects, with volume
+  settings), a **shovel**, and plants unlocked by winning levels.
 
 **How to play:** pick a level. You get about half a minute to prepare before
 the first zombie arrives. Tap the glowing buds that drift down for Bloom
@@ -444,16 +448,54 @@ limit and time of day (`levels/levels.ts`):
   `SystemGroup`. Pausing stops that group, so nothing in it can advance;
   wind, clouds and the HUD keep moving.
 
+## Shovel
+
+The last card in the seed tray is the shovel (`Q`). Pick it up and a gold
+frame plus a little 3D garden spade hover over whichever plant it would dig
+up (a red frame over bare soil). Tap a plant and the spade plunges in and
+levers it out: the plant hops out of the soil with a spin and is gone, and
+its tile is free straight away. Digging up refunds nothing; it is for
+clearing a worn-out plant to plant a fresh one, or rearranging a row. One dig
+per pick-up; tapping the shovel again, `Q`, `Esc` or tapping off the lawn
+puts it back, and a seed card picked up in the meantime puts it back too.
+A plant that is already wilting away, or a balsam that has gone off, can't be
+dug up.
+
+## Earned plants
+
+Every garden starts with the **Seed Blaster** and the **Lantern Bloom**.
+The new plants are earned by winning levels for the first time:
+
+| Win | Earns |
+|---|---|
+| Level 1 · First Sprouts | Thorn Bastion |
+| Level 2 · Busy Borders | Burst Balsam |
+| Level 3 · Garden Party | Sticky Dew |
+
+- The level select shows each level's prize on its card (with "Win" or
+  "Earned") and in its description.
+- The victory screen reveals a newly earned plant with its portrait, name and
+  description and a fanfare.
+- The seed tray only offers earned plants. A new one wears a "New!" ribbon
+  until it is first picked up, and the next level introduces it in a tip.
+  Number keys follow the tray's order (`1` to `5`).
+- Earned plants come from the saved progress (so an older save that already
+  won levels 1–3 has all five); the plants the player has met are saved with
+  it (`seen` in `sprout-siege:progress`) for the ribbons. "Reset progress"
+  forgets both. The debug "Unlock" opens every level and plant.
+
 ## Controls
 
 | Action | Touch / mouse | Keyboard |
 |---|---|---|
 | Collect a bud | Tap it, or swipe across buds | Enter on its tile |
-| Pick a seed | Tap its card | `1` Seed Blaster, `2` Lantern Bloom |
+| Pick a seed | Tap its card | `1`–`5` (in tray order) |
 | Plant | Tap an empty tile | Arrows / WASD, then Enter |
 | Put the seed back | Tap the card again, or outside the lawn | `Esc` |
+| Dig up a plant | Shovel card, then tap the plant | `Q`, then Enter on its tile |
 | Pause / resume | Pause button | `P` or `Esc` |
 | Sound on / off | Speaker button | `M` |
+| Volumes | Sound button on the level select, or the pause menu | |
 
 ## Debug mode
 
@@ -462,6 +504,7 @@ show a small **Debug** panel at the right edge of the screen, out of normal
 play:
 
 - **Zombie** (`Z`): one zombie in a random lane; **All lanes** (`Shift+Z`);
+- **Diva** (`D`): a Diva in a random lane;
 - **+100** (`E`): Bloom Energy;
 - **Skip** (`N`): ends the preparation or the current calm spell;
 - **Win** / **Lose**: ends the level on the spot;
