@@ -88,8 +88,8 @@ const C = {
   leafOrange: 0xf37a24,
   leafScarlet: 0xd42d26,
   leafRim: 0x6e2418,
-  core: 0x2b6a2e,
-  coreTop: 0x4a9238,
+  core: 0x1c4a22,
+  coreTop: 0x2f6a2a,
   mouth: 0x3b120f,
   mouthDeep: 0x220708,
   tongue: 0xec6a72,
@@ -101,7 +101,7 @@ const C = {
   noseTop: 0xd99263,
   brow: 0x3b2112,
   browLight: 0x6a3d22,
-  lid: 0xa06b45,
+  lid: 0xbd8758,
   lash: 0x2d190d,
   iris: 0x3d9a3e,
   band: 0xe0352c,
@@ -237,7 +237,7 @@ const CROWN_LEAVES: readonly CrownLeaf[] = (() => {
       const az = ring.offset + (k / ring.n) * Math.PI * 2 + rng.range(-0.16, 0.16);
       const el = ring.el + rng.range(-0.07, 0.07);
       const out = new Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
-      const at = CROWN_C.clone().addScaledVector(out, 0.17);
+      const at = CROWN_C.clone().addScaledVector(out, ring.el > 1.2 ? 0.15 : 0.17);
       const e = ring.point + rng.range(-0.1, 0.1);
       const x = new Vector3(Math.cos(e) * Math.cos(az), Math.sin(e), Math.cos(e) * Math.sin(az));
       // The face: square to the leaf, in the vertical plane through it, pointing up and out; rolled a little.
@@ -245,7 +245,7 @@ const CROWN_LEAVES: readonly CrownLeaf[] = (() => {
       const y = n.applyAxisAngle(x, rng.range(-0.28, 0.28));
       const z = new Vector3().crossVectors(x, y);
       const q = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, y, z));
-      const warmth = clamp01(0.42 + 0.45 * ((el + 0.12) / 1.54) + rng.range(-0.16, 0.16));
+      const warmth = clamp01(0.55 + 0.4 * ((el + 0.12) / 1.54) + rng.range(-0.15, 0.15));
       list.push({ az, el, size: ring.size * rng.range(0.93, 1.07), warmth, at, q, phase: rng.range(0, Math.PI * 2) });
     }
   }
@@ -1025,12 +1025,12 @@ function mapleLeaf(spec: LeafSpec): BufferGeometry {
     const y = 0.1 * r * r + 0.05 * r * (ridge - 0.4) - 0.16 * Math.max(0, r - 0.55) ** 2 + 0.02 * r * (valueNoise3(x * 4, z * 4, spec.seed, 3) - 0.5);
     positions.push(J.x + x * L, J.y + y * L, J.z + z * L);
     // Colour: rich green, pale at the heart, warming to gold, orange and scarlet at the lobe tips.
-    const heat = spec.warmth * smoothstep(0.28, 1, f) * (0.3 + 0.7 * tipness);
+    const heat = spec.warmth * smoothstep(0.24, 1, f) * (0.35 + 0.65 * tipness);
     c.set(C.leaf).lerp(_c1.set(C.leafDeep), 0.25 * ridge * f);
     c.lerp(_c1.set(C.leafLight), 0.5 * (1 - f) ** 2);
-    c.lerp(_c1.set(C.leafGold), smoothstep(0.1, 0.4, heat) * 0.85);
+    c.lerp(_c1.set(C.leafGold), smoothstep(0.1, 0.36, heat) * 0.7);
     c.lerp(_c1.set(C.leafOrange), smoothstep(0.32, 0.66, heat));
-    c.lerp(_c1.set(C.leafScarlet), smoothstep(0.58, 0.92, heat));
+    c.lerp(_c1.set(C.leafScarlet), smoothstep(0.5, 0.86, heat));
     if (f >= 1) c.lerp(_c1.set(C.leafRim), 0.22);
     c.offsetHSL(0, 0, (valueNoise3(x * 7, z * 7, spec.seed * 1.7, 9) - 0.5) * 0.07);
     colors.push(c.r, c.g, c.b);
@@ -1111,7 +1111,7 @@ function buildCrown(b: PartBuilder): void {
     out.set(C.core).lerp(_c1.set(C.coreTop), smoothstep(-0.6, 0.9, p.y) * 0.8);
     out.offsetHSL(0, 0, (valueNoise3(p.x * 5, p.y * 5, p.z * 5, 3) - 0.5) * 0.08);
   });
-  core.applyMatrix4(new Matrix4().compose(CROWN_C, new Quaternion(), new Vector3(0.25, 0.22, 0.25)));
+  core.applyMatrix4(new Matrix4().compose(CROWN_C.clone().add(new Vector3(0, -0.02, 0)), new Quaternion(), new Vector3(0.22, 0.15, 0.22)));
   b.add(skin(core, () => B_CORE));
   // A twig out to every leaf: bare branches show once the leaves have gone.
   CROWN_LEAVES.forEach((leaf) => {
@@ -1416,8 +1416,8 @@ const ARM_POSES = {
   rest: [pose(1.0, -0.85, 0.65, 0.95, -0.1, 0.15), pose(0.95, -0.9, 0.55, 0.9, -0.05, 0.1)],
   alert: [pose(0.85, -0.15, 1.05, 0.55, -0.25, 0.35), pose(1.2, -0.1, 0.75, 0.45, -0.2, 0.55)],
   cocked: [pose(0.3, 0.12, 0.05, 0.08, -0.15, 0.85), pose(0.55, 0.35, 0.2, 0.15, 0.0, -0.2)],
-  release: [pose(1.61, 0.1, 0.0, 0.05, -0.1, -0.35), pose(-0.2, 0.1, 0.3, 0.2, 0.0, 0.2)],
-  follow: [pose(1.95, -0.25, 0.7, 0.3, -0.1, -0.1), pose(-0.4, -0.2, 0.5, 0.4, 0.0, 0.2)],
+  release: [pose(1.61, -0.12, 0.0, 0.05, -0.1, -0.35), pose(-0.2, 0.1, 0.3, 0.2, 0.0, 0.2)],
+  follow: [pose(1.95, -0.45, 0.7, 0.3, -0.1, -0.1), pose(-0.4, -0.2, 0.5, 0.4, 0.0, 0.2)],
   catch: [pose(1.85, 0.3, 0.2, 0.35, -0.2, 1.0), pose(1.3, 0.25, 0.6, 0.5, 0.0, 0.3)],
   show: [pose(1.05, 0.95, 0.45, 1.05, -0.9, 0.55), pose(1.25, 0.2, 0.6, 0.6, 0.0, 0.2)],
   flare: [pose(0.6, 0.6, 0.0, 0.1, 0.0, -0.2), pose(0.6, 0.6, 0.0, 0.1, 0.0, -0.2)],
@@ -1456,6 +1456,7 @@ const LOOKS: readonly Vector3[] = [new Vector3(0.25, 0.5, 1), new Vector3(1, 0.0
 
 const MOOD_OPENNESS: Record<PlantMood, number> = { idle: 0.8, happy: 0.4, focused: 0.5, surprised: 1, hurt: 0.08 };
 /** Roughly where the eyes are in model space (for gazing at a threat). */
+const EYE_REST = new Vector3(Math.cos(EYE_FACE_ANGLE), Math.sin(EYE_FACE_ANGLE), 0);
 const EYES_AT = new Vector3(Math.cos(FACE_AZ) * 0.2, EYE_Y, Math.sin(FACE_AZ) * 0.2);
 /** Topples over backwards, away from the lane and a little towards the player. */
 const TOPPLE_AXIS = new Vector3().crossVectors(Y_AXIS, new Vector3(-1, 0, 0.35).normalize()).normalize();
@@ -1589,6 +1590,8 @@ export class MapleCycloneModel extends PlantModelBase {
     this.eyeFrame.name = "eyes";
     this.eyeFrame.rotation.y = -FACE_AZ;
     this.eyeFrame.add(this.eyes.pupils, this.eyes.lidPivot);
+    // Slightly fuller lids (in their plane of rotation only), so a squint covers the top of the iris.
+    this.eyes.lidPivot.scale.set(1.055, 1.055, 1);
     bones[B_T1]!.add(this.eyeFrame);
 
     this.content.add(this.soil, this.body, this.leaves);
@@ -1693,6 +1696,7 @@ export class MapleCycloneModel extends PlantModelBase {
     this.sinceRelease = -1;
     this.spin.time = -1;
     this.eyes.settle();
+    this.eyes.pupils.visible = this.eyes.currentOpenness > 0.12;
   }
 
   private ownMaterial(): void {
@@ -1726,7 +1730,7 @@ export class MapleCycloneModel extends PlantModelBase {
 
     // --- Planting: soil heaps up, a sprout shoots up, the crown pops and its leaves unfurl, the arms pop out, then a big crown shake.
     const soilT = growing ? easeOutBack(window01(g, 0, 0.22), 2.2) : 1;
-    const trunkT = growing ? easeOutBack(window01(g, 0.06, 0.42), 1.7) : 1;
+    const trunkT = growing ? easeOutBack(easeInOutSine(window01(g, 0.06, 0.62)), 1.5) : 1;
     const crownT = growing ? easeOutBack(window01(g, 0.26, 0.42), 2) : 1;
     const armT = growing ? easeOutBack(window01(g, 0.62, 0.32), 2.4) : 1;
     const unfurl = growing ? window01(g, 0.36, 0.8) : 1;
@@ -1777,7 +1781,7 @@ export class MapleCycloneModel extends PlantModelBase {
         mixPose(a0, ARM_POSES.cocked[0]!, k);
         mixPose(a1, ARM_POSES.cocked[1]!, k);
         yaw += (YAW.cocked - yaw) * k;
-        leanFwd += (-0.1 - leanFwd) * k;
+        leanFwd += (-0.22 - leanFwd) * k;
         crouch = k;
       } else {
         // Whip round, faster and faster, to let go out in front.
@@ -1787,7 +1791,7 @@ export class MapleCycloneModel extends PlantModelBase {
         copyPose(this.armTmp, ARM_POSES.cocked[1]!);
         copyPose(a1, mixPose(this.armTmp, ARM_POSES.release[1]!, k));
         yaw = YAW.cocked + (YAW.release - YAW.cocked) * k;
-        leanFwd = -0.1 + 0.24 * k;
+        leanFwd = -0.22 + 0.44 * k;
         crouch = 1 - k;
         whip = k;
       }
@@ -1804,7 +1808,7 @@ export class MapleCycloneModel extends PlantModelBase {
       }
       const y0 = YAW.release + (YAW.follow - YAW.release) * out;
       yaw = y0 + (yaw - y0) * back;
-      leanFwd = (0.14 - 0.06 * out) * (1 - back) + leanFwd * back;
+      leanFwd = (0.22 - 0.08 * out) * (1 - back) + leanFwd * back;
       whip = (1 - out) * (1 - back);
       shout = Math.sin(Math.PI * window01(s, 0, 0.45));
       if (dt > 0) this.sinceRelease += dt;
@@ -1859,7 +1863,7 @@ export class MapleCycloneModel extends PlantModelBase {
       leanZ += Math.sin(t * 8) * 0.09 * dizzy;
     }
     const t0 = bones[B_T0]!;
-    t0.quaternion.setFromAxisAngle(TOPPLE_AXIS, topple * 1.28);
+    t0.quaternion.setFromAxisAngle(TOPPLE_AXIS, topple * 1.18);
     t0.quaternion.multiply(_q.setFromAxisAngle(Y_AXIS, spinAngle + yaw * 0.15 + recover * 0.25));
     t0.quaternion.multiply(_q.setFromEuler(_e.set(leanZ * 0.4, 0, -leanX * 0.4)));
     const squash = f.squash * 0.08 + 0.12 * crouch * 0.5;
@@ -1914,7 +1918,7 @@ export class MapleCycloneModel extends PlantModelBase {
       const leaf = CROWN_LEAVES[i]!;
       const ph = leaf.phase;
       const rx = Math.sin(t * 2.3 + ph) * rustle + Math.sin(t * 5.7 + ph * 2) * rustle * 0.4;
-      const lift = Math.sin(t * 1.7 + ph * 1.3) * rustle * 0.6 + 0.08 * alert + 0.5 * flare - 0.4 * f.wilt - 0.3 * collapse;
+      const lift = Math.sin(t * 1.7 + ph * 1.3) * rustle * 0.6 + 0.08 * alert + 0.18 * flare - 0.4 * f.wilt - 0.3 * collapse;
       drop.bone.position.copy(drop.rest.at);
       drop.bone.quaternion.copy(drop.rest.q).multiply(_q.setFromEuler(_e.set(rx, 0, lift)));
       drop.bone.scale.setScalar(growing ? Math.max(1e-3, easeOutBack(window01(g, 0.3 + 0.02 * (i % 8), 0.45), 1.8)) : 1);
@@ -2022,7 +2026,11 @@ export class MapleCycloneModel extends PlantModelBase {
     if (dizzy > 0) openness = 0.62;
     this.eyes.baseOpenness = awake ? Math.min(1, openness * deathLids) : 0;
     const threat = this.threat;
-    if (dizzy > 0 && awake) {
+    if (!awake || this.eyes.baseOpenness < 0.2) {
+      // Shut eyes look straight ahead, so the pupils stay tucked under the lids.
+      this.eyes.lookAt(EYE_REST);
+      this.nextLook = Math.min(this.nextLook, 0.3);
+    } else if (dizzy > 0) {
       // Eyes rolling round in circles.
       this.eyes.lookAt(_look.set(1, 0.55 * Math.sin(t * 9), 0.55 * Math.cos(t * 9)));
       this.nextLook = 0.6;
@@ -2043,12 +2051,15 @@ export class MapleCycloneModel extends PlantModelBase {
       }
     }
     this.eyes.update(dt, Math.max(m, threat ? 1 : 0));
+    // The glossy lenses stand a little proud of the eyeball: hide them when the lids are down.
+    this.eyes.pupils.visible = this.eyes.currentOpenness > 0.12;
 
     // --- Falling leaves and samaras: they let go in their turn (all of them in the defeat flurry) and drift down.
-    this.updateDrops(Math.max(f.wilt, collapse * 1.05), dt, t);
+    // In the defeat flurry every leaf lets go at once and they fall fast, so all have landed before it sinks.
+    this.updateDrops(Math.max(f.wilt, window01(d, 0.03, 0.22) * 1.05), dt, d > 0 ? 2.2 : 1);
   }
 
-  private updateDrops(level: number, dt: number, t: number): void {
+  private updateDrops(level: number, dt: number, speed: number): void {
     for (const drop of this.drops) {
       if (drop.state !== 0 && level < drop.order - 0.04) {
         // Healed (or reset): back on the tree.
@@ -2068,7 +2079,7 @@ export class MapleCycloneModel extends PlantModelBase {
         drop.time = 0;
       }
       if (drop.state === 1) {
-        drop.time += dt;
+        drop.time += dt * speed;
         const duration = drop.kind === "leaf" ? LEAF_FALL : SAMARA_FALL;
         if (dt === 0 || drop.time >= duration) drop.state = 2;
       }
@@ -2091,7 +2102,7 @@ export class MapleCycloneModel extends PlantModelBase {
       } else {
         // Samaras helicopter down, spinning.
         p.y = drop.from.at.y + (drop.ground.at.y - drop.from.at.y) * s;
-        drop.bone.quaternion.copy(drop.from.q).slerp(drop.ground.q, ease).premultiply(_q.setFromAxisAngle(Y_AXIS, (drop.time * 16 + t * 0) * (1 - s * 0.5)));
+        drop.bone.quaternion.copy(drop.from.q).slerp(drop.ground.q, ease).premultiply(_q.setFromAxisAngle(Y_AXIS, drop.time * 16 * (1 - s * 0.5)));
       }
     }
   }
@@ -2125,14 +2136,14 @@ export const MAPLE_CYCLONE: PlantSpecies = {
   fieldScale: 1.2,
   combat: {
     maxHealth: 100,
-    front: 0.8,
+    front: 0.63,
     attack: { damage: 14, interval: 2.6, projectileSpeed: 8.5, projectile: "samara", boomerang: { range: 12 } },
   },
   seed: { cost: 150, cooldown: 8 },
   hitVolumes: HIT_VOLUMES,
   portrait: {
-    camera: new Vector3(1.75, 1.35, 2.25),
-    target: new Vector3(0.04, 0.72, 0.06),
+    camera: new Vector3(1.2, 1.25, 2.0),
+    target: new Vector3(0.05, 0.8, 0.07),
     fov: 34,
   },
 };

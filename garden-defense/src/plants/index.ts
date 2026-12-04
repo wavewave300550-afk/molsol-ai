@@ -2,6 +2,7 @@ import { PlantRegistry } from "./PlantRegistry.ts";
 import { BURST_BALSAM } from "./species/burstBalsam.ts";
 import { DEVOURING_PITCHER } from "./species/devouringPitcher.ts";
 import { LANTERN_BLOOM } from "./species/lanternBloom.ts";
+import { MAPLE_CYCLONE } from "./species/mapleCyclone.ts";
 import { SEED_BLASTER } from "./species/seedBlaster.ts";
 import { SHY_MIMOSA } from "./species/shyMimosa.ts";
 import { STICKY_DEW } from "./species/stickyDew.ts";
@@ -19,6 +20,7 @@ export function createPlantRegistry(): PlantRegistry {
     .register(THORN_BASTION)
     .register(BURST_BALSAM)
     .register(STICKY_DEW)
+    .register(MAPLE_CYCLONE)
     .register(SHY_MIMOSA)
     .register(DEVOURING_PITCHER);
 }
