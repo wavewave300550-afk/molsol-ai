@@ -36,6 +36,8 @@ export interface LevelResult {
   improved: boolean;
   /** The level this win unlocked, if any. */
   unlocked: string | null;
+  /** The plant (species id) this win earned, if any (first wins only). */
+  plant: string | null;
 }
 
 /**

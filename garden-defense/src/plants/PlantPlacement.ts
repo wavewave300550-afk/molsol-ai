@@ -1,4 +1,4 @@
-import type { Material, Mesh, Object3D } from "three";
+import { type Material, type Mesh, type Object3D, Vector3 } from "three";
 import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
 import type { System } from "../core/System.ts";
@@ -7,6 +7,7 @@ import type { CellCoord, GridLayout } from "../grid/GridLayout.ts";
 import type { GridView } from "../grid/GridView.ts";
 import type { TileMarkers } from "../grid/TileMarkers.ts";
 import type { SeedShop } from "../economy/SeedShop.ts";
+import type { ShovelCursorLike } from "../tools/ShovelCursor.ts";
 import { damp } from "../utils/math.ts";
 import type { PlantRegistry } from "./PlantRegistry.ts";
 import type { PlantSystem } from "./PlantSystem.ts";
@@ -29,6 +30,8 @@ export interface PlantPlacementOptions {
    */
   shop?: Pick<SeedShop, "request" | "check" | "buy">;
   keyboardTarget?: Window | HTMLElement;
+  /** The 3D spade shown while the shovel is in hand. */
+  shovel?: ShovelCursorLike;
 }
 
 /**
@@ -40,6 +43,14 @@ export interface PlantPlacementOptions {
  * Tapping off the lawn or pressing Esc puts the seed back. When nothing is
  * armed, tapping a plant pokes it. With a shop, unaffordable or regrowing
  * seeds can't be picked up, and the seed is paid for only once it is planted.
+ *
+ * The shovel (its button, or Q) works the same way: pick it up, and a gold
+ * frame and a hovering spade show which plant it would dig up; tap a plant
+ * to dig it out (no refund: the tile is simply free again). Tapping bare
+ * soil shakes the tile; tapping off the lawn or Esc puts the shovel back.
+ *
+ * Only the player's unlocked plants (the roster) can be picked; number keys
+ * follow the roster's order.
  */
 export class PlantPlacement implements System {
   private readonly o: PlantPlacementOptions;
@@ -53,6 +64,8 @@ export class PlantPlacement implements System {
   private keyboardCell: CellCoord | null = null;
   private readonly abort = new AbortController();
   private enabledState = true;
+  private shovelState = false;
+  private roster: readonly string[] | null = null;
 
   constructor(options: PlantPlacementOptions) {
     this.o = options;
@@ -79,8 +92,46 @@ export class PlantPlacement implements System {
 
   set enabled(value: boolean) {
     if (value === this.enabledState) return;
-    if (!value) this.arm(null);
+    if (!value) {
+      this.arm(null);
+      this.armShovel(false);
+    }
     this.enabledState = value;
+  }
+
+  /** True while the shovel is in hand. */
+  get shovelArmed(): boolean {
+    return this.shovelState;
+  }
+
+  /** Picks the shovel up (putting any seed back) or puts it down. */
+  armShovel(on: boolean): void {
+    if (on && !this.enabledState) return;
+    if (on === this.shovelState) return;
+    if (on) this.arm(null);
+    this.shovelState = on;
+    this.o.shovel?.setArmed(on);
+    this.o.events.emit("shovel:armed", { armed: on });
+    this.refresh();
+  }
+
+  toggleShovel(): void {
+    this.armShovel(!this.shovelState);
+  }
+
+  /** The plants the player may pick, in tray order (null: the whole catalogue). */
+  setRoster(speciesIds: readonly string[] | null): void {
+    this.roster = speciesIds ? [...speciesIds] : null;
+    if (this.armedId && !this.allowed(this.armedId)) this.arm(null);
+  }
+
+  /** The species the player may plant, in order. */
+  get available(): readonly string[] {
+    return this.roster ?? this.o.registry.list().map((s) => s.id);
+  }
+
+  private allowed(speciesId: string): boolean {
+    return !this.roster || this.roster.includes(speciesId);
   }
 
   /** The species currently in hand, or null. */
@@ -89,10 +140,11 @@ export class PlantPlacement implements System {
   }
 
   arm(speciesId: string | null): void {
-    if (speciesId && (!this.enabledState || !this.o.registry.get(speciesId))) return;
+    if (speciesId && (!this.enabledState || !this.o.registry.get(speciesId) || !this.allowed(speciesId))) return;
     if (speciesId === this.armedId) return;
     // Not enough energy, or the card is still regrowing: the shop tells the player.
     if (speciesId && this.o.shop && !this.o.shop.request(speciesId)) return;
+    if (speciesId && this.shovelState) this.armShovel(false);
     this.armedId = speciesId;
     if (speciesId) this.ensureGhost(speciesId);
     this.o.events.emit("seed:armed", { speciesId });
@@ -126,6 +178,7 @@ export class PlantPlacement implements System {
 
   private onTap(cell: CellCoord | null): boolean {
     const { plants } = this.o;
+    if (this.shovelState) return this.dig(cell);
     if (!this.armedId) {
       if (cell && plants.at(cell)) plants.poke(cell);
       return false; // still select the tile as usual
@@ -149,11 +202,44 @@ export class PlantPlacement implements System {
     return true;
   }
 
+  /** The shovel goes into a tile: digs its plant up, or shakes bare soil. */
+  private dig(cell: CellCoord | null): boolean {
+    if (!cell) {
+      this.armShovel(false); // tapped off the lawn: put the shovel back
+      return true;
+    }
+    const { plants } = this.o;
+    const plant = plants.canUproot(cell) ? plants.at(cell) : null;
+    if (plant) {
+      const c = plant.tile.center;
+      this.o.shovel?.dig(new Vector3(c.x, c.y, c.z));
+      plants.uproot(cell);
+      this.armShovel(false);
+    } else {
+      this.o.view.shake(cell);
+    }
+    this.refresh();
+    return true;
+  }
+
   private target(): CellCoord | null {
     return this.hovered ?? this.keyboardCell;
   }
 
   private refresh(): void {
+    if (this.shovelState) {
+      const target = this.target();
+      const diggable = !!target && this.o.plants.canUproot(target);
+      this.o.markers.setHoverTone(!target ? "neutral" : diggable ? "dig" : "invalid");
+      this.ghostVisible = false;
+      if (target) {
+        const c = this.o.layout.cellCenter(target);
+        this.o.shovel?.setTarget(new Vector3(c.x, c.y, c.z), diggable);
+      } else {
+        this.o.shovel?.setTarget(null, false);
+      }
+      return;
+    }
     const target = this.armedId ? this.target() : null;
     const valid = !!target && !!this.armedId && this.o.plants.check(this.armedId, target) === null;
     this.o.markers.setHoverTone(!this.armedId || !target ? "neutral" : valid ? "valid" : "invalid");
@@ -198,20 +284,27 @@ export class PlantPlacement implements System {
 
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    const tag = (e.target as { tagName?: string } | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (!this.enabledState) return;
-    if (e.code === "Escape" && this.armedId) {
-      // Consumed: Esc puts the seed back rather than pausing the game.
+    if (e.code === "Escape" && (this.armedId || this.shovelState)) {
+      // Consumed: Esc puts the seed (or shovel) back rather than pausing the game.
       e.preventDefault();
       this.arm(null);
+      this.armShovel(false);
+      return;
+    }
+    if (e.code === "KeyQ" && !e.repeat) {
+      e.preventDefault();
+      this.toggleShovel();
       return;
     }
     const digit = /^Digit([1-9])$/.exec(e.code);
     if (digit) {
-      const species = this.o.registry.list()[Number(digit[1]) - 1];
-      if (species) {
+      const id = this.available[Number(digit[1]) - 1];
+      if (id) {
         e.preventDefault();
-        this.toggle(species.id);
+        this.toggle(id);
       }
     }
   };

@@ -3,15 +3,21 @@ import type { GameEvents } from "../core/events.ts";
 import type { SeedStatus } from "../economy/SeedShop.ts";
 import type { PlantSpecies } from "../plants/types.ts";
 import { bloomIcon } from "./bloomIcon.ts";
+import { SHOVEL_ART } from "./icons.ts";
 
 type CardState = "ready" | "cooldown" | "expensive";
 
 interface Card {
   readonly el: HTMLButtonElement;
   readonly species: PlantSpecies;
-  readonly index: number;
+  index: number;
   state: CardState | null;
   recharge: number;
+}
+
+export interface SeedTrayOptions {
+  /** Adds the shovel button at the end of the tray. */
+  onShovel?: () => void;
 }
 
 /**
@@ -23,6 +29,10 @@ interface Card {
  * price in red, and after planting a dusky veil covers the card and drains
  * away as it regrows, finishing with a little shine. Unavailable cards stay
  * tappable so the player gets told why (a shake and a message).
+ *
+ * Only unlocked plants are shown (`setRoster`); a plant the player has just
+ * earned wears a "New!" ribbon until it is first picked up. The shovel sits
+ * at the end of the tray.
  */
 export class SeedTray {
   readonly root: HTMLElement;
@@ -30,8 +40,10 @@ export class SeedTray {
   private readonly off: (() => void)[];
   private readonly timers = new Map<string, number>();
   private readonly onResize = () => this.fitNames();
+  /** The shovel button, if the tray has one. */
+  readonly shovel: HTMLButtonElement | null = null;
 
-  constructor(species: readonly PlantSpecies[], onToggle: (speciesId: string) => void, events: EventBus<GameEvents>) {
+  constructor(species: readonly PlantSpecies[], onToggle: (speciesId: string) => void, events: EventBus<GameEvents>, options: SeedTrayOptions = {}) {
     this.root = document.createElement("div");
     this.root.className = "seed-tray";
     this.root.setAttribute("role", "toolbar");
@@ -49,6 +61,7 @@ export class SeedTray {
         <span class="seed-card-name">${s.name}</span>
         <span class="seed-card-price" aria-hidden="true">${bloomIcon("mini")}<span class="seed-card-cost">${s.seed.cost}</span></span>
         <span class="seed-card-veil" aria-hidden="true"></span>
+        <span class="seed-card-new" aria-hidden="true">New!</span>
         <span class="seed-card-key" aria-hidden="true">${i + 1}</span>`;
       el.addEventListener("click", () => onToggle(s.id));
       const card: Card = { el, species: s, index: i, state: null, recharge: 1 };
@@ -56,11 +69,29 @@ export class SeedTray {
       this.root.appendChild(el);
       this.apply(card, "ready", 1);
     });
+    if (options.onShovel) {
+      const shovel = document.createElement("button");
+      shovel.type = "button";
+      shovel.className = "shovel-card";
+      shovel.id = "shovel";
+      shovel.setAttribute("aria-pressed", "false");
+      shovel.setAttribute("aria-label", "Shovel: dig up a plant. Key Q.");
+      shovel.title = "Shovel (Q): pick it up, then tap a plant to dig it up";
+      shovel.innerHTML = `
+        <span class="shovel-card-art" aria-hidden="true">${SHOVEL_ART}</span>
+        <span class="shovel-card-name" aria-hidden="true">Dig</span>
+        <span class="seed-card-key" aria-hidden="true">Q</span>`;
+      const onShovel = options.onShovel;
+      shovel.addEventListener("click", () => onShovel());
+      this.root.appendChild(shovel);
+      this.shovel = shovel;
+    }
     this.off = [
       events.on("seed:armed", ({ speciesId }) => {
         for (const [id, card] of this.cards) card.el.setAttribute("aria-pressed", String(id === speciesId));
       }),
       events.on("seed:refused", ({ speciesId }) => this.deny(speciesId)),
+      events.on("shovel:armed", ({ armed }) => this.shovel?.setAttribute("aria-pressed", String(armed))),
     ];
     // Names are measured once the tray is on screen and its font has loaded.
     window.addEventListener("resize", this.onResize);
@@ -102,6 +133,39 @@ export class SeedTray {
       const state: CardState = s.cooldownLeft > 0 ? "cooldown" : s.affordable ? "ready" : "expensive";
       this.apply(card, state, s.recharge);
     }
+  }
+
+  /**
+   * Shows only the plants the player has unlocked, numbered in order (number
+   * keys follow), with a "New!" ribbon on any in `fresh`.
+   */
+  setRoster(speciesIds: readonly string[], fresh: ReadonlySet<string> = new Set()): void {
+    for (const card of this.cards.values()) {
+      const index = speciesIds.indexOf(card.species.id);
+      const shown = index >= 0;
+      card.el.hidden = !shown;
+      card.el.dataset.new = String(shown && fresh.has(card.species.id));
+      if (shown && index !== card.index) {
+        card.index = index;
+        card.el.querySelector(".seed-card-key")!.textContent = String(index + 1);
+        const state = card.state;
+        card.state = null; // re-label with the new key
+        if (state) this.apply(card, state, card.recharge);
+      }
+    }
+    this.root.dataset.count = String(speciesIds.length);
+    requestAnimationFrame(this.onResize);
+  }
+
+  /** Takes the "New!" ribbon off a card. */
+  markSeen(speciesId: string): void {
+    const card = this.cards.get(speciesId);
+    if (card) card.el.dataset.new = "false";
+  }
+
+  /** The plants on show, in order. */
+  get roster(): string[] {
+    return [...this.cards.values()].filter((c) => !c.el.hidden).sort((a, b) => a.index - b.index).map((c) => c.species.id);
   }
 
   /** The state a card is showing (for tests and the console). */

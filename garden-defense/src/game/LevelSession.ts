@@ -201,6 +201,8 @@ export class LevelSession implements System {
       firstClear: outcome.firstClear,
       improved: outcome.improved,
       unlocked: outcome.unlocked,
+      // A new plant for the seed tray, the first time a level that offers one is won.
+      plant: outcome.firstClear ? (level.reward ?? null) : null,
     };
     this.ending = { result: "won", timer: VICTORY_BEAT, outcome: result };
     this.o.field.setInput(false);

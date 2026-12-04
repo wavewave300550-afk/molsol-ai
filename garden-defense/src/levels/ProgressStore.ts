@@ -26,6 +26,8 @@ interface SaveFile {
   levels: Record<string, LevelRecord>;
   /** Debug: every level open regardless of progress. */
   unlockAll?: boolean;
+  /** Plants the player has already met (their "New!" badge is gone). */
+  seen?: string[];
 }
 
 export const PROGRESS_KEY = "sprout-siege:progress";
@@ -107,6 +109,23 @@ export class ProgressStore {
     };
   }
 
+  /** Debug: every level (and so every plant) is open. */
+  get everythingOpen(): boolean {
+    return this.data.unlockAll === true;
+  }
+
+  /** Whether the player has already met a plant (so it no longer wears a "New!" badge). */
+  hasSeen(speciesId: string): boolean {
+    return this.data.seen?.includes(speciesId) ?? false;
+  }
+
+  /** Notes that the player has met a plant (picked it up or planted it). */
+  markSeen(speciesId: string): void {
+    if (this.hasSeen(speciesId)) return;
+    (this.data.seen ??= []).push(speciesId);
+    this.save();
+  }
+
   /** Debug: opens every level. */
   unlockAll(): void {
     this.data.unlockAll = true;
@@ -147,6 +166,10 @@ export class ProgressStore {
         };
       }
       if (parsed.unlockAll === true) fresh.unlockAll = true;
+      if (Array.isArray(parsed.seen)) {
+        const seen = parsed.seen.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 64).slice(0, 64);
+        if (seen.length) fresh.seen = [...new Set(seen)];
+      }
     } catch {
       /* corrupt save: start fresh */
     }

@@ -16,6 +16,8 @@ export interface LevelAnnouncerOptions {
   audio?: { play(name: SfxName, options?: { pitch?: number; volume?: number; pan?: number }): boolean };
   /** Shows a short tip (the HUD toast). */
   tip?: (text: string, ms: number) => void;
+  /** Tips to give first in a level (for example, about a plant just earned). */
+  leadTips?: (level: LevelDefinition | null) => string[];
 }
 
 /** Seconds into a level before its first tip, and between tips. */
@@ -44,7 +46,7 @@ export class LevelAnnouncer implements System {
     this.off.push(
       events.on("level:started", ({ levelId, number, name }) => {
         const level = options.levels.find((l) => l.id === levelId);
-        this.tips = [...(level?.tips ?? [])];
+        this.tips = [...(options.leadTips?.(level ?? null) ?? []), ...(level?.tips ?? [])];
         this.clock = 0;
         this.nextTip = FIRST_TIP;
         banner.hide();

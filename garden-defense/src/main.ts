@@ -17,12 +17,14 @@ import { TileMarkers } from "./grid/TileMarkers.ts";
 import { TileRipple } from "./grid/TileRipple.ts";
 import { LEVELS } from "./levels/levels.ts";
 import { ProgressStore } from "./levels/ProgressStore.ts";
+import { STARTER_PLANTS, unlockedPlants } from "./levels/unlocks.ts";
 import { createPlantRegistry } from "./plants/index.ts";
 import { PlantPlacement } from "./plants/PlantPlacement.ts";
 import type { PlacedPlant } from "./plants/PlantSystem.ts";
 import { renderPortrait } from "./plants/portrait.ts";
 import { isWebGLAvailable } from "./render/createRenderer.ts";
 import { renderObjectPortrait } from "./render/portrait.ts";
+import { ShovelCursor } from "./tools/ShovelCursor.ts";
 import { worldBehindScreenRect } from "./render/screenTarget.ts";
 import { Banner } from "./ui/Banner.ts";
 import { DebugPanel } from "./ui/DebugPanel.ts";
@@ -158,6 +160,10 @@ function boot(container: HTMLElement) {
   game.addSystem(field.group);
   const { plants, enemies, bank, shop, buds, director } = field;
 
+  // The spade that hovers over the plant the shovel would dig up.
+  const shovelCursor = game.addSystem(new ShovelCursor(layout.tileSize / 2));
+  game.layers.overlay.add(shovelCursor.root);
+
   const seeds = game.addSystem(
     new PlantPlacement({
       plants,
@@ -169,6 +175,7 @@ function boot(container: HTMLElement) {
       layout,
       layer: game.layers.overlay,
       shop,
+      shovel: shovelCursor,
     }),
   );
   placement = seeds;
@@ -206,7 +213,21 @@ function boot(container: HTMLElement) {
     canPlant: (id, tile) => plants.check(id, tile) === null,
     sound,
   });
-  const tray = new SeedTray(registry.list(), (id) => seeds.toggle(id), game.events);
+  const tray = new SeedTray(registry.list(), (id) => seeds.toggle(id), game.events, { onShovel: () => seeds.toggleShovel() });
+  // Rendered plant portraits (seed cards, the victory screen, level cards).
+  const portraits = new Map<string, string>();
+  const plantInfo = (id: string) => {
+    const species = registry.get(id);
+    return species ? { name: species.name, blurb: species.blurb, portrait: portraits.get(id) ?? null } : null;
+  };
+  // The seeds the player has earned so far; a plant met for the first time wears a "New!" ribbon.
+  const freshPlants = (roster: readonly string[]) => roster.filter((id) => !STARTER_PLANTS.includes(id) && !progress.hasSeen(id));
+  const refreshRoster = () => {
+    const roster = unlockedPlants(registry.list(), LEVELS, progress).map((s) => s.id);
+    tray.setRoster(roster, new Set(freshPlants(roster)));
+    seeds.setRoster(roster);
+    return roster;
+  };
   const seedBank = document.createElement("div");
   seedBank.className = "seed-bank";
   seedBank.append(energyCounter.root, tray.root);
@@ -225,6 +246,11 @@ function boot(container: HTMLElement) {
     audio.play("plant", { pan: Math.max(-0.6, Math.min(0.6, tile.center.x / 12)), pitch: plantPitch[speciesId] ?? 1 });
   });
   game.events.on("seed:refused", () => audio.play("denied"));
+  game.events.on("seed:armed", ({ speciesId }) => {
+    if (!speciesId) return;
+    progress.markSeen(speciesId);
+    tray.markSeen(speciesId);
+  });
 
   // Announcements over the garden, then the menu screens above everything.
   const banner = new Banner(container);
@@ -237,6 +263,12 @@ function boot(container: HTMLElement) {
       prepLeft: () => director.prepLeft,
       audio,
       tip: (text, ms) => hud.tip(text, ms),
+      // A plant just earned gets introduced before the level's own tips.
+      leadTips: () =>
+        freshPlants(seeds.available).map((id) => {
+          const species = registry.require(id);
+          return `New plant: ${species.name}! ${species.blurb}`;
+        }),
     }),
   );
   const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -249,6 +281,7 @@ function boot(container: HTMLElement) {
     tap,
     deny: () => audio.play("denied"),
     onSettings: () => settingsScreen.open(),
+    plantInfo,
   });
   const settingsScreen = new SettingsScreen(container, {
     sound,
@@ -270,6 +303,8 @@ function boot(container: HTMLElement) {
     tap,
     flower: (i) => audio.play("star", { pitch: 1 + i * 0.12 }),
     calm: () => motionQuery.matches,
+    plantInfo,
+    reward: () => audio.playNamed("unlock"),
   });
 
   const showScreens = (state: SessionState) => {
@@ -296,6 +331,10 @@ function boot(container: HTMLElement) {
   };
   game.events.on("session:state", ({ state }) => showScreens(state));
   game.events.on("level:started", () => hud.clear());
+  // Each level starts with exactly the seeds the player has earned (before the announcer reads them).
+  game.events.on("session:state", ({ state }) => {
+    if (state === "playing") refreshRoster();
+  });
   game.events.on("level:won", (result) => {
     const level = session.level;
     if (level) results.showWin(level, result, session.nextLevel, progress.completedCount === LEVELS.length);
@@ -326,6 +365,7 @@ function boot(container: HTMLElement) {
       new DebugPanel({
         spawn: () => playing() && enemies.spawn("wanderer"),
         spawnAll: () => playing() && enemies.spawnEveryLane("wanderer"),
+        spawnDiva: () => playing() && enemyRegistry.get("diva") && enemies.spawn("diva"),
         energy: () => playing() && bank.earn(100, "grant"),
         skip: () => director.hurry(),
         win: () => session.forceWin(),
@@ -369,6 +409,7 @@ function boot(container: HTMLElement) {
     plants.motion = still ? 0 : 1;
     enemies.motion = still ? 0 : 1;
     buds.motion = still ? 0 : 1;
+    shovelCursor.motion = still ? 0 : 1;
   };
   applyMotionPreference();
   motionQuery.addEventListener("change", applyMotionPreference);
@@ -376,16 +417,25 @@ function boot(container: HTMLElement) {
   showScreens(session.state);
   game.start();
 
-  // Seed card portraits are rendered once the garden is on screen.
-  window.setTimeout(() => {
-    for (const species of registry.list()) {
-      try {
-        tray.setPortrait(species.id, renderPortrait(species, { size: 256 }));
-      } catch (error) {
-        console.warn(`Could not render the ${species.name} portrait`, error);
-      }
+  refreshRoster();
+  // Seed card portraits are rendered once the garden is on screen, one per frame so the page stays responsive.
+  const portraitQueue = [...registry.list()];
+  const renderNextPortrait = () => {
+    const species = portraitQueue.shift();
+    if (!species) {
+      levelSelect.refreshArt();
+      return;
     }
-  }, 60);
+    try {
+      const url = renderPortrait(species, { size: 256 });
+      portraits.set(species.id, url);
+      tray.setPortrait(species.id, url);
+    } catch (error) {
+      console.warn(`Could not render the ${species.name} portrait`, error);
+    }
+    requestAnimationFrame(renderNextPortrait);
+  };
+  window.setTimeout(renderNextPortrait, 60);
 
   const checkClearance = () => checkFieldClearance(game.rig.camera, layout, environment.obstacles);
   if (import.meta.env.DEV) {
@@ -407,7 +457,9 @@ function boot(container: HTMLElement) {
     field,
     plants,
     placement: seeds,
+    shovelCursor,
     tray,
+    refreshRoster,
     enemies,
     enemyRegistry,
     combat: field.combat,

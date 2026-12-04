@@ -32,11 +32,21 @@ export const MUSIC_ICON = svg(
   <ellipse cx="16.6" cy="15.4" rx="2.9" ry="2.3" fill="currentColor"/>`,
 );
 
-export const SHOVEL_ICON = svg(
-  "0 0 24 24",
-  `<path d="M14.2 9.8 20 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M18.2 2.6l3.2 3.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M4.2 19.8c-1.6-1.6-1.4-5.4 1.4-8.2l2.4-2.4 6.8 6.8-2.4 2.4c-2.8 2.8-6.6 3-8.2 1.4z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`,
+/** The shovel card's picture: a painted garden spade digging into a clump of soil. */
+export const SHOVEL_ART = svg(
+  "0 0 48 48",
+  `<ellipse cx="18" cy="41" rx="15" ry="4.6" fill="#7a4c2c"/>
+  <path d="M6 40.5c2-4.5 7-6.5 12-6.3 5 .2 9.6 2.4 11.4 6.3z" fill="#92633f"/>
+  <circle cx="11" cy="37.5" r="1.4" fill="#6c4428"/><circle cx="24" cy="36.8" r="1.1" fill="#6c4428"/>
+  <path d="M27.4 21.2 39.6 9" stroke="#8a5a2e" stroke-width="5.6" stroke-linecap="round"/>
+  <path d="M27.4 21.2 39.6 9" stroke="#c9894a" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M35.6 13 39.6 9" stroke="#3f9b4f" stroke-width="4.4" stroke-linecap="round"/>
+  <path d="M37.2 5.2a4.3 4.3 0 0 1 6.1 6.1" fill="none" stroke="#2f7a3c" stroke-width="5" stroke-linecap="round"/>
+  <path d="M37.2 5.2a4.3 4.3 0 0 1 6.1 6.1" fill="none" stroke="#3f9b4f" stroke-width="3" stroke-linecap="round"/>
+  <path d="M25 19.4l4.2 4.2-2 2-4.2-4.2z" fill="#5f6f7a"/>
+  <path d="M12.3 35.7c-3.4-3.4-2.7-9.5 1.5-13.7l6.6-6.6 9.8 9.8-6.6 6.6c-4.2 4.2-8 6.3-11.3 3.9z" fill="#5f6f7a"/>
+  <path d="M13.4 34.2c-2.6-2.6-2.1-7.6 1.4-11.1l5.6-5.6 7.6 7.6-5.6 5.6c-3.5 3.5-6.6 5.2-9 3.5z" fill="#c2ced6"/>
+  <path d="M15.6 24.6l4.6-4.6" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>`,
 );
 
 export const GEAR_ICON = svg(

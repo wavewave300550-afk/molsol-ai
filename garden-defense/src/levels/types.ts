@@ -50,6 +50,8 @@ export interface LevelDefinition {
   readonly scene: LevelScene;
   /** Short tips shown one by one during the preparation time. */
   readonly tips?: readonly string[];
+  /** A plant (species id) the player earns by winning this level for the first time. */
+  readonly reward?: string;
 }
 
 /** Level card scenery. */

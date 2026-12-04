@@ -16,6 +16,8 @@ export interface LevelSelectOptions {
   deny?: () => void;
   /** Opens the settings (sound volumes). */
   onSettings?: () => void;
+  /** A plant's name and portrait (for the plant each level awards). */
+  plantInfo?: (speciesId: string) => { name: string; portrait: string | null } | null;
 }
 
 type CardState = "locked" | "open" | "done";
@@ -25,6 +27,7 @@ type CardState = "locked" | "open" | "done";
  * painted level cards (time of day, the number of Wanderers coming), each
  * showing its best result in Bloom flowers, or a padlock until the level
  * before it is won. The next level to play is highlighted and focused.
+ * Levels that award a new plant show it on their card (earned once won).
  * Also: total flowers, a two-tap "reset progress", the sound settings and
  * the sound switch.
  */
@@ -110,10 +113,18 @@ export class LevelSelect extends ModalScreen {
       const bigWaves = level.waves.filter((w) => w.big).length;
       const flowers = [0, 1, 2].map((n) => flowerIcon(n >= record.stars)).join("");
       const isNew = state === "open" && record.plays === 0 && i > 0;
+      const reward = level.reward ? this.o.plantInfo?.(level.reward) : null;
+      const rewardHtml = reward
+        ? `<span class="lc-reward" data-reward="${level.reward}" data-earned="${record.completed}" title="${record.completed ? "Earned" : "Win to earn"}: ${reward.name}">
+            <span class="lc-reward-art">${reward.portrait ? `<img src="${reward.portrait}" alt="" decoding="async">` : ""}</span>
+            <span class="lc-reward-label">${record.completed ? "Earned" : "Win"}</span>
+          </span>`
+        : "";
       card.innerHTML = `
         <span class="lc-art">${levelArt(level)}</span>
         <span class="lc-number">${level.number}</span>
         ${isNew ? `<span class="lc-new">New!</span>` : ""}
+        ${rewardHtml}
         <span class="lc-body">
           <span class="lc-name"></span>
           <span class="lc-meta">${level.waves.length} waves · ${levelEnemyCount(level)} zombies</span>
@@ -128,7 +139,8 @@ export class LevelSelect extends ModalScreen {
           : state === "done"
             ? `won, best ${record.stars} of 3 flowers`
             : "not won yet";
-      card.setAttribute("aria-label", `Level ${level.number}: ${level.name}. ${level.waves.length} waves, ${bigWaves} big. ${status}.`);
+      const prize = reward ? (record.completed ? ` Earned the ${reward.name}.` : ` Win it to earn the ${reward.name}.`) : "";
+      card.setAttribute("aria-label", `Level ${level.number}: ${level.name}. ${level.waves.length} waves, ${bigWaves} big. ${status}.${prize}`);
       if (state === "locked") card.setAttribute("aria-disabled", "true");
       card.addEventListener("click", () => this.choose(level, card, state));
       card.addEventListener("pointerenter", () => this.describe(level));
@@ -152,7 +164,25 @@ export class LevelSelect extends ModalScreen {
       return;
     }
     const locked = !this.o.progress.isUnlocked(level.id);
-    this.detail.textContent = locked ? `Level ${level.number} · ${level.name}: win level ${level.number - 1} to open this garden.` : `Level ${level.number} · ${level.name}: ${level.tagline}`;
+    const reward = level.reward ? this.o.plantInfo?.(level.reward) : null;
+    const prize = reward && !this.o.progress.record(level.id).completed ? ` Win to earn the ${reward.name}!` : "";
+    this.detail.textContent = locked
+      ? `Level ${level.number} · ${level.name}: win level ${level.number - 1} to open this garden.`
+      : `Level ${level.number} · ${level.name}: ${level.tagline}${prize}`;
+  }
+
+  /** Fills in plant portraits that were not ready when the cards were drawn. */
+  refreshArt(): void {
+    for (const slot of this.cards.querySelectorAll<HTMLElement>(".lc-reward[data-reward]")) {
+      const art = slot.querySelector(".lc-reward-art");
+      const info = this.o.plantInfo?.(slot.dataset.reward!);
+      if (!art || !info?.portrait || art.querySelector("img")) continue;
+      const img = document.createElement("img");
+      img.alt = "";
+      img.decoding = "async";
+      img.src = info.portrait;
+      art.appendChild(img);
+    }
   }
 
   private choose(level: LevelDefinition, card: HTMLElement, state: CardState): void {

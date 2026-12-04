@@ -33,6 +33,9 @@ const _target = new Vector3();
  *   warm glow.
  * They use unlit materials so they stay crisp in sun and shade alike.
  */
+/** The hover frame's colour. */
+export type HoverTone = "neutral" | "valid" | "invalid" | "dig";
+
 export class TileMarkers implements System {
   readonly root = new Group();
   /** When false the markers stop bobbing and pulsing (reduced-motion preference). */
@@ -107,9 +110,9 @@ export class TileMarkers implements System {
     this.hovered = cell;
   }
 
-  /** Tints the hover frame: neutral white, green for "you can plant here", red for "taken". */
-  setHoverTone(tone: "neutral" | "valid" | "invalid"): void {
-    this.hoverMaterial.color.set(tone === "valid" ? 0xb6ff8a : tone === "invalid" ? 0xff7a6b : PALETTE.hoverRing);
+  /** Tints the hover frame: neutral white, green for "you can plant here", red for "taken", gold for "dig this up". */
+  setHoverTone(tone: HoverTone): void {
+    this.hoverMaterial.color.set(tone === "valid" ? 0xb6ff8a : tone === "invalid" ? 0xff7a6b : tone === "dig" ? 0xffc23d : PALETTE.hoverRing);
   }
 
   setSelected(cell: CellCoord | null): void {

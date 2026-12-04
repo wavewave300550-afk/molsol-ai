@@ -32,6 +32,7 @@ export const LEVELS: readonly LevelDefinition[] = [
       "Seed Blasters shoot every zombie that walks down their row",
       "Glowing buds fade if you leave them: collect them quickly",
     ],
+    reward: "thorn-bastion",
     waves: [
       wanderers(0, 1, [0, 0]),
       wanderers(18, 2, [12, 12]),
@@ -51,6 +52,7 @@ export const LEVELS: readonly LevelDefinition[] = [
     theme: ["#a9e1ff", "#ffeeb8"],
     scene: "noon",
     tips: ["Big waves are announced with a horn: guard every row before then", "A second Lantern column keeps the energy coming"],
+    reward: "burst-balsam",
     waves: [
       wanderers(0, 2, [11, 11]),
       wanderers(14, 3, [8.5, 7.5]),
@@ -71,6 +73,7 @@ export const LEVELS: readonly LevelDefinition[] = [
     theme: ["#ffd6e8", "#fff1c2"],
     scene: "party",
     tips: ["Starting energy is lower here: plant Lanterns straight away", "Two Seed Blasters in a row stop zombies twice as fast"],
+    reward: "sticky-dew",
     waves: [
       wanderers(0, 3, [9.5, 8.5]),
       wanderers(13, 4, [7, 6]),

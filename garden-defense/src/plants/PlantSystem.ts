@@ -201,6 +201,12 @@ export class PlantSystem implements System {
     return plant;
   }
 
+  /** Whether the shovel can dig up the plant on a tile (there is one, and it is not already going). */
+  canUproot(cell: CellCoord): boolean {
+    const plant = this.at(cell);
+    return !!plant && !plant.health.dead && !plant.model.spent;
+  }
+
   /** Removes a plant and frees its tile (after a defeat animation; later: selling). */
   remove(cell: CellCoord): PlacedPlant | null {
     const plant = this.at(cell);

@@ -1861,3 +1861,179 @@ html:not([data-input="keyboard"]) :is(.level-card, .menu-btn, .pause-button, .ls
     min-height: 32px;
   }
 }
+
+/* ---------- Earned plants: victory reward and level card badges ---------- */
+
+.result-reward {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 380px;
+  margin: 12px auto 0;
+  padding: 8px 14px 8px 8px;
+  border: 3px solid #ffffff;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fff6d8, #ffe2a6);
+  box-shadow:
+    0 3px 0 rgba(170, 110, 20, 0.28),
+    0 0 0 4px rgba(255, 200, 70, 0.28);
+  text-align: left;
+  animation: reward-in 620ms cubic-bezier(0.3, 1.7, 0.5, 1) 1.5s both;
+}
+
+@keyframes reward-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-4deg);
+  }
+}
+
+.result-reward-art {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 76px;
+  overflow: hidden;
+  border: 3px solid #ffffff;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 36%, #f7fff0 0%, #d7f4c3 52%, #a8dd8c 100%);
+  box-shadow: 0 2px 0 rgba(120, 80, 20, 0.25);
+}
+
+.result-reward-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.result-reward-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.result-reward-kicker {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ff6b4a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.result-reward-name {
+  font-size: 18px;
+  line-height: 1.15;
+  color: #5b3a08;
+}
+
+.result-reward-blurb {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #7a5a24;
+}
+
+/* The plant a level awards, in a little round frame on its card. */
+.lc-reward {
+  position: absolute;
+  left: 8px;
+  top: calc(55% - 30px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lc-reward-art {
+  display: block;
+  width: 46px;
+  height: 46px;
+  overflow: hidden;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 36%, #f7fff0 0%, #d7f4c3 60%, #a8dd8c 100%);
+  box-shadow: 0 3px 0 rgba(60, 80, 20, 0.3);
+}
+
+.lc-reward-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.18) translateY(4%);
+}
+
+.lc-reward-label {
+  margin-top: -7px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ff9a3c;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 1px 0 rgba(120, 60, 10, 0.3);
+}
+
+.lc-reward[data-earned="true"] .lc-reward-label {
+  background: #5db73c;
+}
+
+.level-card[data-state="locked"] .lc-reward-art img {
+  filter: grayscale(0.7) brightness(0.95);
+}
+
+.level-card[data-state="locked"] .lc-reward-label {
+  background: #a49c86;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .result-reward {
+    margin-top: 6px;
+    padding: 5px 10px 5px 5px;
+    gap: 8px;
+  }
+  .result-reward-art {
+    width: 48px;
+    height: 56px;
+    border-radius: 10px;
+  }
+  .result-reward-name {
+    font-size: 15px;
+  }
+  .result-reward-blurb {
+    display: none;
+  }
+  .lc-reward {
+    left: 5px;
+    top: calc(55% - 24px);
+  }
+  .lc-reward-art {
+    width: 36px;
+    height: 36px;
+    border-width: 2px;
+  }
+  .lc-reward-label {
+    font-size: 8.5px;
+    padding: 0 5px;
+  }
+}
+
+/* A win that earns a plant has a lot to say: on short phones the hint gives way. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .result-screen .sheet:has(.result-reward) .result-hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .result-reward {
+    animation: none;
+  }
+}

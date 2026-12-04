@@ -12,6 +12,10 @@ export interface ResultScreenOptions {
   flower?: (index: number) => void;
   /** Skip the confetti and the staggered pops (reduced motion). */
   calm?: () => boolean;
+  /** A plant's name, one-line description and portrait (for the "new plant" reward). */
+  plantInfo?: (speciesId: string) => { name: string; blurb: string; portrait: string | null } | null;
+  /** The fanfare as a new plant is revealed. */
+  reward?: () => void;
 }
 
 const DEFEAT_TIPS = [
@@ -20,6 +24,10 @@ const DEFEAT_TIPS = [
   "Collect buds quickly: uncollected ones fade away.",
   "Two Seed Blasters in one row stop zombies twice as fast.",
   "Blasters near the house get the most shots in before a zombie reaches them.",
+  "A Thorn Bastion in front of your Blasters holds zombies up while they shoot.",
+  "Dig up a worn-out plant with the shovel and plant a fresh one in its place.",
+  "Sticky Dew slows zombies down, so every other plant gets more shots in.",
+  "Save a Burst Balsam for the moment a crowd bunches up.",
 ];
 
 const CONFETTI = ["#ffd84a", "#ff9a3c", "#8fdc60", "#7cc8ff", "#ff8fb3", "#fff3b0"];
@@ -64,6 +72,7 @@ export class ResultScreen extends ModalScreen {
         <li><b>${formatTime(result.time)}</b><span>time</span></li>
       </ul>
       ${hint}
+      ${this.rewardHtml(result.plant)}
       ${unlockedLine}
       <div class="sheet-actions"></div>`;
     const actions = this.sheet.querySelector(".sheet-actions")!;
@@ -88,8 +97,27 @@ export class ResultScreen extends ModalScreen {
     for (let i = 0; i < result.stars; i++) {
       this.timers.push(window.setTimeout(() => this.o.flower?.(i), calm ? 0 : 520 + i * 380));
     }
+    // The new plant is revealed after the flowers, with its own fanfare.
+    if (result.plant && this.o.plantInfo?.(result.plant)) {
+      this.timers.push(window.setTimeout(() => this.o.reward?.(), calm ? 150 : 900 + result.stars * 380));
+    }
     if (!calm) this.throwConfetti();
     this.show(primary);
+  }
+
+  private rewardHtml(speciesId: string | null): string {
+    const info = speciesId ? this.o.plantInfo?.(speciesId) : null;
+    if (!info) return "";
+    const art = info.portrait ? `<img src="${info.portrait}" alt="" decoding="async">` : "";
+    return `
+      <div class="result-reward" role="status">
+        <span class="result-reward-art" aria-hidden="true">${art}</span>
+        <span class="result-reward-text">
+          <span class="result-reward-kicker">New plant!</span>
+          <b class="result-reward-name">${escapeHtml(info.name)}</b>
+          <span class="result-reward-blurb">${escapeHtml(info.blurb)}</span>
+        </span>
+      </div>`;
   }
 
   showLoss(level: LevelDefinition, defeated: number): void {

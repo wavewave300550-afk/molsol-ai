@@ -239,6 +239,7 @@ test("the soundtrack follows the game: menu theme, garden theme, wave intensity,
     firstClear: true,
     improved: true,
     unlocked: null,
+    plant: null,
   });
   d.events.emit("level:lost", { levelId: "level-5", number: 5, defeated: 1 });
   assert.deepEqual(d.music.stingers, ["victory", "defeat"]);
