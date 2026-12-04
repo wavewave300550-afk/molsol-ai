@@ -138,7 +138,7 @@ const BROW_Y = 0.638;
 const BAND_Y = 0.698;
 const ARM_Y = 0.43;
 /** Shoulder azimuths: the throwing arm on the camera side, the other towards the lane's far side. */
-const ARM_AZ = [FACE_AZ + 1.75, FACE_AZ - 1.8] as const;
+const ARM_AZ = [FACE_AZ + 1.5, FACE_AZ - 1.8] as const;
 const UPPER_ARM = 0.19;
 const FOREARM = 0.16;
 const HAND_PETIOLE = 0.024;
@@ -1416,8 +1416,8 @@ const ARM_POSES = {
   rest: [pose(1.0, -0.85, 0.65, 0.95, -0.1, 0.15), pose(0.95, -0.9, 0.55, 0.9, -0.05, 0.1)],
   alert: [pose(0.85, -0.15, 1.05, 0.55, -0.25, 0.35), pose(1.2, -0.1, 0.75, 0.45, -0.2, 0.55)],
   cocked: [pose(0.3, 0.12, 0.05, 0.08, -0.15, 0.85), pose(0.55, 0.35, 0.2, 0.15, 0.0, -0.2)],
-  release: [pose(2.02, 0.1, 0.0, 0.05, -0.1, -0.35), pose(-0.2, 0.1, 0.3, 0.2, 0.0, 0.2)],
-  follow: [pose(2.65, -0.25, 0.7, 0.3, -0.1, -0.1), pose(-0.4, -0.2, 0.5, 0.4, 0.0, 0.2)],
+  release: [pose(1.61, 0.1, 0.0, 0.05, -0.1, -0.35), pose(-0.2, 0.1, 0.3, 0.2, 0.0, 0.2)],
+  follow: [pose(1.95, -0.25, 0.7, 0.3, -0.1, -0.1), pose(-0.4, -0.2, 0.5, 0.4, 0.0, 0.2)],
   catch: [pose(1.85, 0.3, 0.2, 0.35, -0.2, 1.0), pose(1.3, 0.25, 0.6, 0.5, 0.0, 0.3)],
   show: [pose(1.05, 0.95, 0.45, 1.05, -0.9, 0.55), pose(1.25, 0.2, 0.6, 0.6, 0.0, 0.2)],
   flare: [pose(0.6, 0.6, 0.0, 0.1, 0.0, -0.2), pose(0.6, 0.6, 0.0, 0.1, 0.0, -0.2)],
@@ -1445,7 +1445,7 @@ function mixPose(out: ArmPose, b: ArmPose, k: number): ArmPose {
 }
 
 /** The twist of the whole upper body (radians; positive turns the face towards the lane, negative winds it back). */
-const YAW = { alert: 0.3, cocked: -0.9, release: 0.32, follow: 0.62 } as const;
+const YAW = { alert: 0.3, cocked: -0.9, release: 1.2, follow: 1.45 } as const;
 /** Fraction of the wind-up spent rearing back; the rest is the whip. */
 const WIND = 0.62;
 
