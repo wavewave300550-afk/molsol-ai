@@ -226,7 +226,9 @@ export function autoplay(game: TestGame, level: LevelDefinition, profile: BotPro
     const active = enemies.enemies.filter((e) => enemies.isActive(e));
     const blasters = living(BLASTER);
     const guards = (row: number) => blasters.filter((p) => p.tile.row === row).length;
-    const zombies = (row: number) => active.filter((e) => e.row === row).length;
+    // A Diva counts double: she is tougher, and once her wig is off she charges.
+    const threat = (e: (typeof active)[number]) => (e.species.id === "diva" ? 2 : 1);
+    const zombies = (row: number) => active.reduce((n, e) => n + (e.row === row ? threat(e) : 0), 0);
     // A row needs a Blaster for every two zombies in it (one can't stop a crowd in time).
     const rowsInNeed = [...new Set(active.sort((a, b) => a.x - b.x).map((e) => e.row))].filter((row) => guards(row) < Math.ceil(zombies(row) / 2));
     // An emergency first: a crowd (or an enraged Diva) bearing down gets a balsam in its path.
