@@ -25,6 +25,26 @@ export const SOUND_OFF = svg(
   <path d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
 );
 
+export const MUSIC_ICON = svg(
+  "0 0 24 24",
+  `<path d="M9 17.5V6.2l10-2.2v11.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="6.6" cy="17.6" rx="2.9" ry="2.3" fill="currentColor"/>
+  <ellipse cx="16.6" cy="15.4" rx="2.9" ry="2.3" fill="currentColor"/>`,
+);
+
+export const SHOVEL_ICON = svg(
+  "0 0 24 24",
+  `<path d="M14.2 9.8 20 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M18.2 2.6l3.2 3.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+  <path d="M4.2 19.8c-1.6-1.6-1.4-5.4 1.4-8.2l2.4-2.4 6.8 6.8-2.4 2.4c-2.8 2.8-6.6 3-8.2 1.4z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>`,
+);
+
+export const GEAR_ICON = svg(
+  "0 0 24 24",
+  `<path d="M12 2.8l1.6 2.4 2.8-.7.7 2.8 2.4 1.6-1.2 2.6 1.2 2.6-2.4 1.6-.7 2.8-2.8-.7L12 21.2l-1.6-2.4-2.8.7-.7-2.8-2.4-1.6L5.7 12 4.5 9.4l2.4-1.6.7-2.8 2.8.7z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+  <circle cx="12" cy="12" r="3.2" fill="#fffdf4"/>`,
+);
+
 export const PAUSE_ICON = svg(
   "0 0 24 24",
   `<rect x="6" y="5" width="4.2" height="14" rx="1.6" fill="currentColor"/>

@@ -1,19 +1,21 @@
 import type { ProgressStore } from "../levels/ProgressStore.ts";
 import { type LevelDefinition, levelEnemyCount } from "../levels/types.ts";
-import { flowerIcon, LOCK_ICON, PLAY_ICON, SPROUT_ICON } from "./icons.ts";
+import { flowerIcon, GEAR_ICON, LOCK_ICON, PLAY_ICON, SPROUT_ICON } from "./icons.ts";
 import { levelArt } from "./levelArt.ts";
 import { ModalScreen } from "./ModalScreen.ts";
-import type { SoundSwitch } from "./SoundSwitch.ts";
+import type { AudioSettings } from "./AudioSettings.ts";
 
 export interface LevelSelectOptions {
   levels: readonly LevelDefinition[];
   progress: ProgressStore;
   onPlay: (levelId: string) => void;
-  sound?: SoundSwitch;
+  sound?: AudioSettings;
   /** UI click sound. */
   tap?: () => void;
   /** A refused tap (a locked level). */
   deny?: () => void;
+  /** Opens the settings (sound volumes). */
+  onSettings?: () => void;
 }
 
 type CardState = "locked" | "open" | "done";
@@ -23,7 +25,8 @@ type CardState = "locked" | "open" | "done";
  * painted level cards (time of day, the number of Wanderers coming), each
  * showing its best result in Bloom flowers, or a padlock until the level
  * before it is won. The next level to play is highlighted and focused.
- * Also: total flowers, a two-tap "reset progress", and a sound switch.
+ * Also: total flowers, a two-tap "reset progress", the sound settings and
+ * the sound switch.
  */
 export class LevelSelect extends ModalScreen {
   private readonly o: LevelSelectOptions;
@@ -53,7 +56,20 @@ export class LevelSelect extends ModalScreen {
     this.detail = this.sheet.querySelector(".ls-detail")!;
     this.total = this.sheet.querySelector(".ls-total")!;
     this.resetButton = this.sheet.querySelector(".ls-reset")!;
-    if (options.sound) this.sheet.querySelector(".ls-footer-actions")!.appendChild(options.sound.button("sound-toggle ls-sound"));
+    const footer = this.sheet.querySelector(".ls-footer-actions")!;
+    if (options.onSettings) {
+      const settings = document.createElement("button");
+      settings.type = "button";
+      settings.className = "ls-settings";
+      settings.innerHTML = `${GEAR_ICON}<span>Sound</span>`;
+      settings.setAttribute("aria-label", "Sound settings");
+      settings.addEventListener("click", () => {
+        options.tap?.();
+        options.onSettings?.();
+      });
+      footer.appendChild(settings);
+    }
+    if (options.sound) footer.appendChild(options.sound.button("sound-toggle ls-sound"));
     this.resetButton.addEventListener("click", () => this.onReset());
     // Arrow keys move along the row of cards.
     this.cards.addEventListener("keydown", (e) => {

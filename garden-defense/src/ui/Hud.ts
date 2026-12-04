@@ -2,7 +2,7 @@ import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
 import type { TileRecord } from "../grid/GridModel.ts";
 import { SPROUT_ICON } from "./icons.ts";
-import type { SoundSwitch } from "./SoundSwitch.ts";
+import type { AudioSettings } from "./AudioSettings.ts";
 
 /**
  * Lightweight DOM overlay: title badge, a tile read-out and short messages
@@ -18,7 +18,7 @@ export interface HudOptions {
   /** Whether a seed in hand could go on this tile. */
   canPlant?: (speciesId: string, tile: TileRecord) => boolean;
   /** Sound on/off switch in the title badge (M on a keyboard). */
-  sound?: SoundSwitch;
+  sound?: AudioSettings;
 }
 
 export class Hud {

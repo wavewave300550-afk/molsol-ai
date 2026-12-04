@@ -1,20 +1,21 @@
 import type { LevelDefinition } from "../levels/types.ts";
 import { LEVELS_ICON, PLAY_ICON, RESTART_ICON } from "./icons.ts";
 import { menuButton, ModalScreen } from "./ModalScreen.ts";
-import type { SoundSwitch } from "./SoundSwitch.ts";
+import type { AudioSettings } from "./AudioSettings.ts";
 
 export interface PauseMenuOptions {
   onResume: () => void;
   onRestart: () => void;
   onMenu: () => void;
-  sound?: SoundSwitch;
+  sound?: AudioSettings;
   tap?: () => void;
 }
 
 /**
  * The pause menu. The whole battle is frozen behind it (spawning, energy,
  * cooldowns, every bite and seed in flight). Resume, restart the level from
- * scratch, or go back to the level select; plus the sound switch.
+ * scratch, or go back to the level select; plus the music and effects
+ * volumes and the mute switch.
  */
 export class PauseMenu extends ModalScreen {
   private readonly subtitle: HTMLElement;
@@ -41,13 +42,7 @@ export class PauseMenu extends ModalScreen {
     this.resume.addEventListener("click", act(o.onResume));
     restart.addEventListener("click", act(o.onRestart));
     menu.addEventListener("click", act(o.onMenu));
-    if (o.sound) {
-      const row = document.createElement("div");
-      row.className = "sheet-sound";
-      row.innerHTML = `<span>Sound</span>`;
-      row.appendChild(o.sound.button("sound-toggle sheet-sound-toggle"));
-      this.sheet.insertBefore(row, this.sheet.querySelector(".sheet-keys"));
-    }
+    if (o.sound) this.sheet.insertBefore(o.sound.panel("pause-audio"), this.sheet.querySelector(".sheet-keys"));
   }
 
   open(level: LevelDefinition | null): void {

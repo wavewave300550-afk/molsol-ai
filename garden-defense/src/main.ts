@@ -1,6 +1,7 @@
 import "./style.css";
 import "./ui/screens.css";
 import { AudioEngine } from "./audio/AudioEngine.ts";
+import { GameAudio } from "./audio/GameAudio.ts";
 import { GRID_CONFIG } from "./config.ts";
 import type { SessionState } from "./core/events.ts";
 import { Game } from "./core/Game.ts";
@@ -33,7 +34,8 @@ import { PauseMenu } from "./ui/PauseMenu.ts";
 import { ResultScreen } from "./ui/ResultScreen.ts";
 import { readSafeArea } from "./ui/safeArea.ts";
 import { SeedTray } from "./ui/SeedTray.ts";
-import { SoundSwitch } from "./ui/SoundSwitch.ts";
+import { AudioSettings } from "./ui/AudioSettings.ts";
+import { SettingsScreen } from "./ui/SettingsScreen.ts";
 import { WaveMeter } from "./ui/WaveMeter.ts";
 import { CURB_OUTER, createEnvironment } from "./world/Environment.ts";
 
@@ -107,7 +109,15 @@ function boot(container: HTMLElement) {
   });
 
   const audio = new AudioEngine();
-  const sound = new SoundSwitch(audio, "sprout-siege:muted", storage);
+  // Music and effects volumes and the mute switch, remembered between visits.
+  const sound = new AudioSettings(audio, storage, {
+    legacyMuteKey: "sprout-siege:muted",
+    tick: (level) => audio.playNamed("uiSlider", { pitch: 0.7 + level * 0.8, volume: 0.8 }),
+    sample: () => audio.play("collect", { volume: 0.8 }),
+    toggled: (muted) => {
+      if (!muted) audio.playNamed("uiToggle");
+    },
+  });
   const canvas = game.renderer.domElement;
 
   // The battle: plants, zombies, combat, Bloom Energy and the waves, in one
@@ -179,6 +189,17 @@ function boot(container: HTMLElement) {
   );
   const session = game.addSystem(new LevelSession({ levels: LEVELS, field, director, progress, events: game.events }));
 
+  // The sound director: zombie voices and footsteps, the new plants' sounds, the music and the garden ambience.
+  const gameAudio = new GameAudio({
+    sound: audio,
+    events: game.events,
+    enemies: () => enemies.enemies,
+    isActive: (e) => enemies.isActive(e),
+    scene: () => session.level?.scene ?? null,
+  });
+  // It lives in the battle's group, so zombies fall silent while the game is paused.
+  field.group.add(gameAudio);
+
   const hud = new Hud(container, game.events, {
     describeTile: (tile) => plants.at(tile)?.species.name ?? null,
     speciesName: (id) => registry.get(id)?.name ?? id,
@@ -197,9 +218,11 @@ function boot(container: HTMLElement) {
   const waveMeter = game.addSystem(new WaveMeter({ director, session }, game.events, () => session.pause()));
   hud.mount(waveMeter.root);
 
+  // Each plant goes in with its own little voice: deeper for the cactus, brighter for the balsam.
+  const plantPitch: Record<string, number> = { "thorn-bastion": 0.78, "burst-balsam": 1.14, "sticky-dew": 1.06, "seed-blaster": 0.96 };
   game.events.on("plant:placed", ({ speciesId, tile }) => {
     tray.celebrate(speciesId);
-    audio.play("plant", { pan: Math.max(-0.6, Math.min(0.6, tile.center.x / 12)) });
+    audio.play("plant", { pan: Math.max(-0.6, Math.min(0.6, tile.center.x / 12)), pitch: plantPitch[speciesId] ?? 1 });
   });
   game.events.on("seed:refused", () => audio.play("denied"));
 
@@ -225,6 +248,13 @@ function boot(container: HTMLElement) {
     sound,
     tap,
     deny: () => audio.play("denied"),
+    onSettings: () => settingsScreen.open(),
+  });
+  const settingsScreen = new SettingsScreen(container, {
+    sound,
+    tap,
+    opened: () => audio.playNamed("uiOpen"),
+    closed: () => audio.playNamed("uiClose"),
   });
   const pauseMenu = new PauseMenu(container, {
     onResume: () => session.resume(),
@@ -246,17 +276,21 @@ function boot(container: HTMLElement) {
     // CSS uses this to tuck the battle HUD away on the menu and dim it behind screens.
     container.dataset.session = state;
     if (state === "menu") {
+      settingsScreen.close();
       pauseMenu.close();
       results.close();
       hud.clear();
       levelSelect.open();
     } else if (state === "playing") {
+      if (pauseMenu.isOpen) audio.playNamed("uiClose");
+      settingsScreen.close();
       levelSelect.close();
       pauseMenu.close();
       results.close();
       canvas.focus({ preventScroll: true });
     } else if (state === "paused") {
       pauseMenu.open(session.level);
+      audio.playNamed("uiOpen");
     }
     // Won and lost screens open with their results (below).
   };
@@ -381,6 +415,8 @@ function boot(container: HTMLElement) {
     effects: field.effects,
     audio,
     sound,
+    gameAudio,
+    settingsScreen,
     bank,
     shop,
     buds,

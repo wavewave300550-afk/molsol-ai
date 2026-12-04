@@ -64,8 +64,7 @@ function field() {
     random: seeded(5),
   });
   // A sandbox: no waves, no sky buds.
-  f.reset();
-  f.director.halt?.();
+  f.reset(null);
   const log: { type: keyof GameEvents; data: Record<string, unknown> }[] = [];
   const watch: (keyof GameEvents)[] = [
     "plant:reflected",
