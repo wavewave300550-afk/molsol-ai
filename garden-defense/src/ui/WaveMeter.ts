@@ -38,6 +38,8 @@ export class WaveMeter implements System {
   private readonly flagsEl: HTMLElement;
   private flagEls: { el: HTMLElement; at: number; reached: boolean }[] = [];
   private shown = 0;
+  private shownText = "";
+  private percent = -1;
   private phase: Phase | null = null;
   private statusText = "";
   private readonly off: (() => void)[] = [];
@@ -78,8 +80,17 @@ export class WaveMeter implements System {
     const target = director.progress;
     this.shown += (target - this.shown) * Math.min(1, dt * 4);
     if (Math.abs(target - this.shown) < 0.0005) this.shown = target;
-    this.meter.style.setProperty("--p", this.shown.toFixed(4));
-    this.track.setAttribute("aria-valuenow", String(Math.round(target * 100)));
+    // Only touch the DOM when what it shows changes.
+    const p = this.shown.toFixed(4);
+    if (p !== this.shownText) {
+      this.shownText = p;
+      this.meter.style.setProperty("--p", p);
+    }
+    const percent = Math.round(target * 100);
+    if (percent !== this.percent) {
+      this.percent = percent;
+      this.track.setAttribute("aria-valuenow", String(percent));
+    }
     for (const flag of this.flagEls) {
       const reached = director.state !== "prep" && this.shown >= flag.at - 0.002 && target > 0;
       if (reached !== flag.reached) {
@@ -132,6 +143,8 @@ export class WaveMeter implements System {
     this.shown = 0;
     this.phase = null;
     this.statusText = "";
+    this.shownText = "0";
+    this.percent = -1;
     this.meter.style.setProperty("--p", "0");
     this.flagsEl.textContent = "";
     this.flagEls = this.o.director.flags.map((at) => {

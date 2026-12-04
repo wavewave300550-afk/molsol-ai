@@ -291,6 +291,11 @@ html:not([data-input="keyboard"]) :is(.level-card, .menu-btn, .pause-button, .ls
   animation: banner-in-out var(--banner-ms, 2200ms) cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
 }
 
+/* While a banner is up, HUD messages ("planted", "not enough energy") drop below it. */
+#app[data-banner] .toast {
+  top: calc(31% + 96px);
+}
+
 @keyframes banner-in-out {
   0% {
     opacity: 0;
@@ -1405,6 +1410,9 @@ html:not([data-input="keyboard"]) :is(.level-card, .menu-btn, .pause-button, .ls
 
   .banner {
     top: 34%;
+  }
+  #app[data-banner] .toast {
+    top: calc(34% + 66px);
   }
   .banner-title {
     font-size: 40px;

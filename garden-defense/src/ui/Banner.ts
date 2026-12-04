@@ -26,8 +26,11 @@ export class Banner {
   private readonly edges: Record<"left" | "right", HTMLElement>;
   private timer = 0;
   private readonly edgeTimers: Record<"left" | "right", number> = { left: 0, right: 0 };
+  private readonly host: HTMLElement;
 
+  /** `parent` gets `data-banner` while a banner is up, so other messages can make room for it. */
   constructor(parent: HTMLElement) {
+    this.host = parent;
     this.root = document.createElement("div");
     this.root.className = "banner-layer";
     this.root.innerHTML = `
@@ -61,8 +64,9 @@ export class Banner {
     this.banner.classList.remove("banner-show");
     void this.banner.offsetWidth; // restart the animation
     this.banner.classList.add("banner-show");
+    this.host.dataset.banner = message.tone;
     window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => this.banner.classList.remove("banner-show"), ms);
+    this.timer = window.setTimeout(() => this.end(), ms);
   }
 
   /** Pulses a warm glow along one edge of the screen (where the trouble is). */
@@ -80,7 +84,7 @@ export class Banner {
   /** Clears everything at once (a new level, the menu). */
   hide(): void {
     window.clearTimeout(this.timer);
-    this.banner.classList.remove("banner-show");
+    this.end();
     for (const side of ["left", "right"] as const) {
       window.clearTimeout(this.edgeTimers[side]);
       this.edges[side].classList.remove("edge-show");
@@ -90,5 +94,10 @@ export class Banner {
   dispose(): void {
     this.hide();
     this.root.remove();
+  }
+
+  private end(): void {
+    this.banner.classList.remove("banner-show");
+    delete this.host.dataset.banner;
   }
 }

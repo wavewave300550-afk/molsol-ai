@@ -29,6 +29,7 @@ export class SeedTray {
   private readonly cards = new Map<string, Card>();
   private readonly off: (() => void)[];
   private readonly timers = new Map<string, number>();
+  private readonly onResize = () => this.fitNames();
 
   constructor(species: readonly PlantSpecies[], onToggle: (speciesId: string) => void, events: EventBus<GameEvents>) {
     this.root = document.createElement("div");
@@ -61,6 +62,34 @@ export class SeedTray {
       }),
       events.on("seed:refused", ({ speciesId }) => this.deny(speciesId)),
     ];
+    // Names are measured once the tray is on screen and its font has loaded.
+    window.addEventListener("resize", this.onResize);
+    requestAnimationFrame(this.onResize);
+    void document.fonts?.ready.then(this.onResize);
+  }
+
+  /**
+   * Shrinks any name too long for its card so it still fits on one line (for
+   * example "Lantern Bloom"). Measured rather than guessed, so it holds for
+   * any future plant name, font or card size.
+   */
+  fitNames(): void {
+    for (const card of this.cards.values()) {
+      const name = card.el.querySelector<HTMLElement>(".seed-card-name");
+      if (!name) continue;
+      name.style.fontSize = "";
+      name.style.letterSpacing = "";
+      if (name.offsetParent === null) continue; // hidden (compact phone cards)
+      const style = getComputedStyle(name);
+      const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      const room = name.clientWidth - padding;
+      const text = name.scrollWidth - padding;
+      if (text <= room + 0.5) continue;
+      name.style.letterSpacing = "-0.01em";
+      const tight = name.scrollWidth - padding;
+      const size = parseFloat(style.fontSize) * Math.min(1, room / tight) * 0.98;
+      name.style.fontSize = `${Math.max(8, Math.floor(size * 10) / 10)}px`;
+    }
   }
 
   /**
@@ -104,6 +133,7 @@ export class SeedTray {
   }
 
   dispose(): void {
+    window.removeEventListener("resize", this.onResize);
     this.off.forEach((f) => f());
     for (const t of this.timers.values()) window.clearTimeout(t);
     this.root.remove();

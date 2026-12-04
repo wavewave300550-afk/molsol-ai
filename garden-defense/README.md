@@ -14,20 +14,28 @@ branding).
   stop at plants and eat them; both sides react, deteriorate and get defeated.
 - **Phase 5:** **Bloom Energy**. Glowing buds drift down over the lawn; tap
   them to collect energy, and spend it on seeds, which regrow after planting.
+- **Phase 6:** a second plant, the **Lantern Bloom**, which makes Bloom
+  Energy; zombies now arrive by themselves in **waves**; and **five levels**
+  with a level select screen, saved progress, pause, and victory and defeat
+  screens.
 
-There are still no enemy waves or levels (zombies come from the temporary
-test buttons), and only one plant and one zombie type.
+**How to play:** pick a level. You get about half a minute to prepare before
+the first zombie arrives. Tap the glowing buds that drift down for Bloom
+Energy, plant Lantern Blooms at the back for more of it, and plant Seed
+Blasters in front of them to stop the zombies. Survive every wave to save the
+garden. If a single zombie reaches the house, the level is lost.
 
 ## Bloom Energy
 
 | | |
 |---|---|
-| Starting energy | 200 |
-| A Bloom bud appears | every 7 s (the first one 7 s in) |
+| Starting energy | 150 on levels 1–2, 125 on levels 3–4, 100 on level 5 |
+| A Bloom bud drifts down | every 6 s on level 1, slowing to every 8 s on level 5 |
+| A Lantern Bloom makes | a 25-energy bud every 12 s |
 | Each bud is worth | 25 |
 | An uncollected bud fades after | 12 s |
-| Seed Blaster costs | 100 |
-| Seed card regrows for | 5 s after planting |
+| Seed Blaster | costs 100; its card regrows for 5 s after planting |
+| Lantern Bloom | costs 50; its card regrows for 7 s after planting |
 
 - **Bloom buds:**
   - **Look:** a plump bud, leaf green at the base and warm gold at the tips.
@@ -57,7 +65,7 @@ test buttons), and only one plant and one zombie type.
   - the card must be regrown and affordable, or it can't be picked up;
   - the plant system then tries to place the plant;
   - only once the plant is in the ground is the price taken and the card's
-    5 s regrow started.
+    regrow started.
 
   So a taken tile, an unplantable tile or a refused pick costs nothing, and
   the bank can never go negative. A seed in hand that can no longer be paid
@@ -91,16 +99,19 @@ test buttons), and only one plant and one zombie type.
   "+25" / "−100" tags live on the HUD counter only.
 - **Onboarding:** the first bud of a game gets a one-time tip ("Tap the
   glowing Bloom bud to collect energy") if the player hasn't caught it within
-  a couple of seconds.
+  a couple of seconds. Each level also shows a few short tips while the
+  player prepares.
 
 ## Combat
 
 | | Health | Attack | Cadence |
 |---|---|---|---|
 | Seed Blaster | 100 | seed, 20 damage, flies 11 units/s | every 1.5 s |
+| Lantern Bloom | 100 | none | |
 | The Wanderer | 200 | bite, 20 damage | every 1 s |
 
-So ten seeds defeat a Wanderer, and five bites defeat a Seed Blaster.
+So ten seeds defeat a Wanderer, and five bites defeat a Seed Blaster or a
+Lantern Bloom.
 
 **Health is never shown.** There are no health bars, numbers or damage
 pop-ups anywhere. All health and damage are computed internally
@@ -227,15 +238,13 @@ Wanderer.
   144 fps.
 - **Pace:** about 0.5 units per second (±8% per zombie), so a crossing takes
   about 45 s.
-- **Removal:** past the left boundary they sink into the ground and are
-  removed. The `enemy:reachedHouse` and `enemy:removed` events fire; a later
-  phase can turn the first into "the zombies ate your brains".
+- **Reaching the house:** a zombie that walks off the house end of the lawn
+  fires `enemy:reachedHouse`, and the level is lost (see Levels and
+  progression). Outside a level it simply sinks into the ground and is
+  removed.
 
-**Temporary test tools:** the dashed **TEST** panel has *Spawn zombie* (a
-random lane, avoiding crowded spawn points) and *All lanes*, plus a live
-count. Keyboard: `Z`, or `Shift+Z` for all lanes. On phones in landscape the
-panel sits in the left column with the seed card, clear of the lawn. Remove
-`ui/DevSpawnPanel.ts` (and its lines in `main.ts`) once waves exist.
+Zombies are sent by the wave director (see Waves). The old manual spawn
+buttons now live in the optional debug panel (see Debug mode).
 
 ## Seed Blaster
 
@@ -273,8 +282,9 @@ meshes.
 
 ### Planting
 
-- **Pick a seed:** tap or click the **Seed Blaster** card, or press `1`. The
-  card shows a rendered portrait of the plant and its price. On desktop it
+- **Pick a seed:** tap or click a seed card, or press `1` (Seed Blaster) or
+  `2` (Lantern Bloom). Each card shows a rendered portrait of its plant and
+  its price. On desktop it
   sits in the top tray, next to the energy counter; on phones in landscape
   both sit in a column down the left edge, over the house, never over the
   lawn. A card you can't afford, or one still regrowing, can't be picked up
@@ -287,7 +297,200 @@ meshes.
   shakes, flashes and says so.
 - **Cancel:** tap the card again, tap outside the lawn, or press Esc.
 - **After planting:** the price is paid, and the card goes back down and
-  regrows for 5 seconds before it can be picked up again.
+  regrows (5 s for a Seed Blaster, 7 s for a Lantern Bloom) before it can be
+  picked up again.
+
+## Lantern Bloom
+
+An energy plant inspired by the Chinese lantern plant (_Alkekengi
+officinarum_), whose orange calyces swell around the berry like paper
+lanterns.
+
+| Cost | Health | Makes | Card regrows | Attack |
+|---|---|---|---|---|
+| 50 | 100 | a 25-energy bud every 12 s | 7 s | none |
+
+- **Look:** a slender, springy stem arches over like a garden lamp post. From
+  its tip hangs the hero lantern: plump and five-angled, papery orange, with
+  raised ribs, a fine net of veins and a dimple where the stalk goes in. A
+  red-orange berry glows inside it. Two smaller lanterns hang from side
+  shoots: a young green-gold one, and an old lace "skeleton" lantern whose
+  berry glows through its veins. Broad, softly waved leaves fan out around
+  the soil mound.
+- **Personality:** a shy, gentle night-light. Its face is on the lantern:
+  big eyes with blinking lids, rosy cheeks and a small smile that rounds into
+  an "o". It sways and hums to itself, checks on its little lanterns,
+  startles when a zombie comes near, and beams when it gives its light away.
+- **Making energy:** the first bud comes 12 s after the plant has finished
+  sprouting, then one every 12 s. For the last 3 s of each cycle the lanterns
+  light up, brighter and brighter, with golden motes rising around them.
+  Then the hero lantern's lobes pop open like a star: a burst of gold, a
+  pulse of light, a bubbly "bloop" with a warm glassy chime, and a Bloom bud
+  hops out onto the lawn beside the plant. It is collected like any other
+  bud and fades if left. Production stops while the game is paused, and for
+  good when the plant falls.
+- **Animation:** planting (the soil heaps up, the leaves unfurl, the stem
+  springs up and the lantern pops on), idle sway on springs, blinks and
+  glances, the charge-up glow, the release, flinching when bitten, and
+  defeat.
+- **Damage:** shown on the plant only. The paper tears (light spills out of
+  the holes), the glow weakens, the colour fades to dry tan and the stem
+  sags. Each bite makes it flinch, squeeze its eyes shut and flash.
+- **Defeat:** the light flickers out and the lantern crumples into the soil.
+- **In battle:** it never attacks. Zombies stop at it and eat it like any
+  other plant, so Lanterns need Seed Blasters in front of them.
+- **Card:** its own seed card (key `2`), with a portrait rendered from the 3D
+  model.
+
+Cost per plant: 6 draw calls and about 26k triangles (it has three
+lanterns). Geometry is shared between all Lantern Blooms; only the paper,
+glow and stem materials are per plant, so each one glows on its own
+schedule.
+
+## Waves
+
+Zombies arrive by themselves from the right-hand side of the lawn, sent by
+the wave director (`levels/WaveDirector.ts`), following each level's
+schedule.
+
+- **Preparation:** nothing arrives for the first 24–32 s of a level (it
+  depends on the level). The wave meter counts down ("Get ready · 12s").
+- **Building up:** each level is a series of waves. Later waves bring more
+  zombies with shorter gaps between them (on level 5, from about 9 s in the
+  first wave to 1.2 s in the last), and within each wave the gaps close in
+  towards its end, so the pressure grows steadily. Each gap varies by ±12%,
+  so arrivals never tick like a metronome.
+- **Lanes:** each zombie picks a random lane, weighted towards lanes that
+  have been quiet recently and lanes that have had fewer zombies so far this
+  level, and away from the lane the last one used. Every lane gets its share
+  of the action.
+- **Fairness:**
+  - never two arrivals within 0.9 s of each other;
+  - never two in the same lane within 4 s (2.6 s in a big wave);
+  - an ordinary wave holds back while the lawn is crowded (a per-level
+    limit of 4 to 10 zombies), so a struggling player gets a breather;
+  - between waves there is always a calm spell of at least 8 s.
+- **Big waves:** some waves are big: they arrive in a rush and ignore the
+  crowd limit. Each is announced 4.5 s ahead with a banner ("A big wave is
+  coming!"), a comic brass blare over a drum roll, and a warm glow pulsing
+  along the right edge of the screen. The last wave of every level is the
+  final wave: "Final wave! Hold the line!", with a three-blast fanfare.
+- **Wave meter:** a compact bar in the top-right corner, next to the pause
+  button. It fills as zombies arrive, with a flag for each big wave that
+  pops up when the wave is reached, and a little zombie head riding the
+  front of the bar. Its line reads "Get ready · 20s", "Wave 2 of 5", "Big
+  wave!", "Final wave!", "Last ones!", then "Cleared!" or "Overrun!".
+- **Sounds:** a rising whistle and pop as a level begins, a sly two-note
+  "uh-oh" as the first zombies shamble in, and the big-wave and final-wave
+  horns.
+
+## Levels and progression
+
+Five levels, each with its own schedule, starting energy, sky rate, crowd
+limit and time of day (`levels/levels.ts`):
+
+| # | Level | Waves (big) | Zombies | Start energy | Sky bud every | Preparation |
+|---|---|---|---|---|---|---|
+| 1 | First Sprouts | 4 (1) | 11 | 150 | 6 s | 32 s |
+| 2 | Busy Borders | 5 (2) | 23 | 150 | 6.5 s | 28 s |
+| 3 | Garden Party | 6 (2) | 35 | 125 | 7 s | 26 s |
+| 4 | Golden Hour | 7 (3) | 49 | 125 | 7.5 s | 24 s |
+| 5 | The Great Shamble | 8 (4) | 71 | 100 | 8 s | 26 s |
+
+- **Unlocking:** only level 1 is open at first. Winning a level opens the
+  next one.
+- **Winning:** a level is won only once every scheduled zombie has arrived
+  and every zombie on the lawn has been defeated. "Garden saved!" goes up
+  with a bouncy fanfare, any buds still on the lawn fly to the counter, and
+  the victory screen follows.
+- **Losing:** the moment any zombie reaches the house. "They got to the
+  house!" goes up with a droopy "wah-wah-waaah" on a muted horn and a red
+  glow on the house side, and the defeat screen follows.
+- **Flowers:** a win earns three flowers if no plant was lost, two if one or
+  two were lost, and one otherwise. Each level keeps its best.
+- **Saving:** unlocked levels, completion, best flowers, wins and plays are
+  saved in `localStorage` (`sprout-siege:progress`). Damaged or missing save
+  data falls back to a fresh start, and the game still works if storage is
+  blocked (private browsing).
+- **Level select:** the title screen. A card per level, each with its own
+  painted scene (morning, noon, a garden party with bunting, a big setting
+  sun, a moonlit dusk) and as many little zombies as its number. It shows
+  the waves and zombie count, the best flowers, a padlock with "Win level
+  N" while locked, a "New!" ribbon on a freshly opened level, and the level's
+  one-line description on hover or focus. The next level to play is
+  highlighted. The footer has the flower total, a two-tap "Reset progress"
+  and the sound switch. Arrow keys move between cards.
+- **Starting a level:** a banner introduces it ("Level 2 · Busy Borders"
+  with its description), then a few tips appear during the preparation time,
+  and "Here they come!" when the first zombie arrives.
+- **Pause:** the pause button, `P` or `Esc`. The game also pauses by itself
+  when the tab is hidden or the phone is locked. The pause menu has Resume,
+  Restart, Levels and the sound switch.
+- **Victory screen:** "Garden saved!" with the flowers popping in one by one
+  (each with a rising "ding"), confetti, "First win!" or "New best!" badges,
+  the number of zombies stopped, plants lost, energy gathered and time taken,
+  a hint on how to earn more flowers, and the newly opened level. Buttons:
+  Next level, Replay and Levels. After the last level it says "Every garden
+  is safe!".
+- **Defeat screen:** a wilted sprout, "The zombies got in!", how many were
+  stopped, a tip, and Try again or Levels.
+- **Resetting:** restarting, moving to the next level or going back to the
+  menu clears everything: plants, zombies, seeds in flight, buds, energy,
+  seed card regrow, Lantern cycles, the sky's bud timer, the wave schedule,
+  the level clock and the totals.
+- **Pausing really stops time:** every battle system (arrivals, plants,
+  combat, seeds, buds, production, card regrow, effects) runs inside one
+  `SystemGroup`. Pausing stops that group, so nothing in it can advance;
+  wind, clouds and the HUD keep moving.
+
+## Controls
+
+| Action | Touch / mouse | Keyboard |
+|---|---|---|
+| Collect a bud | Tap it, or swipe across buds | Enter on its tile |
+| Pick a seed | Tap its card | `1` Seed Blaster, `2` Lantern Bloom |
+| Plant | Tap an empty tile | Arrows / WASD, then Enter |
+| Put the seed back | Tap the card again, or outside the lawn | `Esc` |
+| Pause / resume | Pause button | `P` or `Esc` |
+| Sound on / off | Speaker button | `M` |
+
+## Debug mode
+
+Add `?debug` to the address (for example `http://localhost:5173/?debug`) to
+show a small **Debug** panel at the right edge of the screen, out of normal
+play:
+
+- **Zombie** (`Z`): one zombie in a random lane; **All lanes** (`Shift+Z`);
+- **+100** (`E`): Bloom Energy;
+- **Skip** (`N`): ends the preparation or the current calm spell;
+- **Win** / **Lose**: ends the level on the spot;
+- **Unlock**: opens every level;
+- a live line with the wave state and the number of zombies out.
+
+## Balance
+
+`npm run balance` plays every level with simulated players and prints a
+report (`--seeds=20`, `--level=level-3`, `--profiles=casual` to narrow it).
+The players tap buds after a reaction delay (and miss some), guard any row
+a zombie walks into, build Lanterns up to a target, then add Seed Blasters
+row by row:
+
+- **lazy:** slow, misses 40% of buds, 3 Lanterns, one Blaster per row;
+- **casual:** a first-time player, 5 Lanterns, two Blasters per row;
+- **good:** quick, 8 Lanterns, three Blasters per row.
+
+Wins over 20 runs each:
+
+| Level | Lazy | Casual | Good |
+|---|---|---|---|
+| 1 First Sprouts | 14 | 20 | 20 |
+| 2 Busy Borders | 7 | 20 | 20 |
+| 3 Garden Party | 2 | 18 | 20 |
+| 4 Golden Hour | 0 | 13 | 20 |
+| 5 The Great Shamble | 0 | 9 | 20 |
+
+The tests check the key points of this curve on fixed seeds, and that
+arrivals in real play keep the fairness rules above.
 
 ## What's in the scene
 
@@ -354,7 +557,10 @@ npm install
 npm run dev        # http://localhost:5173 (add --host to try it on a phone on the same network)
 npm run build      # type-check + production build into dist/
 npm run check      # type-check + unit tests
+npm run balance    # simulated players on every level (see Balance)
 ```
+
+Add `?debug` to the address for the debug tools (see Debug mode).
 
 Node 22.18+ is needed (the tests run TypeScript directly with `node --test`).
 
@@ -421,7 +627,16 @@ Node 22.18+ is needed (the tests run TypeScript directly with `node --test`).
 src/
   config.ts              Grid, camera, render and interaction tuning
   main.ts                Wires everything together
-  core/                  Game loop (on-demand shadows, adaptive DPR), event bus, events, System
+  core/                  Game loop (on-demand shadows, adaptive DPR), event bus, events, System,
+                         SystemGroup (systems that pause together)
+  game/
+    createBattlefield.ts Builds every battle system into one pausable group; full reset per level
+    LevelSession.ts      Menu → playing ⇄ paused → won / lost; start, restart, next, menu, saving
+  levels/
+    types.ts             LevelDefinition / WaveDefinition contracts
+    levels.ts            The five levels: waves, energy, sky rate, crowd limit, scene, tips
+    WaveDirector.ts      Preparation, waves, fair lanes and gaps, big-wave warnings
+    ProgressStore.ts     Unlocks, best flowers, wins and plays, saved in localStorage
   grid/
     GridLayout.ts        Pure cell ↔ world maths
     GridModel.ts         Tile records (row/col/centre/flags) + occupancy
@@ -453,19 +668,21 @@ src/
     BloomBank.ts         The player's Bloom Energy (whole numbers, never negative, events)
     SeedShop.ts          Prices, regrow timers, pay-only-after-planting purchases
     BloomBuds.ts         Bud spawning, hovering, tap/swipe picking, flight to the counter, expiry
+    PlantProduction.ts   Plants that make energy: charge-up glow, golden motes, release, timing
     budArt.ts            Bud body, floating petal and glow texture geometry
   audio/
     AudioEngine.ts       Web Audio: unlock on first gesture, rate limits, mute
-    sfx.ts               Synthesised combat, collect, planting and refusal sounds
+    sfx.ts               Synthesised combat, energy, planting, wave, level and result sounds
   plants/
     types.ts             PlantSpecies / PlantModel contracts (incl. combat stats and hooks)
-    PlantRegistry.ts     Species catalogue (index.ts registers Seed Blaster)
+    PlantRegistry.ts     Species catalogue (index.ts registers Seed Blaster and Lantern Bloom)
     PlantSystem.ts       One plant per tile, facing, picking, poking, shadows, events
     PlantPlacement.ts    Arm a seed → ghost preview → tap to plant / refuse
     PlantModelBase.ts    Growth, pokes, moods, alert → wind-up → recoil, flinch, wilt, defeat
     portrait.ts          Renders a species to a PNG for its seed card
-    parts/               Reusable: leaf generator, blossom, FlexStem (skinned), CartoonEyes
+    parts/               Reusable: leaf generator, blossom, FlexStem (skinned), CartoonEyes, soil mound
     species/seedBlaster.ts  The Seed Blaster model, rig, animation, bite patches, wilting
+    species/lanternBloom.ts The Lantern Bloom model, rig, glow, release, paper tears, wilting
   enemies/
     types.ts             EnemySpecies / EnemyModel contracts
     EnemyRegistry.ts     Enemy catalogue (index.ts registers the Wanderer)
@@ -479,19 +696,35 @@ src/
   effects/ParticlePool.ts  Fixed-size instanced particle pool (one draw call)
   effects/CombatEffects.ts Muzzle spray, seed trails, impacts, leaf confetti, dust poofs
   geometry/PartBuilder.ts  Merges coloured parts (with sway/skin data) into one mesh
+  geometry/Mesher.ts     Builds an indexed geometry vertex by vertex (colours, morph targets)
   geometry/primitives.ts   Tapered capsules, ragged cuffs, ellipsoid placement
   render/portrait.ts     Offscreen renders for cards and art review
   render/screenTarget.ts Finds the 3D point behind a HUD element (where buds fly to)
   debug/fieldClearance.ts  Proves decorations never cover a tile
-  ui/                    HUD (event-driven), energy counter, seed tray (prices, regrow veil),
-                         Bloom icon, safe-area probe
+  ui/
+    Hud.ts / EnergyCounter.ts / SeedTray.ts   Event-driven HUD, energy counter, seed cards
+    WaveMeter.ts         Compact wave progress bar with big-wave flags, and the pause button
+    Banner.ts            Centre-screen announcements and edge glows
+    LevelAnnouncer.ts    Which banner, tip and sound goes with each level and wave event
+    LevelSelect.ts       The title screen: level cards, flowers, unlocks, reset
+    levelArt.ts          The painted scene on each level card (SVG)
+    PauseMenu.ts, ResultScreen.ts, ModalScreen.ts   Pause, victory and defeat screens
+    SoundSwitch.ts       The mute switch (remembered)
+    DebugPanel.ts        The ?debug tools
+    icons.ts, screens.css  Flat SVG icons; styles for the screens, banners and wave meter
+scripts/balance.ts       Balance report with simulated players
+tests/support/autoplay.ts  The whole game minus renderer and DOM, plus the simulated players
 tests/                   Grid maths, tile records, baking, ribbons, clearance, events,
                          Seed Blaster model, plant system rules, Wanderer model,
                          enemy movement (centring, frame-rate independence, removal),
                          combat (hit counts, lanes, sweeps, bite timing, tile freeing,
                          no double damage, five lanes, 12–144 fps, defeat cleanup),
                          economy (bank, pay-after-planting, refusals, regrow timing,
-                         bud schedule, expiry, collection, flight, picking)
+                         bud schedule, expiry, collection, flight, picking),
+                         levels and the wave director (timing, fairness, warnings,
+                         crowd limit, pausing), the level flow (pause freezes everything,
+                         win and loss rules, full resets, unlocking, saving), the
+                         Lantern Bloom (model, animation, production timing), balance
 ```
 
 ## Where the next phases plug in
@@ -520,14 +753,37 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
   keeps running totals for debugging.
 - **Prices for new plants:** a species' `seed: { cost, cooldown }` is all the
   shop and the cards need.
-- **Other energy sources** (say, a plant that grows buds): call
-  `buds.spawn({ x, z })` for a bud at a spot, or `bank.earn(n)` directly.
+- **Energy plants:** a species with `production: { amount, interval, charge }`
+  gets the whole cycle from `PlantProduction` (timing, charge-up, motes,
+  release, sound, pausing). Its model only has to show `setEnergy(level)`,
+  play `produce()` and mark a release point.
+- **Other energy sources:** `buds.release(origin, { value, near })` pops a
+  bud out of a point (as Lantern Blooms do), `buds.spawn({ x, z })` drops one
+  from the sky, and `bank.earn(n)` adds energy directly.
 - **Economy events:**
   - `energy:changed` (balance, delta, reason);
   - `bloom:spawned`, `bloom:collected`, `bloom:banked`, `bloom:expired`;
-  - `seed:purchased`, `seed:refused`, `seed:ready`.
+  - `seed:purchased`, `seed:refused`, `seed:ready`, `plant:produced`.
 
-  The tuning numbers live in `ECONOMY_CONFIG` in `config.ts`.
+  The default tuning numbers live in `ECONOMY_CONFIG` in `config.ts`; each
+  level sets its own starting energy and sky rate.
+- **New levels:** add a `LevelDefinition` to `levels/levels.ts`: its waves
+  (`delay`, `enemies` as species and counts, `spacing`, `big`), starting
+  energy, sky rate, preparation time, crowd limit, scene, colours and tips.
+  The level select, wave meter, unlocking and saving pick it up by
+  themselves, and the tests check every level against the fairness rules.
+- **Mixed waves and bosses:** a wave's `enemies` lists species in order, so
+  new zombie types mix into waves by id, and a boss is a tough species at the
+  end of a final wave. The win rule already waits for every enemy to be
+  defeated.
+- **New environments:** the battle doesn't know about the scenery:
+  `createBattlefield` only takes the grid layout, the lanes and the layers.
+  Each level also names a `scene` and `theme` colours (used by its card), so
+  levels can pick their own backyard the same way.
+- **Level and wave events:** `session:state`, `level:started`,
+  `level:ending`, `level:won`, `level:lost`; `wave:incoming` (a big wave's
+  warning), `wave:started`, `wave:allArrived`. The screens and the announcer
+  only listen to these.
 - **Enemies:** each lane has a route in `environment.lanes[row]`. Its `path`
   runs from the road, through the gate, along the edge walk, into the lane
   and on to the house. Add enemy meshes to `game.layers.enemies`.
@@ -540,8 +796,10 @@ tests/                   Grid maths, tile records, baking, ribbons, clearance, e
   automatically, so a seed tray added to it will push the camera framing
   clear of itself.
 
-`window.sproutSiege` exposes the game, layout, model, plants, placement,
-registry, enemies, combat, projectiles, effects, audio, bank, shop, buds,
-counter, environment and `checkClearance()` for console debugging,
-plus two close-up renderers for art review: `portrait(id, size, orbit)` and
-`enemyPortrait(id, size, orbit, gait)`.
+`window.sproutSiege` exposes the game, layout, model, the battlefield
+(`field`) and its systems (plants, placement, enemies, combat, projectiles,
+effects, bank, shop, buds, production), the level `session`, `progress`,
+`director`, `levels`, the screens (`levelSelect`, `pauseMenu`, `results`,
+`banner`, `waveMeter`), audio, counter, environment and `checkClearance()`
+for console debugging, plus two close-up renderers for art review:
+`portrait(id, size, orbit)` and `enemyPortrait(id, size, orbit, gait)`.
