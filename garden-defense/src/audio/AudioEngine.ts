@@ -20,6 +20,9 @@ const AMBIENT_SOUNDS: ReadonlySet<string> = new Set([
   "wandererGroan",
   "divaVoice",
   "divaRage",
+  "acrobatStep",
+  "acrobatVoice",
+  "pitcherGurgle",
   "budAppear",
   "trail",
 ]);
@@ -27,6 +30,7 @@ const AMBIENT_SOUNDS: ReadonlySet<string> = new Set([
 const KEY_SOUNDS: ReadonlySet<string> = new Set([
   "divaScream",
   "balsamBurst",
+  "pitcherBurp",
   "victory",
   "defeat",
   "bigWave",

@@ -1,4 +1,5 @@
 import { CHARACTER_SFX, CHARACTER_SFX_GAP } from "./sfxCharacters.ts";
+import { PHASE8_SFX, PHASE8_SFX_GAP } from "./sfxPhase8.ts";
 import { drum, envelope, horn, noiseBurst, type SfxRecipe, tone } from "./synth.ts";
 
 export type { SfxContext, SfxRecipe } from "./synth.ts";
@@ -249,7 +250,7 @@ const BASE_SFX = {
 } satisfies Record<string, SfxRecipe>;
 
 /** Every sound effect in the game, by name. */
-export const SFX = { ...BASE_SFX, ...CHARACTER_SFX } satisfies Record<string, SfxRecipe>;
+export const SFX = { ...BASE_SFX, ...CHARACTER_SFX, ...PHASE8_SFX } satisfies Record<string, SfxRecipe>;
 
 export type SfxName = keyof typeof SFX;
 
@@ -278,5 +279,6 @@ export const SFX_GAP: Partial<Record<SfxName, number>> = {
   star: 0.08,
   uiTap: 0.04,
   ...CHARACTER_SFX_GAP,
+  ...PHASE8_SFX_GAP,
 };
 export const DEFAULT_GAP = 0.05;
