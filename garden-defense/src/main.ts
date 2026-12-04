@@ -23,6 +23,7 @@ import { PlantPlacement } from "./plants/PlantPlacement.ts";
 import type { PlacedPlant } from "./plants/PlantSystem.ts";
 import { renderPortrait } from "./plants/portrait.ts";
 import { isWebGLAvailable } from "./render/createRenderer.ts";
+import { CameraShake } from "./render/CameraShake.ts";
 import { renderObjectPortrait } from "./render/portrait.ts";
 import { ShovelCursor } from "./tools/ShovelCursor.ts";
 import { worldBehindScreenRect } from "./render/screenTarget.ts";
@@ -159,6 +160,10 @@ function boot(container: HTMLElement) {
   });
   game.addSystem(field.group);
   const { plants, enemies, bank, shop, buds, director } = field;
+
+  // A Burst Balsam going off jolts the camera (gently; never with reduced motion).
+  const shake = game.addSystem(new CameraShake(game.rig.camera));
+  field.bursts.onBurst = () => shake.kick(0.55);
 
   // The spade that hovers over the plant the shovel would dig up.
   const shovelCursor = game.addSystem(new ShovelCursor(layout.tileSize * 0.72));
@@ -410,6 +415,7 @@ function boot(container: HTMLElement) {
     enemies.motion = still ? 0 : 1;
     buds.motion = still ? 0 : 1;
     shovelCursor.motion = still ? 0 : 1;
+    shake.motion = still ? 0 : 1;
   };
   applyMotionPreference();
   motionQuery.addEventListener("change", applyMotionPreference);

@@ -6,6 +6,7 @@ import { blobGeometry, paintGradient } from "../src/geometry/organic.ts";
 import { ribbonGeometry } from "../src/geometry/ribbon.ts";
 import { GridLayout } from "../src/grid/GridLayout.ts";
 import { bakeStatic, markDynamic, setSway } from "../src/render/bakeStatic.ts";
+import { CameraShake } from "../src/render/CameraShake.ts";
 import { toon } from "../src/render/materials.ts";
 
 test("bakeStatic merges plain coloured meshes into one wind-ready batch", () => {
@@ -98,4 +99,29 @@ test("field clearance reports a decoration placed between camera and tiles", () 
   ]);
   assert.ok(blocked.blocked.length > 0);
   assert.ok(blocked.blocked.every((b) => b.obstacle === "tall-statue"));
+});
+
+test("the camera shake jolts the view and always settles back where it was (or wherever it was re-framed to)", () => {
+  const camera = new PerspectiveCamera();
+  camera.position.set(0, 20, 18);
+  const rest = camera.position.clone();
+  const shake = new CameraShake(camera);
+  shake.kick(0.6);
+  let moved = 0;
+  for (let i = 0; i < 10; i++) {
+    shake.update(1 / 60);
+    moved = Math.max(moved, camera.position.distanceTo(rest));
+  }
+  assert.ok(moved > 0.02 && moved < 0.5, `a visible but small jolt (${moved.toFixed(3)})`);
+  // Re-framed mid-shake (a resize): that becomes the resting place.
+  camera.position.set(1, 21, 19);
+  const reframed = camera.position.clone();
+  for (let i = 0; i < 120; i++) shake.update(1 / 60);
+  assert.equal(shake.shaking, false);
+  assert.ok(camera.position.distanceTo(reframed) < 1e-9, "settles exactly on the new framing");
+  // Reduced motion: no shake at all.
+  shake.motion = 0;
+  shake.kick(1);
+  shake.update(1 / 60);
+  assert.ok(camera.position.distanceTo(reframed) < 1e-9);
 });
