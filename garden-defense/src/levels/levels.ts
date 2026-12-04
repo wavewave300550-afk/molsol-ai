@@ -1,9 +1,48 @@
-import type { LevelDefinition, WaveDefinition } from "./types.ts";
+import type { LevelDefinition, SpawnGroup, WaveDefinition } from "./types.ts";
 
 /** A wave of Wanderers. */
 const wanderers = (delay: number, count: number, spacing: [number, number], big = false): WaveDefinition => ({
   delay,
   enemies: [{ species: "wanderer", count }],
+  spacing,
+  big,
+});
+
+/**
+ * Wanderers with Divas spread evenly among them. A Diva never leads a wave
+ * (the crowd arrives first, so she makes an entrance) and two Divas never
+ * arrive back to back.
+ */
+export function mixDivas(wandererCount: number, divaCount: number): SpawnGroup[] {
+  const total = wandererCount + divaCount;
+  const order: string[] = [];
+  let placed = 0;
+  for (let i = 0; i < total; i++) {
+    // Divas land at evenly spaced slots after the opening Wanderers.
+    const due = Math.floor(((i + 1) * (divaCount + 0.5)) / total + 0.25);
+    if (placed < divaCount && i > 0 && due > placed && order.at(-1) !== "diva") {
+      order.push("diva");
+      placed++;
+    } else if (order.filter((k) => k === "wanderer").length < wandererCount) {
+      order.push("wanderer");
+    } else {
+      order.push("diva");
+      placed++;
+    }
+  }
+  const groups: SpawnGroup[] = [];
+  for (const species of order) {
+    const last = groups.at(-1);
+    if (last && last.species === species) groups[groups.length - 1] = { species, count: last.count + 1 };
+    else groups.push({ species, count: 1 });
+  }
+  return groups;
+}
+
+/** A wave of Wanderers with some Divas among them. */
+const withDivas = (delay: number, count: number, divas: number, spacing: [number, number], big = false): WaveDefinition => ({
+  delay,
+  enemies: mixDivas(count, divas),
   spacing,
   big,
 });
@@ -65,22 +104,26 @@ export const LEVELS: readonly LevelDefinition[] = [
     id: "level-3",
     number: 3,
     name: "Garden Party",
-    tagline: "Uninvited guests keep turning up. Keep the energy flowing.",
+    tagline: "Uninvited guests keep turning up, and a Diva makes her entrance.",
     startingEnergy: 125,
     sky: { interval: 7, firstDelay: 5 },
     prep: 26,
     maxAlive: 7,
     theme: ["#ffd6e8", "#fff1c2"],
     scene: "party",
-    tips: ["Starting energy is lower here: plant Lanterns straight away", "Two Seed Blasters in a row stop zombies twice as fast"],
+    tips: [
+      "Starting energy is lower here: plant Lanterns straight away",
+      "The Diva is tougher than a Wanderer, and knocking her wig off makes her furious and fast",
+      "A Thorn Bastion in front holds a Diva up while your Blasters work on her",
+    ],
     reward: "sticky-dew",
     waves: [
       wanderers(0, 3, [9.5, 8.5]),
       wanderers(13, 4, [7, 6]),
       wanderers(12, 7, [2.7, 2], true),
-      wanderers(13, 5, [5.5, 4.5]),
-      wanderers(11, 6, [4.6, 3.6]),
-      wanderers(13, 10, [2.3, 1.7], true),
+      withDivas(13, 4, 1, [5.5, 4.5]),
+      withDivas(11, 5, 1, [4.6, 3.6]),
+      withDivas(13, 8, 2, [2.3, 1.7], true),
     ],
   },
   {
@@ -94,38 +137,46 @@ export const LEVELS: readonly LevelDefinition[] = [
     maxAlive: 8,
     theme: ["#ffd9a8", "#ffe9c7"],
     scene: "sunset",
-    tips: ["Three big waves this time: build up between them", "Blasters near the house get the most shots in before a zombie reaches them"],
+    tips: [
+      "Three big waves this time: build up between them",
+      "Sticky Dew slows a furious Diva right down",
+      "Save a Burst Balsam for when a crowd bunches up",
+    ],
     waves: [
       wanderers(0, 3, [8.5, 7.5]),
       wanderers(12, 5, [6.5, 5.5]),
-      wanderers(12, 8, [2.5, 1.8], true),
-      wanderers(12, 6, [5, 4]),
-      wanderers(11, 9, [2.3, 1.7], true),
-      wanderers(12, 6, [4.2, 3.4]),
-      wanderers(12, 12, [2.1, 1.5], true),
+      withDivas(12, 7, 1, [2.5, 1.8], true),
+      withDivas(12, 5, 1, [5, 4]),
+      withDivas(11, 8, 1, [2.3, 1.7], true),
+      withDivas(12, 5, 1, [4.2, 3.4]),
+      withDivas(12, 10, 2, [2.1, 1.5], true),
     ],
   },
   {
     id: "level-5",
     number: 5,
     name: "The Great Shamble",
-    tagline: "The biggest crowd yet, in four big waves. Hold the garden!",
+    tagline: "The biggest crowd yet, Divas and all, in four big waves. Hold the garden!",
     startingEnergy: 100,
     sky: { interval: 8, firstDelay: 6 },
     prep: 26,
     maxAlive: 10,
     theme: ["#c9b8ff", "#ffd7b0"],
     scene: "dusk",
-    tips: ["Buds fall more slowly at dusk: every Lantern counts", "The last two waves are huge: keep planting between waves"],
+    tips: [
+      "Buds fall more slowly at dusk: every Lantern counts",
+      "The last two waves are huge: keep planting between waves",
+      "Dig up a worn-out Thorn Bastion with the shovel and plant a fresh one",
+    ],
     waves: [
       wanderers(0, 3, [9, 8]),
       wanderers(11, 6, [5.8, 4.8]),
-      wanderers(11, 9, [2.3, 1.7], true),
-      wanderers(11, 7, [4.6, 3.6]),
-      wanderers(10, 11, [2.1, 1.5], true),
-      wanderers(11, 8, [3.9, 3.1]),
-      wanderers(11, 12, [2, 1.4], true),
-      wanderers(13, 15, [1.8, 1.2], true),
+      withDivas(11, 8, 1, [2.3, 1.7], true),
+      withDivas(11, 6, 1, [4.6, 3.6]),
+      withDivas(10, 9, 2, [2.1, 1.5], true),
+      withDivas(11, 7, 1, [3.9, 3.1]),
+      withDivas(11, 10, 2, [2, 1.4], true),
+      withDivas(13, 12, 3, [1.8, 1.2], true),
     ],
   },
 ];
