@@ -44,6 +44,14 @@ export interface PlantModel {
   setHealth(fraction: number): void;
   /** Plays the defeat animation; `finished` turns true when it is over. */
   die(): void;
+
+  // --- Energy production (plants with `production`) -----------------------------
+  /** Energy building up before a release, 0 (none) → 1 (about to release): glow, swell, anticipation. */
+  setEnergy(fraction: number): void;
+  /** Starts the release animation. Returns seconds until the energy should emerge. */
+  produce(): number;
+  /** Where released energy emerges (world position). Returns false if the plant has no such point. */
+  getProduceOrigin(position: Vector3): boolean;
   readonly dying: boolean;
   readonly finished: boolean;
   dispose(): void;
@@ -52,6 +60,12 @@ export interface PlantModel {
 /** Combat numbers for a species. Health and damage are internal: never displayed. */
 export interface PlantCombatStats {
   readonly maxHealth: number;
+  /**
+   * How far in front of its tile centre (world X, after `fieldScale`) the
+   * plant's frontmost part is: enemies stand their own reach beyond this to
+   * eat it, so their bites land on the plant whatever its shape.
+   */
+  readonly front: number;
   /** Ranged attack down the plant's lane (omit for plants that don't shoot). */
   readonly attack?: {
     readonly damage: number;
@@ -80,6 +94,18 @@ export interface PlantSpecies {
   readonly combat: PlantCombatStats;
   /** What the seed costs and how long its card takes to regrow after planting. */
   readonly seed: PlantSeedStats;
+  /** Plants that make Bloom Energy (omit for plants that don't). */
+  readonly production?: PlantProductionStats;
+}
+
+/** Energy a plant makes by itself, released as a collectible Bloom bud. */
+export interface PlantProductionStats {
+  /** Bloom Energy in each released bud. */
+  readonly amount: number;
+  /** Seconds between releases (the first comes one interval after the plant is fully grown). */
+  readonly interval: number;
+  /** Seconds of visible build-up (glowing brighter) before each release. */
+  readonly charge: number;
 }
 
 /** Shop numbers for a species' seed card. */

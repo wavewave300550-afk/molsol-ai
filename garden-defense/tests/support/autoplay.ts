@@ -1,0 +1,269 @@
+import { Group, Vector3 } from "three";
+import { EventBus } from "../../src/core/EventBus.ts";
+import type { GameEvents } from "../../src/core/events.ts";
+import type { BloomBud } from "../../src/economy/BloomBuds.ts";
+import { createEnemyRegistry } from "../../src/enemies/index.ts";
+import { createBattlefield } from "../../src/game/createBattlefield.ts";
+import { LevelSession } from "../../src/game/LevelSession.ts";
+import { GridLayout } from "../../src/grid/GridLayout.ts";
+import { GridModel } from "../../src/grid/GridModel.ts";
+import { LEVELS } from "../../src/levels/levels.ts";
+import { ProgressStore, type StorageLike } from "../../src/levels/ProgressStore.ts";
+import type { LevelDefinition } from "../../src/levels/types.ts";
+import { createPlantRegistry } from "../../src/plants/index.ts";
+import type { PlacedPlant } from "../../src/plants/PlantSystem.ts";
+
+/** A small deterministic random source (mulberry32). */
+export function seeded(seed: number): () => number {
+  let a = Math.floor(seed * 2654435761) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** A plain in-memory `localStorage`. */
+export function memoryStorage(): StorageLike & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => void data.set(key, value),
+    removeItem: (key) => void data.delete(key),
+  };
+}
+
+/**
+ * The whole game minus the renderer and the DOM: the real battlefield (every
+ * battle system in its pausable group), the wave director, saved progress and
+ * the level flow, stepped by hand with fixed time steps.
+ */
+export function createTestGame(options: { seed?: number; levels?: readonly LevelDefinition[]; storage?: StorageLike | null } = {}) {
+  const levels = options.levels ?? LEVELS;
+  const layout = new GridLayout({ rows: 5, cols: 9, tileSize: 2, surfaceY: 0.62 });
+  const grid = new GridModel<PlacedPlant>(layout);
+  const events = new EventBus<GameEvents>();
+  const lanes = [0, 1, 2, 3, 4].map((row) => ({
+    row,
+    z: layout.laneZ(row),
+    entry: new Vector3(layout.bounds.maxX + 3, layout.surfaceY, layout.laneZ(row)),
+  }));
+  const random = seeded(options.seed ?? 1);
+  let inputEnabled = true;
+  const field = createBattlefield({
+    layout,
+    grid,
+    registry: createPlantRegistry(),
+    enemyRegistry: createEnemyRegistry(),
+    lanes,
+    events,
+    layers: { defenders: new Group(), enemies: new Group(), projectiles: new Group(), effects: new Group() },
+    curb: 1.2,
+    input: (enabled) => {
+      inputEnabled = enabled;
+    },
+    random,
+  });
+  const progress = new ProgressStore(
+    levels.map((l) => l.id),
+    options.storage === undefined ? memoryStorage() : options.storage,
+  );
+  const session = new LevelSession({ levels, field, director: field.director, progress, events });
+  let clock = 0;
+  return {
+    layout,
+    grid,
+    events,
+    field,
+    progress,
+    session,
+    levels,
+    random,
+    get input() {
+      return inputEnabled;
+    },
+    /** Real time passed (pauses included). */
+    get clock() {
+      return clock;
+    },
+    /** Runs the game for `seconds`, as the browser would: the battle group, then the level flow. */
+    step(seconds: number, dt = 1 / 30, each?: () => void) {
+      const steps = Math.round(seconds / dt);
+      for (let i = 0; i < steps; i++) {
+        clock += dt;
+        field.group.update(dt);
+        session.update(dt);
+        each?.();
+      }
+    },
+  };
+}
+
+export type TestGame = ReturnType<typeof createTestGame>;
+
+/** How a simulated player plays. */
+export interface BotProfile {
+  readonly name: string;
+  /** Seconds between noticing a bud and tapping it. */
+  readonly reaction: number;
+  /** Chance of ever tapping a given bud. */
+  readonly attention: number;
+  /** Lantern Blooms it aims to have. */
+  readonly lanterns: number;
+  /** Seed Blasters per row it builds up to once its Lanterns are in. */
+  readonly blastersPerRow: number;
+  /** Seconds between decisions (one purchase at most per decision). */
+  readonly think: number;
+}
+
+export const PROFILES = {
+  /** Barely tries: slow, misses buds, few Lanterns, one Blaster per row. */
+  lazy: { name: "lazy", reaction: 3.2, attention: 0.6, lanterns: 3, blastersPerRow: 1, think: 1.5 },
+  /** A first-time player. */
+  casual: { name: "casual", reaction: 2.2, attention: 0.8, lanterns: 5, blastersPerRow: 2, think: 1 },
+  /** Knows the game. */
+  good: { name: "good", reaction: 1.1, attention: 0.97, lanterns: 8, blastersPerRow: 3, think: 0.4 },
+} as const satisfies Record<string, BotProfile>;
+
+export interface PlayResult {
+  readonly level: string;
+  readonly profile: string;
+  readonly outcome: "won" | "lost" | "timeout";
+  /** Battle seconds until the result. */
+  readonly time: number;
+  readonly flowers: number;
+  readonly plantsLost: number;
+  readonly defeated: number;
+  readonly gathered: number;
+  readonly purchases: number;
+  /** How close any zombie came to the house end of the lawn (world X; lower is closer). */
+  readonly closest: number;
+  /** Most zombies on the lawn at once. */
+  readonly peakAlive: number;
+  /** Shortest gap between two arrivals anywhere, and in the same lane (seconds). */
+  readonly minGap: number;
+  readonly minLaneGap: number;
+  readonly arrivalsPerRow: number[];
+}
+
+const LANTERN = "lantern-bloom";
+const BLASTER = "seed-blaster";
+/** Where each plant goes: Lanterns at the back, Blasters in front of them. */
+const LANTERN_SPOTS = [0, 1].flatMap((col) => [2, 1, 3, 0, 4].map((row) => ({ row, col })));
+const BLASTER_COLS = [2, 1, 3, 4, 5];
+
+/**
+ * Plays a level to the end with a simple, human-like strategy: tap buds
+ * (after a reaction delay, missing some), put a Blaster in any row a zombie
+ * walks into, build Lanterns up to a target, then thicken the defence row by
+ * row. Used for the balance tests and `npm run balance`.
+ */
+export function autoplay(game: TestGame, level: LevelDefinition, profile: BotProfile, seed = 1, limit = 900): PlayResult {
+  const rng = seeded(seed * 7919 + 13);
+  const { field, session } = game;
+  const { buds, plants, enemies, shop } = field;
+  const plan = new Map<BloomBud, number>();
+  const arrivals: { t: number; row: number }[] = [];
+  let thinkClock = 0;
+  let closest = Infinity;
+  let peakAlive = 0;
+  const off = game.events.on("enemy:spawned", ({ row }) => arrivals.push({ t: field.time, row }));
+  if (!session.start(level.id)) throw new Error(`Level ${level.id} is locked`);
+
+  const living = (id: string) => plants.plants.filter((p) => p.species.id === id && plants.isAlive(p));
+  const tryBuy = (id: string, cell: { row: number; col: number }) => plants.at(cell) === null && shop.check(id) === null && shop.buy(id, cell).ok;
+
+  const think = () => {
+    // Buds: notice each one once, and tap it after the reaction time (if noticed at all).
+    for (const bud of buds.buds) {
+      if (!buds.isCollectable(bud) || plan.has(bud)) continue;
+      plan.set(bud, rng() < profile.attention ? field.time + profile.reaction * (0.7 + rng() * 0.6) : Infinity);
+    }
+    for (const [bud, at] of plan) {
+      if (!buds.buds.includes(bud)) plan.delete(bud);
+      else if (field.time >= at && buds.isCollectable(bud)) {
+        buds.collect(bud);
+        plan.delete(bud);
+      }
+    }
+    // One purchase per decision, most urgent first.
+    const active = enemies.enemies.filter((e) => enemies.isActive(e));
+    const blasters = living(BLASTER);
+    const guards = (row: number) => blasters.filter((p) => p.tile.row === row).length;
+    const zombies = (row: number) => active.filter((e) => e.row === row).length;
+    // A row needs a Blaster for every two zombies in it (one can't stop a crowd in time).
+    const rowsInNeed = [...new Set(active.sort((a, b) => a.x - b.x).map((e) => e.row))].filter((row) => guards(row) < Math.ceil(zombies(row) / 2));
+    if (rowsInNeed.length > 0) {
+      for (const row of rowsInNeed) for (const col of BLASTER_COLS) if (tryBuy(BLASTER, { row, col })) return;
+      return; // save up for it
+    }
+    if (living(LANTERN).length < profile.lanterns) {
+      for (const spot of LANTERN_SPOTS) if (tryBuy(LANTERN, spot)) return;
+      return; // wait for the Lantern card (or the energy)
+    }
+    // Thicken the defence, busiest rows first.
+    const rows = [0, 1, 2, 3, 4].sort((a, b) => zombies(b) - zombies(a));
+    for (let want = 1; want <= profile.blastersPerRow; want++) {
+      for (const row of rows) {
+        if (guards(row) >= want) continue;
+        for (const col of BLASTER_COLS) if (tryBuy(BLASTER, { row, col })) return;
+        return;
+      }
+    }
+  };
+
+  const dt = 1 / 30;
+  let elapsed = 0;
+  while (session.state === "playing" && elapsed < limit) {
+    game.step(dt, dt);
+    elapsed += dt;
+    thinkClock -= dt;
+    if (thinkClock <= 0 && session.state === "playing" && !session.concluding) {
+      thinkClock = profile.think;
+      think();
+    }
+    let alive = 0;
+    for (const e of enemies.enemies) {
+      if (!enemies.isActive(e)) continue;
+      alive++;
+      closest = Math.min(closest, e.x);
+    }
+    peakAlive = Math.max(peakAlive, alive);
+  }
+  off();
+  const stats = field.stats();
+  const outcome = session.state === "won" ? "won" : session.state === "lost" ? "lost" : "timeout";
+  let minGap = Infinity;
+  let minLaneGap = Infinity;
+  const perRow = [0, 0, 0, 0, 0];
+  for (let i = 0; i < arrivals.length; i++) {
+    const a = arrivals[i]!;
+    perRow[a.row]!++;
+    if (i > 0) minGap = Math.min(minGap, a.t - arrivals[i - 1]!.t);
+    for (let j = i - 1; j >= 0; j--) {
+      if (arrivals[j]!.row === a.row) {
+        minLaneGap = Math.min(minLaneGap, a.t - arrivals[j]!.t);
+        break;
+      }
+    }
+  }
+  return {
+    level: level.id,
+    profile: profile.name,
+    outcome,
+    time: field.time,
+    flowers: session.result?.stars ?? 0,
+    plantsLost: stats.plantsLost,
+    defeated: stats.defeated,
+    gathered: stats.gathered,
+    purchases: shop.stats.purchases,
+    closest,
+    peakAlive,
+    minGap,
+    minLaneGap,
+    arrivalsPerRow: perRow,
+  };
+}

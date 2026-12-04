@@ -42,7 +42,11 @@ export class EnergyCounter implements System {
     this.announcer.textContent = `Bloom Energy ${balance}`;
     this.render();
     this.off = [
-      events.on("energy:changed", ({ balance: now, delta }) => {
+      events.on("energy:changed", ({ balance: now, delta, reason }) => {
+        if (reason === "reset") {
+          this.snap(now);
+          return;
+        }
         this.target = now;
         this.announcer.textContent = `Bloom Energy ${now}`;
         this.showDelta(delta);
@@ -59,6 +63,20 @@ export class EnergyCounter implements System {
         if (reason === "energy") this.flash("energy-denied", 480);
       }),
     ];
+  }
+
+  /** Shows `balance` at once: no rolling, no pop, nothing incoming (a fresh level). */
+  snap(balance: number): void {
+    this.shown = this.target = balance;
+    this.incoming = 0;
+    this.incomingTimer = 0;
+    this.syncIncoming();
+    this.announcer.textContent = `Bloom Energy ${balance}`;
+    for (const t of this.timers.values()) window.clearTimeout(t);
+    this.timers.clear();
+    this.root.classList.remove("energy-gain", "energy-spend", "energy-denied");
+    this.delta.classList.remove("energy-delta-show");
+    this.render();
   }
 
   /** The number currently on screen (rolls towards the balance). */

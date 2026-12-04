@@ -125,6 +125,13 @@ export class SeedShop implements System {
     }
   }
 
+  /** Every card ready again (a fresh level). */
+  reset(): void {
+    this.cooldowns.clear();
+    this.stats.purchases = 0;
+    this.stats.refusals = 0;
+  }
+
   private refuse(speciesId: string, reason: SeedRefusal): void {
     this.stats.refusals++;
     const cost = this.o.registry.get(speciesId)?.seed.cost ?? 0;

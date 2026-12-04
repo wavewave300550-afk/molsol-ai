@@ -352,7 +352,7 @@ test("collecting a bud flies it to the counter, then banks exactly 25 once", () 
     g.log.filter((e) => e.type.startsWith("bloom:") || e.type === "energy:changed").map((e) => e.type),
     ["bloom:spawned", "bloom:collected", "energy:changed", "bloom:banked"],
   );
-  assert.deepEqual(system.stats, { spawned: 1, collected: 1, banked: 1, expired: 0 });
+  assert.deepEqual(system.stats, { spawned: 1, released: 0, collected: 1, banked: 1, expired: 0, overflow: 0 });
 });
 
 test("a collected bud is never lost to the clock: it banks even if its 12 seconds run out mid-flight", () => {

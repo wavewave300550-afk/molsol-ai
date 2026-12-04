@@ -59,8 +59,9 @@ export interface EnemyCombatStats {
     readonly interval: number;
   };
   /**
-   * How far in front of a plant (world X from the plant's tile centre) the
-   * enemy stands to eat it, after `fieldScale`.
+   * How far in front of a plant's front (`PlantCombatStats.front`) the enemy
+   * stands to eat it: the distance its bite reaches, in world units after
+   * `fieldScale`.
    */
   readonly reach: number;
   /** Body extent along the lane from the enemy's position (world units), for projectile hits. */

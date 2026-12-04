@@ -34,6 +34,8 @@ export class TilePicker {
    * grabbed, e.g. a collectible: that press then never becomes a tile tap.
    */
   pressInterceptor: ((raycaster: Raycaster) => boolean) | null = null;
+  /** When false, pointer input is ignored entirely (paused, menus up). */
+  enabled = true;
   private readonly abort = new AbortController();
 
   private readonly element: HTMLElement;
@@ -83,6 +85,7 @@ export class TilePicker {
   }
 
   private readonly onMove = (e: PointerEvent): void => {
+    if (!this.enabled) return;
     if (this.press && this.press.id === e.pointerId) {
       const dx = e.clientX - this.press.x;
       const dy = e.clientY - this.press.y;
@@ -96,7 +99,7 @@ export class TilePicker {
   };
 
   private readonly onDown = (e: PointerEvent): void => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !this.enabled) return;
     // Collect on press, not release: floating things are easier to catch.
     const grabbed = this.intercept(e.clientX, e.clientY);
     this.press = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, grabbed };
@@ -106,7 +109,7 @@ export class TilePicker {
   private readonly onUp = (e: PointerEvent): void => {
     const press = this.press;
     this.press = null;
-    if (!press || press.id !== e.pointerId) return;
+    if (!press || press.id !== e.pointerId || !this.enabled) return;
     if (!press.moved && !press.grabbed) this.handlers.onTap(this.cellAtClient(e.clientX, e.clientY));
     if (e.pointerType === "touch") this.hover(null);
   };

@@ -2,7 +2,7 @@ import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
 
 /** Why the balance changed. */
-export type EnergyReason = "collect" | "purchase" | "refund" | "grant";
+export type EnergyReason = "collect" | "purchase" | "refund" | "grant" | "reset";
 
 /**
  * The player's Bloom Energy. Amounts are whole numbers and the balance can
@@ -48,6 +48,15 @@ export class BloomBank {
     this.stats.earned += value;
     this.events?.emit("energy:changed", { balance: this.value, delta: value, reason });
     return value;
+  }
+
+  /** A fresh start (a new level): the balance becomes `balance` and the totals restart. */
+  reset(balance: number): void {
+    const before = this.value;
+    this.value = BloomBank.sanitize(balance);
+    this.stats.earned = 0;
+    this.stats.spent = 0;
+    this.events?.emit("energy:changed", { balance: this.value, delta: this.value - before, reason: "reset" });
   }
 
   /** Whole, finite, non-negative. */

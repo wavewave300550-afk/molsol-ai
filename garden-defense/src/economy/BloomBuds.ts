@@ -22,7 +22,7 @@ import type { GameEvents } from "../core/events.ts";
 import type { System } from "../core/System.ts";
 import { ParticlePool } from "../effects/ParticlePool.ts";
 import { cartoon } from "../render/materials.ts";
-import { easeOutCubic } from "../utils/easing.ts";
+import { easeOutBack, easeOutCubic } from "../utils/easing.ts";
 import type { BloomBank } from "./BloomBank.ts";
 import { BUD_HEIGHT, budBodyGeometry, floatingPetalGeometry, glowMap } from "./budArt.ts";
 
@@ -60,12 +60,24 @@ export interface BloomBudOptions {
   capacity?: number;
 }
 
-type BudState = "falling" | "floating" | "flying";
+/** Settings a level can change when the field is reset. */
+export interface BloomBudSettings {
+  /** Seconds between buds drifting down from the sky. */
+  interval?: number;
+  /** Seconds before the first sky bud. */
+  firstDelay?: number;
+}
+
+type BudState = "falling" | "popping" | "floating" | "flying";
+
+/** Where a bud came from: drifting down from the sky, or released by a plant. */
+export type BudSource = "sky" | "plant";
 
 /** A Bloom bud, from appearing over the lawn to reaching the counter. */
 export interface BloomBud {
   readonly id: number;
   readonly value: number;
+  readonly source: BudSource;
   state: BudState;
   /** Seconds since it appeared. */
   age: number;
@@ -87,6 +99,14 @@ export interface BloomBud {
   moteClock: number;
 }
 
+/** Options for a bud a plant releases. */
+export interface ReleaseOptions {
+  /** Energy it is worth (default: the usual bud value). */
+  value?: number;
+  /** The releasing plant's tile centre: the bud settles near it, a little towards the player. */
+  near?: { x: number; z: number };
+}
+
 /** World height of a resting bud's centre above the lawn. */
 const HOVER = 1.25;
 /** How far above its resting place a bud first appears. */
@@ -101,6 +121,12 @@ const VANISH = 0.5;
 const WARN = 3;
 /** Seconds from tap to counter. */
 const FLY = 0.72;
+/** Seconds a released bud takes to hop from its plant to its hovering spot. */
+const POP = 0.95;
+/** Hover height of a released bud: lower than sky buds, over its plant's feet. */
+const POP_HOVER = 0.8;
+/** Default capacity: enough for every Lantern on a full lawn plus the sky's buds. */
+const CAPACITY = 40;
 /** Generous world-space pick radius around a bud (fingers are not precise). */
 const HIT_RADIUS = 1.15;
 const PETALS = 4;
@@ -158,18 +184,21 @@ export class BloomBuds implements System {
   private readonly random: () => number;
   private readonly capacity: number;
   private spawnClock: number;
+  private settings: Required<BloomBudSettings>;
   private time = 0;
   private nextId = 1;
   /** 0 holds the buds still (reduced-motion preference); they still drift down and fly. */
   motion = 1;
   /** Counts for tests and diagnostics. */
-  readonly stats = { spawned: 0, collected: 0, banked: 0, expired: 0 };
+  readonly stats = { spawned: 0, released: 0, collected: 0, banked: 0, expired: 0, overflow: 0 };
 
   constructor(options: BloomBudOptions) {
     this.o = options;
     this.random = options.random ?? Math.random;
-    this.capacity = options.capacity ?? 16;
-    this.spawnClock = -(options.firstDelay ?? this.interval);
+    this.capacity = options.capacity ?? CAPACITY;
+    const interval = options.interval ?? ECONOMY_CONFIG.bud.interval;
+    this.settings = { interval, firstDelay: options.firstDelay ?? interval };
+    this.spawnClock = -this.settings.firstDelay;
 
     this.bodyMaterial = cartoon({ vertexColors: true, rim: 0.45 });
     this.bodyMaterial.emissive.set(0x3d3409);
@@ -221,8 +250,9 @@ export class BloomBuds implements System {
     return this.o.value ?? ECONOMY_CONFIG.bud.value;
   }
 
+  /** Seconds between sky buds. */
   get interval(): number {
-    return this.o.interval ?? ECONOMY_CONFIG.bud.interval;
+    return this.settings.interval;
   }
 
   get lifetime(): number {
@@ -253,6 +283,7 @@ export class BloomBuds implements System {
     const bud: BloomBud = {
       id: this.nextId++,
       value: this.value,
+      source: "sky",
       state: "falling",
       age: 0,
       rest,
@@ -336,6 +367,74 @@ export class BloomBuds implements System {
     return true;
   }
 
+  /**
+   * A bud released by a plant: it pops out at `origin` (the plant's release
+   * point), hops in a little arc and settles to hover beside the plant. Never
+   * lost to the capacity limit: if the lawn is full, the oldest bud is
+   * banked for the player to make room.
+   */
+  release(origin: Vector3, options: ReleaseOptions = {}): BloomBud {
+    this.makeRoom();
+    const near = options.near ?? { x: origin.x, z: origin.z };
+    const spot = this.pickSpotNear(near.x, near.z);
+    const rest = new Vector3(spot.x, this.o.groundHeight(spot.x) + POP_HOVER, spot.z);
+    const bud: BloomBud = {
+      id: this.nextId++,
+      value: options.value ?? this.value,
+      source: "plant",
+      state: "popping",
+      age: 0,
+      rest,
+      position: origin.clone(),
+      scale: 0,
+      phase: this.random() * Math.PI * 2,
+      turn: this.random() < 0.5 ? -1 : 1,
+      flight: 0,
+      from: origin.clone(),
+      to: new Vector3(),
+      toScale: 0,
+      fromScale: 0,
+      moteClock: 0,
+    };
+    this.live.push(bud);
+    this.stats.spawned++;
+    this.stats.released++;
+    this.o.events.emit("bloom:spawned", { id: bud.id, x: rest.x, z: rest.z });
+    return bud;
+  }
+
+  /** Banks the oldest bud straight away if every slot is taken. */
+  private makeRoom(): void {
+    if (this.live.length < this.capacity) return;
+    const oldest = this.live.find((b) => b.state !== "flying") ?? this.live[0];
+    if (!oldest) return;
+    this.stats.overflow++;
+    this.burst(oldest.position, oldest.scale);
+    this.bank(oldest);
+  }
+
+  /** Sends every bud on the lawn to the counter (e.g. when a level is won). */
+  collectAll(): number {
+    let n = 0;
+    for (const bud of [...this.live]) if (this.collect(bud)) n++;
+    return n;
+  }
+
+  /**
+   * Empties the lawn for a fresh start: every bud vanishes without being
+   * banked (the bank is reset separately) and the sky's clock starts over.
+   */
+  reset(settings: BloomBudSettings = {}): void {
+    const interval = settings.interval ?? this.settings.interval;
+    this.settings = { interval, firstDelay: settings.firstDelay ?? interval };
+    this.spawnClock = -this.settings.firstDelay;
+    this.live.length = 0;
+    this.motes.clear();
+    this.confetti.clear();
+    for (const key of Object.keys(this.stats) as (keyof typeof this.stats)[]) this.stats[key] = 0;
+    this.write();
+  }
+
   /** Removes every bud; energy already collected (in flight) is banked straight away. */
   clear(): void {
     for (const bud of [...this.live]) {
@@ -374,12 +473,18 @@ export class BloomBuds implements System {
       return;
     }
     const m = this.motion;
-    const fall = Math.min(1, bud.age / FALL);
+    if (bud.state === "popping") {
+      this.pop(bud, dt);
+      return;
+    }
+    const fall = bud.source === "plant" ? 1 : Math.min(1, bud.age / FALL);
     if (bud.state === "falling" && fall >= 1) bud.state = "floating";
     // Drift down like a seed on the breeze, swaying, then bob in place.
     const ease = easeOutCubic(fall);
     const sway = (1 - ease) * 0.55;
-    const bob = Math.sin(this.time * 2.1 + bud.phase) * 0.09 * m * smooth(fall);
+    // Released buds ease into their bob from the moment they land.
+    const settle = bud.source === "plant" ? smooth(Math.min(1, (bud.age - POP) / 0.6)) : smooth(fall);
+    const bob = Math.sin(this.time * 2.1 + bud.phase) * 0.09 * m * settle;
     bud.position.set(
       bud.rest.x + Math.sin(bud.age * 2.4 + bud.phase) * sway,
       bud.rest.y + DROP * (1 - ease) + bob,
@@ -395,6 +500,34 @@ export class BloomBuds implements System {
     while (bud.moteClock >= every) {
       bud.moteClock -= every;
       if (vanish < 0.5) this.mote(bud);
+    }
+  }
+
+  /** A released bud's hop: out of the plant, up in an arc, a little bounce as it settles. */
+  private pop(bud: BloomBud, dt: number): void {
+    const t = Math.min(1, bud.age / POP);
+    const k = easeOutCubic(t);
+    const apex = Math.max(bud.from.y, bud.rest.y) + 0.75;
+    // Quadratic arc through a high middle point.
+    const u = 1 - k;
+    const midY = 2 * apex - (bud.from.y + bud.rest.y) / 2;
+    bud.position.set(
+      bud.from.x + (bud.rest.x - bud.from.x) * k,
+      u * u * bud.from.y + 2 * u * k * midY + k * k * bud.rest.y,
+      bud.from.z + (bud.rest.z - bud.from.z) * k,
+    );
+    const grow = Math.min(1, t / 0.55);
+    // Pops out small, swells past full size, settles.
+    bud.scale = BUD_SCALE * (0.2 + 0.8 * easeOutBack(grow, 2.2));
+    if (t >= 1) {
+      bud.state = "floating";
+      bud.position.copy(bud.rest);
+      bud.scale = BUD_SCALE;
+    }
+    bud.moteClock += dt;
+    while (bud.moteClock >= 0.05) {
+      bud.moteClock -= 0.05;
+      this.mote(bud);
     }
   }
 
@@ -479,6 +612,38 @@ export class BloomBuds implements System {
         best = { x, z };
       }
       if (d >= 9) break; // comfortably clear of every other bud
+    }
+    return best;
+  }
+
+  /**
+   * A spot in front of a plant (towards the player, a little down the lane),
+   * so the bud hovers over the plant's feet without hiding its face. Falls
+   * back to the other side, then behind, when other buds are already there.
+   */
+  private pickSpotNear(x: number, z: number): { x: number; z: number } {
+    const { minX, maxX, minZ, maxZ } = this.o.area;
+    const jitter = () => (this.random() - 0.5) * 0.3;
+    const candidates = [
+      { x: x + 0.3 + jitter(), z: z + 0.8 + jitter() * 0.5 },
+      { x: x - 0.35 + jitter(), z: z + 0.75 + jitter() * 0.5 },
+      { x: x + 0.75 + jitter(), z: z + 0.2 + jitter() * 0.5 },
+      { x: x - 0.7 + jitter(), z: z + 0.2 + jitter() * 0.5 },
+    ];
+    let best = candidates[0]!;
+    let bestD = -1;
+    for (const c of candidates) {
+      c.x = Math.min(maxX - 0.4, Math.max(minX + 0.4, c.x));
+      c.z = Math.min(maxZ - 0.3, Math.max(minZ + 0.3, c.z));
+      let d = Infinity;
+      for (const other of this.live) {
+        if (other.state !== "flying") d = Math.min(d, (other.rest.x - c.x) ** 2 + (other.rest.z - c.z) ** 2);
+      }
+      if (d > bestD) {
+        bestD = d;
+        best = c;
+      }
+      if (d >= 0.5) break; // clear of every other bud
     }
     return best;
   }

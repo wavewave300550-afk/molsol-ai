@@ -1,40 +1,77 @@
 import "./style.css";
+import "./ui/screens.css";
 import { AudioEngine } from "./audio/AudioEngine.ts";
-import { CombatSystem } from "./combat/CombatSystem.ts";
-import { ProjectileSystem } from "./combat/ProjectileSystem.ts";
-import { ECONOMY_CONFIG, GRID_CONFIG } from "./config.ts";
+import { GRID_CONFIG } from "./config.ts";
+import type { SessionState } from "./core/events.ts";
 import { Game } from "./core/Game.ts";
 import { checkFieldClearance } from "./debug/fieldClearance.ts";
-import { EnemySystem } from "./enemies/EnemySystem.ts";
-import { BloomBank } from "./economy/BloomBank.ts";
-import { BloomBuds } from "./economy/BloomBuds.ts";
-import { SeedShop } from "./economy/SeedShop.ts";
 import { createEnemyRegistry } from "./enemies/index.ts";
-import { CombatEffects } from "./effects/CombatEffects.ts";
-import { SoilBurst } from "./effects/SoilBurst.ts";
+import { createBattlefield } from "./game/createBattlefield.ts";
+import { LevelSession } from "./game/LevelSession.ts";
 import { GridInteraction } from "./grid/GridInteraction.ts";
 import { GridLayout } from "./grid/GridLayout.ts";
 import { GridModel } from "./grid/GridModel.ts";
 import { GridView } from "./grid/GridView.ts";
 import { TileMarkers } from "./grid/TileMarkers.ts";
 import { TileRipple } from "./grid/TileRipple.ts";
+import { LEVELS } from "./levels/levels.ts";
+import { ProgressStore } from "./levels/ProgressStore.ts";
 import { createPlantRegistry } from "./plants/index.ts";
-import { renderObjectPortrait } from "./render/portrait.ts";
 import { PlantPlacement } from "./plants/PlantPlacement.ts";
-import { type PlacedPlant, PlantSystem } from "./plants/PlantSystem.ts";
+import type { PlacedPlant } from "./plants/PlantSystem.ts";
 import { renderPortrait } from "./plants/portrait.ts";
 import { isWebGLAvailable } from "./render/createRenderer.ts";
+import { renderObjectPortrait } from "./render/portrait.ts";
 import { worldBehindScreenRect } from "./render/screenTarget.ts";
-import { Hud } from "./ui/Hud.ts";
-import { readSafeArea } from "./ui/safeArea.ts";
-import { DevSpawnPanel } from "./ui/DevSpawnPanel.ts";
+import { Banner } from "./ui/Banner.ts";
+import { DebugPanel } from "./ui/DebugPanel.ts";
 import { EnergyCounter } from "./ui/EnergyCounter.ts";
+import { Hud } from "./ui/Hud.ts";
+import { LevelAnnouncer } from "./ui/LevelAnnouncer.ts";
+import { LevelSelect } from "./ui/LevelSelect.ts";
+import { PauseMenu } from "./ui/PauseMenu.ts";
+import { ResultScreen } from "./ui/ResultScreen.ts";
+import { readSafeArea } from "./ui/safeArea.ts";
 import { SeedTray } from "./ui/SeedTray.ts";
-import { smoothstep } from "./utils/noise.ts";
-import { CURB_OUTER } from "./world/Environment.ts";
-import { createEnvironment } from "./world/Environment.ts";
+import { SoundSwitch } from "./ui/SoundSwitch.ts";
+import { WaveMeter } from "./ui/WaveMeter.ts";
+import { CURB_OUTER, createEnvironment } from "./world/Environment.ts";
+
+/** Local storage if the browser lets us use it (private modes may not). */
+function safeStorage(): Storage | null {
+  try {
+    const storage = window.localStorage;
+    storage.setItem("sprout-siege:probe", "1");
+    storage.removeItem("sprout-siege:probe");
+    return storage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Tracks whether the player is using the keyboard or a pointer, so focus
+ * rings show for keyboard players only (screens focus their main button).
+ */
+function trackInputModality(): void {
+  const root = document.documentElement;
+  root.dataset.input = "pointer";
+  window.addEventListener("pointerdown", () => (root.dataset.input = "pointer"), { capture: true, passive: true });
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Tab" || e.key.startsWith("Arrow") || e.key === "Enter" || e.key === " ") root.dataset.input = "keyboard";
+    },
+    { capture: true, passive: true },
+  );
+}
 
 function boot(container: HTMLElement) {
+  trackInputModality();
+  // Debug mode (testing tools on screen): add ?debug to the address.
+  const debug = new URLSearchParams(window.location.search).has("debug") || /(^|[#&])debug\b/.test(window.location.hash);
+  const storage = safeStorage();
+
   const layout = new GridLayout({
     rows: GRID_CONFIG.rows,
     cols: GRID_CONFIG.cols,
@@ -68,25 +105,50 @@ function boot(container: HTMLElement) {
     element: game.renderer.domElement,
     camera: game.rig.camera,
   });
-  // Plants: soil effect, the plant system, and the planting flow.
-  const soil = game.addSystem(new SoilBurst());
-  game.layers.effects.add(soil.root);
-  const plants = game.addSystem(
-    new PlantSystem({
-      layout,
-      grid: model,
-      registry,
-      layer: game.layers.defenders,
-      events: game.events,
-      lanes: environment.lanes,
-      burst: (at) => soil.burst(at),
-      requestShadowUpdate: () => game.requestShadowUpdate(),
-    }),
-  );
-  // Bloom Energy: the bank, and the shop that sells seeds (charged only once planted).
-  const bank = new BloomBank(game.events, ECONOMY_CONFIG.startingEnergy);
-  const shop = game.addSystem(new SeedShop({ bank, plants, registry, events: game.events }));
-  const placement = game.addSystem(
+
+  const audio = new AudioEngine();
+  const sound = new SoundSwitch(audio, "sprout-siege:muted", storage);
+  const canvas = game.renderer.domElement;
+
+  // The battle: plants, zombies, combat, Bloom Energy and the waves, in one
+  // bundle that pauses as one (see createBattlefield).
+  let placement: PlantPlacement | null = null;
+  let counter: EnergyCounter | null = null;
+  const enemyRegistry = createEnemyRegistry();
+  const field = createBattlefield({
+    layout,
+    grid: model,
+    registry,
+    enemyRegistry,
+    lanes: environment.lanes,
+    events: game.events,
+    layers: {
+      defenders: game.layers.defenders,
+      enemies: game.layers.enemies,
+      projectiles: game.layers.projectiles,
+      effects: game.layers.effects,
+    },
+    curb: CURB_OUTER,
+    camera: game.rig.camera,
+    audio,
+    requestShadowUpdate: () => game.requestShadowUpdate(),
+    // Collected buds fly into the energy counter's icon.
+    counterTarget: () => {
+      const icon = counter?.iconRect();
+      if (!icon) return null;
+      const target = worldBehindScreenRect(game.rig.camera, canvas.getBoundingClientRect(), icon, 7);
+      // Arrive a little smaller than the icon, so it disappears into it.
+      return target && { position: target.position, size: target.size * 0.7 };
+    },
+    input: (enabled) => {
+      interaction.enabled = enabled;
+      if (placement) placement.enabled = enabled;
+    },
+  });
+  game.addSystem(field.group);
+  const { plants, enemies, bank, shop, buds, director } = field;
+
+  const seeds = game.addSystem(
     new PlantPlacement({
       plants,
       registry,
@@ -99,91 +161,7 @@ function boot(container: HTMLElement) {
       shop,
     }),
   );
-
-  // Enemies: rise at the right end of each lane and shamble left to the house.
-  const enemyRegistry = createEnemyRegistry();
-  const bounds = layout.bounds;
-  /** Ground height along a lane: the raised lawn, with a short step at each curb. */
-  const groundHeight = (x: number) => {
-    if (x >= bounds.minX && x <= bounds.maxX) return layout.surfaceY;
-    if (x > bounds.maxX) return layout.surfaceY * (1 - smoothstep(bounds.maxX, bounds.maxX + CURB_OUTER, x));
-    return layout.surfaceY * smoothstep(bounds.minX - CURB_OUTER, bounds.minX, x);
-  };
-  // Combat: particles and sounds, seeds in flight, and the rules of the fight.
-  const effects = new CombatEffects();
-  game.layers.effects.add(effects.root);
-  const audio = new AudioEngine();
-  const MUTE_KEY = "sprout-siege:muted";
-  try {
-    audio.setMuted(window.localStorage.getItem(MUTE_KEY) === "1");
-  } catch {
-    /* storage unavailable: sound stays on */
-  }
-  const spawnX = bounds.maxX + 2.2;
-  const enemies = new EnemySystem({
-    registry: enemyRegistry,
-    layer: game.layers.enemies,
-    events: game.events,
-    lanes: environment.lanes.map((l) => ({ row: l.row, z: l.z })),
-    spawnX,
-    exitX: bounds.minX - 1,
-    groundHeight,
-    burst: (at) => soil.burst(at, 16, 0.85),
-    onDefeatLanded: (at) => {
-      effects.dustPoof(at, at.y + 0.02, 1.1);
-      game.requestShadowUpdate();
-    },
-    requestShadowUpdate: () => game.requestShadowUpdate(),
-  });
-  const laneZ = (row: number) => environment.lanes.find((l) => l.row === row)?.z ?? layout.laneZ(row);
-  let combat: CombatSystem | null = null;
-  const projectiles = new ProjectileSystem({
-    layer: game.layers.projectiles,
-    // Seeds that miss fly on past the lawn and are cleared well before the fence.
-    exitX: spawnX + 1.2,
-    groundHeight,
-    resolveHit: (p, from, to) => combat?.resolveHit(p, from, to) ?? false,
-    trail: (at) => effects.trail(at),
-  });
-  combat = new CombatSystem({
-    plants,
-    enemies,
-    projectiles,
-    events: game.events,
-    rangeMaxX: spawnX + 0.5,
-    laneZ,
-    groundHeight,
-    effects,
-    audio,
-  });
-  // Order matters: combat decides who stops and who fires, then enemies move,
-  // then seeds fly and hit, then particles update.
-  game.addSystem(combat);
-  game.addSystem(enemies);
-  game.addSystem(projectiles);
-  game.addSystem(effects);
-
-  // Bloom buds drift down over the lawn; tapping one flies it to the counter.
-  const counter = new EnergyCounter(game.events, bank.balance);
-  const canvas = game.renderer.domElement;
-  const buds = game.addSystem(
-    new BloomBuds({
-      layer: game.layers.effects,
-      bank,
-      events: game.events,
-      area: { minX: bounds.minX, maxX: bounds.maxX, minZ: bounds.minZ, maxZ: bounds.maxZ },
-      groundHeight,
-      camera: game.rig.camera,
-      counterTarget: () => {
-        const icon = counter.iconRect();
-        if (!icon) return null;
-        const target = worldBehindScreenRect(game.rig.camera, canvas.getBoundingClientRect(), icon, 7);
-        // Arrive a little smaller than the icon, so it disappears into it.
-        return target && { position: target.position, size: target.size * 0.7 };
-      },
-      audio,
-    }),
-  );
+  placement = seeds;
   interaction.setPressInterceptor((raycaster) => buds.collectAlong(raycaster.ray));
   // Keyboard: Enter on a tile collects a bud hovering over it first.
   interaction.beforeTap = (cell, source) => {
@@ -191,46 +169,143 @@ function boot(container: HTMLElement) {
     const c = layout.cellCenter(cell);
     return buds.collectNear(c.x, c.z, layout.tileSize * 0.8);
   };
-  game.addSystem(counter);
+  const energyCounter = game.addSystem(new EnergyCounter(game.events, bank.balance));
+  counter = energyCounter;
+
+  // The game flow: level select → playing ⇄ paused → won / lost.
+  const progress = new ProgressStore(
+    LEVELS.map((l) => l.id),
+    storage,
+  );
+  const session = game.addSystem(new LevelSession({ levels: LEVELS, field, director, progress, events: game.events }));
 
   const hud = new Hud(container, game.events, {
     describeTile: (tile) => plants.at(tile)?.species.name ?? null,
     speciesName: (id) => registry.get(id)?.name ?? id,
     canPlant: (id, tile) => plants.check(id, tile) === null,
-    sound: {
-      muted: () => audio.muted,
-      setMuted: (muted) => {
-        audio.setMuted(muted);
-        if (!muted) audio.unlock();
-        try {
-          window.localStorage.setItem(MUTE_KEY, muted ? "1" : "0");
-        } catch {
-          /* not persisted */
-        }
-      },
-    },
+    sound,
   });
-  const tray = new SeedTray(registry.list(), (id) => placement.toggle(id), game.events);
+  const tray = new SeedTray(registry.list(), (id) => seeds.toggle(id), game.events);
   const seedBank = document.createElement("div");
   seedBank.className = "seed-bank";
-  seedBank.append(counter.root, tray.root);
+  seedBank.append(energyCounter.root, tray.root);
   hud.mount(seedBank);
   // Cards follow the shop: price affordability and regrowing.
   const syncCards = () => tray.sync((id) => shop.status(id));
   syncCards();
   game.addSystem({ update: syncCards });
-  // TEMPORARY: zombie spawn buttons for testing until enemy waves exist.
-  const devPanel = new DevSpawnPanel({
-    onSpawn: () => enemies.spawn("wanderer"),
-    onSpawnAll: () => enemies.spawnEveryLane("wanderer"),
-    events: game.events,
-  });
-  hud.mount(devPanel.root);
+  const waveMeter = game.addSystem(new WaveMeter({ director, session }, game.events, () => session.pause()));
+  hud.mount(waveMeter.root);
+
   game.events.on("plant:placed", ({ speciesId, tile }) => {
     tray.celebrate(speciesId);
     audio.play("plant", { pan: Math.max(-0.6, Math.min(0.6, tile.center.x / 12)) });
   });
   game.events.on("seed:refused", () => audio.play("denied"));
+
+  // Announcements over the garden, then the menu screens above everything.
+  const banner = new Banner(container);
+  game.addSystem(
+    new LevelAnnouncer({
+      events: game.events,
+      banner,
+      levels: LEVELS,
+      session,
+      prepLeft: () => director.prepLeft,
+      audio,
+      tip: (text, ms) => hud.tip(text, ms),
+    }),
+  );
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const tap = () => audio.play("uiTap");
+  const levelSelect = new LevelSelect(container, {
+    levels: LEVELS,
+    progress,
+    onPlay: (id) => session.start(id),
+    sound,
+    tap,
+    deny: () => audio.play("denied"),
+  });
+  const pauseMenu = new PauseMenu(container, {
+    onResume: () => session.resume(),
+    onRestart: () => session.restart(),
+    onMenu: () => session.toMenu(),
+    sound,
+    tap,
+  });
+  const results = new ResultScreen(container, {
+    onNext: () => session.next(),
+    onReplay: () => session.restart(),
+    onMenu: () => session.toMenu(),
+    tap,
+    flower: (i) => audio.play("star", { pitch: 1 + i * 0.12 }),
+    calm: () => motionQuery.matches,
+  });
+
+  const showScreens = (state: SessionState) => {
+    // CSS uses this to tuck the battle HUD away on the menu and dim it behind screens.
+    container.dataset.session = state;
+    if (state === "menu") {
+      pauseMenu.close();
+      results.close();
+      hud.clear();
+      levelSelect.open();
+    } else if (state === "playing") {
+      levelSelect.close();
+      pauseMenu.close();
+      results.close();
+      canvas.focus({ preventScroll: true });
+    } else if (state === "paused") {
+      pauseMenu.open(session.level);
+    }
+    // Won and lost screens open with their results (below).
+  };
+  game.events.on("session:state", ({ state }) => showScreens(state));
+  game.events.on("level:started", () => hud.clear());
+  game.events.on("level:won", (result) => {
+    const level = session.level;
+    if (level) results.showWin(level, result, session.nextLevel, progress.completedCount === LEVELS.length);
+  });
+  game.events.on("level:lost", ({ defeated }) => {
+    const level = session.level;
+    if (level) results.showLoss(level, defeated);
+  });
+
+  // P or Esc pauses and resumes (Esc first puts back a seed in hand or clears a selection).
+  window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+    if (e.code !== "KeyP" && e.code !== "Escape") return;
+    if (session.state !== "playing" && session.state !== "paused") return;
+    e.preventDefault();
+    session.togglePause();
+  });
+  // Leaving the page (switching apps, locking the phone) pauses the game.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) session.pause();
+  });
+  window.addEventListener("pagehide", () => session.pause());
+
+  let debugPanel: DebugPanel | null = null;
+  if (debug) {
+    const playing = () => session.state === "playing";
+    debugPanel = game.addSystem(
+      new DebugPanel({
+        spawn: () => playing() && enemies.spawn("wanderer"),
+        spawnAll: () => playing() && enemies.spawnEveryLane("wanderer"),
+        energy: () => playing() && bank.earn(100, "grant"),
+        skip: () => director.hurry(),
+        win: () => session.forceWin(),
+        lose: () => session.forceLose(),
+        unlockAll: () => {
+          progress.unlockAll();
+          if (session.state === "menu") levelSelect.open();
+        },
+        status: () => `${director.state} · wave ${director.wave}/${director.waves} · ${field.activeEnemies()} out`,
+      }),
+    );
+    hud.mount(debugPanel.root);
+    container.dataset.debug = "true";
+  }
 
   // Keep every tile clear of the HUD panels and of notches / home indicators.
   game.setInsetProvider(() => {
@@ -251,7 +326,6 @@ function boot(container: HTMLElement) {
   document.fonts?.ready.then(() => game.resize()).catch(() => undefined);
 
   // Respect the system "reduce motion" setting: the garden holds still.
-  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
   const applyMotionPreference = () => {
     const still = motionQuery.matches;
     environment.wind.enabled = !still;
@@ -265,6 +339,7 @@ function boot(container: HTMLElement) {
   applyMotionPreference();
   motionQuery.addEventListener("change", applyMotionPreference);
 
+  showScreens(session.state);
   game.start();
 
   // Seed card portraits are rendered once the garden is on screen.
@@ -295,32 +370,44 @@ function boot(container: HTMLElement) {
     hud,
     environment,
     registry,
+    field,
     plants,
-    placement,
+    placement: seeds,
     tray,
     enemies,
     enemyRegistry,
-    devPanel,
-    combat,
-    projectiles,
-    effects,
+    combat: field.combat,
+    projectiles: field.projectiles,
+    effects: field.effects,
     audio,
+    sound,
     bank,
     shop,
     buds,
-    counter,
+    production: field.production,
+    counter: energyCounter,
+    director,
+    session,
+    progress,
+    levels: LEVELS,
+    waveMeter,
+    banner,
+    levelSelect,
+    pauseMenu,
+    results,
+    debugPanel,
     checkClearance,
     /** Renders a species portrait at any size/angle (handy for art review). */
     portrait: (id: string, size = 512, orbit = 0) => renderPortrait(registry.require(id), { size, orbit }),
     /** Renders an enemy close-up mid-stride (gait in radians) for art review. */
     enemyPortrait: (id: string, size = 512, orbit = 0, gait = 0.6) => {
       const species = enemyRegistry.require(id);
-      const model = species.createModel();
-      model.settle(gait);
+      const enemyModel = species.createModel();
+      enemyModel.settle(gait);
       try {
-        return renderObjectPortrait(model.root, species.portrait, { size, orbit });
+        return renderObjectPortrait(enemyModel.root, species.portrait, { size, orbit });
       } finally {
-        model.dispose();
+        enemyModel.dispose();
       }
     },
   };

@@ -97,6 +97,11 @@ export class EnemySystem implements System {
   private readonly random: () => number;
   /** 0 calms idle flourishes for every enemy (reduced-motion preference). */
   motion = 1;
+  /**
+   * What an enemy does at the house end of its lane: sink away (a sandbox),
+   * or keep shambling on towards the door (in a level, where it means defeat).
+   */
+  sinkAtHouse = true;
 
   constructor(options: EnemySystemOptions) {
     this.o = options;
@@ -209,8 +214,10 @@ export class EnemySystem implements System {
       enemy.model.root.rotation.y = heading + (EATING_HEADING - heading) * enemy.turn;
       if (!enemy.reachedHouse && !enemy.health.dead && enemy.x <= this.o.exitX) {
         enemy.reachedHouse = true;
-        enemy.model.sink();
-        this.o.burst?.(new Vector3(enemy.x, this.o.groundHeight(enemy.x, enemy.z), enemy.z));
+        if (this.sinkAtHouse) {
+          enemy.model.sink();
+          this.o.burst?.(new Vector3(enemy.x, this.o.groundHeight(enemy.x, enemy.z), enemy.z));
+        }
         this.o.events.emit("enemy:reachedHouse", { id: enemy.id, speciesId: enemy.species.id, row: enemy.row });
       }
       enemy.model.motion = this.motion;

@@ -29,6 +29,10 @@ export interface PlantFrame {
   wilt: number;
   /** Defeat animation progress, 0..1 (0 while alive). */
   death: number;
+  /** Energy building up before a release, 0..1 (producers only). */
+  energy: number;
+  /** Seconds since energy was released, or -1 when not releasing. */
+  release: number;
 }
 
 const _inverse = new Matrix4();
@@ -50,6 +54,14 @@ export abstract class PlantModelBase implements PlantModel {
   protected attackWindup = 0.2;
   /** How long the defeat animation lasts, in seconds. */
   protected deathDuration = 1.4;
+  /** Seconds from `produce()` until the energy emerges. */
+  protected releaseDelay = 0.3;
+  /** How long the release animation lasts, in seconds. */
+  protected releaseDuration = 1.4;
+  /** Where released energy emerges (producers set this). */
+  protected produceMarker: Object3D | null = null;
+  private energyLevel = 0;
+  private releaseTime = -1;
   private growTime = Number.POSITIVE_INFINITY;
   private readonly squash = new Spring(210, 10);
   private readonly wobble = new Spring(70, 5.5);
@@ -89,7 +101,7 @@ export abstract class PlantModelBase implements PlantModel {
   }
 
   get isAnimating(): boolean {
-    return this.growTime < this.growDuration + 0.4 || !this.squash.resting || !this.wobble.resting || this.dying;
+    return this.growTime < this.growDuration + 0.4 || !this.squash.resting || !this.wobble.resting || this.dying || this.releaseTime >= 0;
   }
 
   get ready(): boolean {
@@ -148,11 +160,33 @@ export abstract class PlantModelBase implements PlantModel {
     return this.healthValue;
   }
 
+  setEnergy(fraction: number): void {
+    if (this.dying) return;
+    this.energyLevel = Math.max(0, Math.min(1, fraction));
+  }
+
+  produce(): number {
+    if (this.dying) return 0;
+    this.energyLevel = 0;
+    this.releaseTime = 0;
+    this.onProduce();
+    return this.releaseDelay;
+  }
+
+  getProduceOrigin(position: Vector3): boolean {
+    if (!this.produceMarker) return false;
+    this.root.updateMatrixWorld(true);
+    this.produceMarker.getWorldPosition(position);
+    return true;
+  }
+
   die(): void {
     if (this.dying) return;
     this.deathTime = 0;
     this.alertTarget = null;
     this.attackTime = -1;
+    this.energyLevel = 0;
+    this.releaseTime = -1;
     this.setMood("surprised", this.deathDuration);
     this.onDie();
   }
@@ -192,6 +226,10 @@ export abstract class PlantModelBase implements PlantModel {
       if (this.attackTime > this.attackWindup + 0.8) this.attackTime = -1;
     }
     if (this.deathTime >= 0) this.deathTime = Math.min(this.deathDuration, this.deathTime + dt);
+    if (this.releaseTime >= 0) {
+      this.releaseTime += dt;
+      if (this.releaseTime > this.releaseDuration) this.releaseTime = -1;
+    }
     // Damage shows gradually, and wilting deepens a little after each bite.
     this.wiltLevel = damp(this.wiltLevel, 1 - this.healthValue, 2.2, dt);
     this.pose(this.frame(dt, elapsed + this.offset, this.motion));
@@ -214,6 +252,8 @@ export abstract class PlantModelBase implements PlantModel {
       flinch: dt > 0 ? this.flinchSpring.update(dt) : this.flinchSpring.value,
       wilt: this.wiltLevel,
       death: this.deathTime >= 0 ? this.deathTime / this.deathDuration : 0,
+      energy: this.energyLevel,
+      release: this.releaseTime,
     };
   }
 
@@ -240,4 +280,5 @@ export abstract class PlantModelBase implements PlantModel {
   protected onRelease(): void {}
   protected onHurt(): void {}
   protected onDie(): void {}
+  protected onProduce(): void {}
 }

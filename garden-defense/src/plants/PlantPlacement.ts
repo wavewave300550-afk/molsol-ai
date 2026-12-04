@@ -52,6 +52,7 @@ export class PlantPlacement implements System {
   private hovered: CellCoord | null = null;
   private keyboardCell: CellCoord | null = null;
   private readonly abort = new AbortController();
+  private enabledState = true;
 
   constructor(options: PlantPlacementOptions) {
     this.o = options;
@@ -71,13 +72,24 @@ export class PlantPlacement implements System {
     target.addEventListener("keydown", this.onKey as EventListener, { signal: this.abort.signal });
   }
 
+  /** Whether seeds can be picked up (off while paused or between levels; turning it off drops the seed in hand). */
+  get enabled(): boolean {
+    return this.enabledState;
+  }
+
+  set enabled(value: boolean) {
+    if (value === this.enabledState) return;
+    if (!value) this.arm(null);
+    this.enabledState = value;
+  }
+
   /** The species currently in hand, or null. */
   get armed(): string | null {
     return this.armedId;
   }
 
   arm(speciesId: string | null): void {
-    if (speciesId && !this.o.registry.get(speciesId)) return;
+    if (speciesId && (!this.enabledState || !this.o.registry.get(speciesId))) return;
     if (speciesId === this.armedId) return;
     // Not enough energy, or the card is still regrowing: the shop tells the player.
     if (speciesId && this.o.shop && !this.o.shop.request(speciesId)) return;
@@ -187,7 +199,10 @@ export class PlantPlacement implements System {
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (!this.enabledState) return;
     if (e.code === "Escape" && this.armedId) {
+      // Consumed: Esc puts the seed back rather than pausing the game.
+      e.preventDefault();
       this.arm(null);
       return;
     }

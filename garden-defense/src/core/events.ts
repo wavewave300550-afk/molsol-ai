@@ -4,6 +4,40 @@ import type { EnergyReason } from "../economy/BloomBank.ts";
 import type { SeedRefusal } from "../economy/SeedShop.ts";
 import type { PlantRejection } from "../plants/types.ts";
 
+/** A wave of a level, as announced to the UI. */
+export interface WaveInfo {
+  /** 1-based. */
+  wave: number;
+  waves: number;
+  big: boolean;
+  final: boolean;
+  /** Enemies in this wave. */
+  count: number;
+}
+
+/** Where the game flow is: picking a level, playing, paused, or at a level's end. */
+export type SessionState = "menu" | "playing" | "paused" | "won" | "lost";
+
+/** How a won level went. */
+export interface LevelResult {
+  levelId: string;
+  number: number;
+  /** 1–3 flowers. */
+  stars: number;
+  plantsLost: number;
+  defeated: number;
+  /** Bloom Energy gathered during the level. */
+  gathered: number;
+  /** Seconds played (pauses excluded). */
+  time: number;
+  /** First time this level was won. */
+  firstClear: boolean;
+  /** Beat the previous best flowers. */
+  improved: boolean;
+  /** The level this win unlocked, if any. */
+  unlocked: string | null;
+}
+
 /**
  * Every event the game can emit. Add new entries here as systems arrive
  * (e.g. "enemy:spawned", "wave:started").
@@ -27,6 +61,8 @@ export interface GameEvents {
   "enemy:reachedHouse": { id: number; speciesId: string; row: number };
   /** An enemy left the scene (after reaching the house, being defeated, or cleared). */
   "enemy:removed": { id: number; speciesId: string; row: number };
+  /** A plant released a Bloom bud of energy (it still has to be collected). */
+  "plant:produced": { plantId: number; speciesId: string; row: number; amount: number };
   /** A plant released a shot. */
   "plant:attack": { plantId: number; row: number; speciesId: string };
   /** A plant took damage (amount only; never shown on screen). */
@@ -57,4 +93,23 @@ export interface GameEvents {
   "seed:refused": { speciesId: string; reason: SeedRefusal; cost: number; balance: number };
   /** A seed card finished regrowing. */
   "seed:ready": { speciesId: string };
+  /** A big wave will arrive in a few seconds: time to brace. */
+  "wave:incoming": WaveInfo;
+  /** A wave's first enemy is arriving. */
+  "wave:started": WaveInfo;
+  /** The level's last enemy has arrived (it is won once they are all defeated). */
+  "wave:allArrived": { total: number };
+  /** The game flow moved: level select, playing, paused, or a level's end. */
+  "session:state": { state: SessionState; levelId: string | null };
+  /** A level began (fresh lawn, starting energy, preparation time running). */
+  "level:started": { levelId: string; number: number; name: string };
+  /**
+   * The level has just been decided (the last zombie fell, or one reached the
+   * house). The result screen follows after a short beat.
+   */
+  "level:ending": { levelId: string; result: "won" | "lost"; row: number | null };
+  /** Every enemy of the level arrived and was defeated. */
+  "level:won": LevelResult;
+  /** An enemy reached the house. */
+  "level:lost": { levelId: string; number: number; defeated: number };
 }

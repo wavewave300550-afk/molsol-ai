@@ -43,6 +43,8 @@ const CONTACT_SLOP = 0.02;
 const BEHIND_TOLERANCE = 0.3;
 /** Pause between arriving at a plant and the first bite (settling into the stance). */
 const FIRST_BITE_DELAY = 0.2;
+/** Plants that don't shoot still notice an enemy closing in: within this far ahead of them (world X). */
+const NOTICE_RANGE = 4.2;
 
 const _muzzle = new Vector3();
 const _dir = new Vector3();
@@ -143,7 +145,8 @@ export class CombatSystem implements System {
       }
       const canFight = this.o.enemies.isActive(enemy) && enemy.model.phase === "walking";
       const plant = canFight ? this.plantAhead(enemy) : null;
-      const reach = enemy.species.combat.reach;
+      // It stands its bite's reach in front of the plant's front.
+      const reach = plant ? plant.species.combat.front + enemy.species.combat.reach : 0;
       if (plant) {
         const spot = plant.tile.center.x + reach;
         // Clamp movement at the eating spot; a plant planted right under an enemy is eaten where it stands.
@@ -219,10 +222,47 @@ export class CombatSystem implements System {
     return best;
   }
 
+  /** A plant without an attack keeps an eye on the nearest enemy coming at it down its lane. */
+  private watch(plant: PlacedPlant): void {
+    if (plant.health.dead) return;
+    if (!plant.model.ready) {
+      plant.model.setAlert(null);
+      return;
+    }
+    const px = plant.tile.center.x;
+    let nearest: ActiveEnemy | null = null;
+    for (const enemy of this.o.enemies.enemies) {
+      if (enemy.row !== plant.tile.row || !this.o.enemies.isActive(enemy)) continue;
+      const ahead = enemy.x - px;
+      if (ahead < -BEHIND_TOLERANCE || ahead > NOTICE_RANGE) continue;
+      if (!nearest || enemy.x < nearest.x) nearest = enemy;
+    }
+    if (nearest) {
+      const height = nearest.species.combat.body.height * 0.7;
+      plant.model.setAlert(_aim.set(nearest.x, nearest.model.root.position.y + height, nearest.z));
+    } else {
+      plant.model.setAlert(null);
+    }
+  }
+
+  /** Forgets every fight in progress (a fresh field) and zeroes the running totals. */
+  reset(): void {
+    this.shooters.clear();
+    this.biters.clear();
+    this.stats.shots = 0;
+    this.stats.bites = 0;
+    this.stats.hits = 0;
+    this.stats.plantsLost = 0;
+    this.stats.enemiesDefeated = 0;
+  }
+
   private updatePlants(dt: number): void {
     for (const plant of this.o.plants.plants) {
       const attack = plant.species.combat.attack;
-      if (!attack) continue;
+      if (!attack) {
+        this.watch(plant);
+        continue;
+      }
       let state = this.shooters.get(plant.id);
       if (!state) {
         state = { cooldown: 0, pendingShot: null };

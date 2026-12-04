@@ -38,6 +38,11 @@ export interface FlexStemOptions {
    */
   cacheKey?: string;
   /**
+   * Extra per-vertex float attributes (name → the value the tube itself gets),
+   * e.g. `{ glow: 0 }` for a glowing material. Decorations must carry them too.
+   */
+  extraAttributes?: Readonly<Record<string, number>>;
+  /**
    * Adds more parts that should bend with the stem (hairs, a leaf, a flower).
    * Use `skin(t, geometry)` to bind a part to the stem at curve position t.
    */
@@ -73,8 +78,13 @@ export class FlexStem {
     if (!geometry) {
       const radial = o.radialSegments ?? 10;
       const tubular = o.tubularSegments ?? 28;
-      const builder = new PartBuilder({ keep: ["skinIndex", "skinWeight"] });
-      builder.add(this.tube(radial, tubular, o.colors));
+      const extra = o.extraAttributes ?? {};
+      const builder = new PartBuilder({ keep: ["skinIndex", "skinWeight", ...Object.keys(extra)] });
+      const tube = this.tube(radial, tubular, o.colors);
+      for (const [name, value] of Object.entries(extra)) {
+        tube.setAttribute(name, new BufferAttribute(new Float32Array(tube.attributes.position!.count).fill(value), 1));
+      }
+      builder.add(tube);
       o.decorate?.({
         builder,
         frameAt: (t) => this.frameAt(t),
@@ -184,7 +194,8 @@ export class FlexStem {
       for (let j = 0; j < radial; j++) {
         const a = i * cols + j;
         const b = a + cols;
-        index.push(a, b, a + 1, b, b + 1, a + 1);
+        // Counter-clockwise seen from outside (the frames are right-handed: tangent × normal = binormal).
+        index.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
     const g = new BufferGeometry();

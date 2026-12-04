@@ -18,7 +18,7 @@ import {
   TorusGeometry,
   Vector3,
 } from "three";
-import { blobGeometry, paintGradient, rockGeometry } from "../../geometry/organic.ts";
+import { paintGradient } from "../../geometry/organic.ts";
 import { PartBuilder } from "../../geometry/PartBuilder.ts";
 import { cartoon } from "../../render/materials.ts";
 import { easeInOutSine, easeOutBack, easeOutElastic, window01 } from "../../utils/easing.ts";
@@ -26,6 +26,7 @@ import { smoothstep, valueNoise3 } from "../../utils/noise.ts";
 import { Random } from "../../utils/random.ts";
 import { blossomGeometry, budGeometry } from "../parts/blossom.ts";
 import { CartoonEyes } from "../parts/CartoonEyes.ts";
+import { soilMoundGeometry } from "../parts/soil.ts";
 import { FlexStem } from "../parts/FlexStem.ts";
 import { leafGeometry } from "../parts/leaf.ts";
 import { type PlantFrame, PlantModelBase } from "../PlantModelBase.ts";
@@ -70,9 +71,6 @@ const C = {
   heart: 0xf0971d,
   sepal: 0x4f9a3f,
   bud: 0xd7e56a,
-  soilDark: 0x553621,
-  soilLight: 0x93633f,
-  crumb: 0x6f4a2f,
   flesh: 0xf1f9d2,
   fleshRim: 0xb6db7c,
 } as const;
@@ -352,30 +350,6 @@ function buildBiteGeometry(): { geometry: BufferGeometry; ends: number[] } {
   return { geometry: b.build(), ends };
 }
 
-function buildSoilGeometry(): BufferGeometry {
-  const rng = new Random(77);
-  const b = new PartBuilder();
-  const mound = paintGradient(blobGeometry({ detail: 2, seed: 33, roughness: 0.22, flatBottom: 0.85 }), C.soilDark, C.soilLight, {
-    speckle: 0.1,
-    seed: 3,
-  });
-  b.add(mound, { matrix: new Matrix4().compose(new Vector3(0, 0.035, 0), new Quaternion(), new Vector3(0.5, 0.095, 0.5)) });
-  for (let i = 0; i < 6; i++) {
-    const a = rng.range(0, Math.PI * 2);
-    const d = rng.range(0.32, 0.56);
-    const k = rng.range(0.035, 0.06);
-    b.add(rockGeometry(rng.int(1, 6)), {
-      matrix: new Matrix4().compose(
-        new Vector3(Math.cos(a) * d, 0.03, Math.sin(a) * d),
-        new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), rng.range(0, 6)),
-        new Vector3(k, k * 0.7, k),
-      ),
-      color: i % 3 === 0 ? C.soilLight : C.crumb,
-    });
-  }
-  return b.build();
-}
-
 function buildFoliageGeometry(variant: number): BufferGeometry {
   const rng = new Random(900 + variant * 17);
   const b = new PartBuilder({ sway: true });
@@ -458,7 +432,7 @@ function assets(): SharedAssets {
   shared = {
     fruit: buildFruitGeometry(eyes.scleraGeometry),
     bites: buildBiteGeometry(),
-    soil: buildSoilGeometry(),
+    soil: soilMoundGeometry(),
     foliage: [0, 1, 2].map(buildFoliageGeometry),
     eyes,
     materials,
@@ -814,6 +788,8 @@ export const SEED_BLASTER: PlantSpecies = {
   fieldScale: 1.25,
   combat: {
     maxHealth: 100,
+    // The nozzle reaches about 1.3 units ahead of the tile centre.
+    front: 1.3,
     attack: { damage: 20, interval: 1.5, projectileSpeed: 11 },
   },
   seed: { cost: 100, cooldown: 5 },

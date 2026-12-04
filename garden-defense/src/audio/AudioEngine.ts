@@ -21,8 +21,17 @@ const MIN_GAP: Record<SfxName, number> = {
   budAppear: 0.5,
   denied: 0.25,
   plant: 0.1,
+  lanternRelease: 0.12,
+  waveStart: 1,
+  bigWave: 1.5,
+  finalWave: 1.5,
+  levelStart: 0.5,
+  victory: 1,
+  defeat: 1,
+  star: 0.08,
+  uiTap: 0.04,
 };
-const MAX_VOICES = 14;
+const MAX_VOICES = 16;
 
 /**
  * Tiny synthesiser for the game's sound effects: every sound is generated with

@@ -54,6 +54,7 @@ export class GridInteraction {
    */
   beforeTap: ((cell: CellCoord | null, source: GameEvents["tile:select"]["source"]) => boolean) | null = null;
   private readonly abort = new AbortController();
+  private enabledState = true;
 
   private readonly options: GridInteractionOptions;
 
@@ -65,6 +66,25 @@ export class GridInteraction {
     });
     const target = options.keyboardTarget ?? window;
     target.addEventListener("keydown", this.onKey as EventListener, { signal: this.abort.signal });
+  }
+
+  /**
+   * Whether the field takes input at all. Turning it off (pause, menus,
+   * the end of a level) drops the hover and the selection and ignores
+   * pointer and keyboard input until it is turned back on.
+   */
+  get enabled(): boolean {
+    return this.enabledState;
+  }
+
+  set enabled(value: boolean) {
+    if (value === this.enabledState) return;
+    this.enabledState = value;
+    this.picker.enabled = value;
+    if (!value) {
+      this.hover(null);
+      this.select(null, "keyboard");
+    }
   }
 
   /** Lets other systems pick things standing on tiles before the tile plane. */
@@ -138,13 +158,15 @@ export class GridInteraction {
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!this.enabledState || e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const step = KEY_STEPS[e.code];
     if (step) {
       e.preventDefault();
       this.moveSelection(step[0], step[1]);
-    } else if (e.code === "Escape") {
+    } else if (e.code === "Escape" && this.selectedCell) {
+      // Consumed: Esc clears the selection first (the next Esc pauses).
+      e.preventDefault();
       this.select(null, "keyboard");
     } else if ((e.code === "Enter" || e.code === "Space") && (this.selectedCell || this.hoveredCell)) {
       e.preventDefault();

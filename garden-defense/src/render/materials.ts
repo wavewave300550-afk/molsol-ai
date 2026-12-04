@@ -136,6 +136,39 @@ export function cartoon(options: CartoonOptions = {}): MeshToonMaterial {
   return material;
 }
 
+/**
+ * A cartoon material that glows from within, per vertex: `emissive ×
+ * emissiveIntensity` (the colour and strength of the light inside) is
+ * multiplied by a `glow` vertex attribute (0 = opaque, 1 = thin paper, >1 =
+ * the light source itself). Veins and thick parts get a low glow, so they
+ * stay dark against the light, like a lantern held up to the sun. The light
+ * deliberately ignores the vertex colour: orange paper lit from inside reads
+ * as a brighter, more golden orange, not a pale over-exposed one. Geometry
+ * drawn with it must carry `color` and `glow` attributes.
+ */
+export function glowingCartoon(options: Omit<CartoonOptions, "vertexColors"> = {}): GlowingCartoonMaterial {
+  const material = cartoon({ ...options, vertexColors: true });
+  const glowUniforms = { dim: { value: 0 } };
+  const inner = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    inner.call(material, shader, renderer);
+    shader.uniforms.uGlowDim = glowUniforms.dim;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float glow;\nvarying float vGlow;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = glow;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vGlow;\nuniform float uGlowDim;")
+      // The more light shines through a part, the less its reflected colour shows.
+      .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - uGlowDim * clamp(vGlow, 0.0, 1.0);")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;");
+  };
+  material.customProgramCacheKey = () => `cartoon-v1|${options.wind ?? "none"}|glow-v2`;
+  return Object.assign(material, { glowUniforms });
+}
+
+/** A `glowingCartoon` material. `glowUniforms.dim` (0–1) fades the paper's own colour as its light grows. */
+export type GlowingCartoonMaterial = MeshToonMaterial & { readonly glowUniforms: { readonly dim: { value: number } } };
+
 const cache = new Map<string, MeshToonMaterial>();
 
 /**

@@ -641,6 +641,17 @@ export class WandererModel extends EnemyModelBase {
     this.material.dispose();
   }
 
+  /** A still, eyes-open pose: settling never starts (or freezes halfway through) a blink or a mumble. */
+  override settle(gaitPhase?: number): void {
+    const blink = this.nextBlink;
+    const chew = this.nextChew;
+    this.blinkT = this.chewT = -1;
+    this.nextBlink = this.nextChew = Number.POSITIVE_INFINITY;
+    super.settle(gaitPhase);
+    this.nextBlink = blink;
+    this.nextChew = chew;
+  }
+
   protected override onHit(): void {
     this.springs.head.kick(-5, (Math.random() * 2 - 1) * 3);
     this.springs.tie.kick(-5, (Math.random() * 2 - 1) * 4);
@@ -933,8 +944,9 @@ export const WANDERER: EnemySpecies = {
   combat: {
     maxHealth: 200,
     bite: { damage: 20, interval: 1 },
-    // Stands just in front of a Seed Blaster's nozzle; the chomp lands on its tip.
-    reach: 2.75,
+    // Leans in about 1.45 units to bite: in front of a Seed Blaster it stands
+    // just past the nozzle, and the chomp lands on its tip.
+    reach: 1.45,
     body: { front: 0.5, back: 0.35, height: 2.6 },
   },
   hitVolumes: [new Box3(new Vector3(-0.45, 0, -0.35), new Vector3(0.45, 2.7, 0.9))],

@@ -18,7 +18,8 @@ import { SEED_BLASTER, SeedBlasterModel } from "../src/plants/species/seedBlaste
 
 const SPAWN_X = 11.2;
 const ground = (x: number) => (x > -9 && x < 9 ? 0.62 : 0);
-const REACH = WANDERER.combat.reach;
+/** Where a Wanderer stands to eat a Seed Blaster, from the plant's tile centre. */
+const REACH = SEED_BLASTER.combat.front + WANDERER.combat.reach;
 
 type Logged = { t: number; type: keyof GameEvents; data: Record<string, unknown> };
 

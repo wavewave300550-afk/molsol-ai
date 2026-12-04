@@ -1,24 +1,8 @@
 import type { EventBus } from "../core/EventBus.ts";
 import type { GameEvents } from "../core/events.ts";
 import type { TileRecord } from "../grid/GridModel.ts";
-
-const SPROUT_ICON = `
-<svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-  <path d="M16 29V15" stroke="#3f9e3f" stroke-width="3.2" stroke-linecap="round" fill="none"/>
-  <path d="M16 17C16 10 11 6.5 4.5 7c0 7 4.5 10.5 11.5 10z" fill="#7fd65a" stroke="#3f9e3f" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M16 14.5c0-6 4.5-9.5 11.5-9.5 0 6.8-4.6 10-11.5 9.5z" fill="#9be86d" stroke="#3f9e3f" stroke-width="2" stroke-linejoin="round"/>
-</svg>`;
-
-const SOUND_ON = `
-<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-  <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-  <path d="M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-</svg>`;
-const SOUND_OFF = `
-<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-  <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-  <path d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-</svg>`;
+import { SPROUT_ICON } from "./icons.ts";
+import type { SoundSwitch } from "./SoundSwitch.ts";
 
 /**
  * Lightweight DOM overlay: title badge, a tile read-out and short messages
@@ -34,7 +18,7 @@ export interface HudOptions {
   /** Whether a seed in hand could go on this tile. */
   canPlant?: (speciesId: string, tile: TileRecord) => boolean;
   /** Sound on/off switch in the title badge (M on a keyboard). */
-  sound?: { muted: () => boolean; setMuted: (muted: boolean) => void };
+  sound?: SoundSwitch;
 }
 
 export class Hud {
@@ -52,7 +36,6 @@ export class Hud {
   private budTipShown = false;
   private budsCollected = 0;
   private readonly unsubscribe: (() => void)[] = [];
-  private readonly soundButton: HTMLButtonElement | null = null;
 
   constructor(parent: HTMLElement, events: EventBus<GameEvents>, options: HudOptions = {}) {
     this.options = options;
@@ -62,9 +45,7 @@ export class Hud {
       <div class="badge title-badge">
         <span class="badge-icon">${SPROUT_ICON}</span>
         <span class="title-text">Sprout Siege</span>
-        ${options.sound ? `<button type="button" class="sound-toggle"></button>` : ""}
       </div>
-      <div class="badge tag-badge">Garden prototype</div>
       <div class="readout" role="status" aria-live="polite">
         <span class="readout-label"></span>
         <span class="readout-value"></span>
@@ -81,25 +62,16 @@ export class Hud {
     this.readoutValue = this.root.querySelector(".readout-value")!;
     this.hint = this.root.querySelector(".hint")!;
     this.toast = this.root.querySelector(".toast")!;
-    this.soundButton = this.root.querySelector<HTMLButtonElement>(".sound-toggle");
-    if (this.soundButton && options.sound) {
-      const sound = options.sound;
-      const toggle = () => {
-        sound.setMuted(!sound.muted());
-        this.renderSound();
-      };
-      this.soundButton.addEventListener("click", (e) => {
-        e.stopPropagation();
-        toggle();
-      });
+    const sound = options.sound;
+    if (sound) {
+      this.root.querySelector(".title-badge")!.appendChild(sound.button());
       const onKey = (e: KeyboardEvent) => {
-        if (e.code !== "KeyM" || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.code !== "KeyM" || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-        toggle();
+        sound.toggle();
       };
       window.addEventListener("keydown", onKey);
       this.unsubscribe.push(() => window.removeEventListener("keydown", onKey));
-      this.renderSound();
     }
 
     this.unsubscribe.push(
@@ -186,16 +158,19 @@ export class Hud {
     this.root.remove();
   }
 
-  private renderSound(): void {
-    const button = this.soundButton;
-    const sound = this.options.sound;
-    if (!button || !sound) return;
-    const muted = sound.muted();
-    button.innerHTML = muted ? SOUND_OFF : SOUND_ON;
-    button.setAttribute("aria-pressed", String(!muted));
-    button.setAttribute("aria-label", muted ? "Sound off (M)" : "Sound on (M)");
-    button.title = muted ? "Sound off · M to toggle" : "Sound on · M to toggle";
-    button.dataset.muted = String(muted);
+  /** A short tip in the message bubble. */
+  tip(message: string, ms = 3200): void {
+    this.show(message, "tip", ms);
+  }
+
+  /** Clears the message bubble and the tile read-out (a new level, the menu). */
+  clear(): void {
+    window.clearTimeout(this.toastTimer);
+    this.toast.classList.remove("toast-show");
+    this.hovered = null;
+    this.selected = null;
+    this.armed = null;
+    this.render();
   }
 
   private name(speciesId: string): string {
@@ -231,7 +206,7 @@ export class Hud {
       this.readoutValue.textContent = where(tile);
       return;
     }
-    this.hint.textContent = "Tap glowing buds for Bloom Energy · Pick a seed card (or press 1), then tap a tile · Esc cancels";
+    this.hint.textContent = "Tap glowing buds for Bloom Energy · Pick a seed card (1, 2), then tap a tile · Esc cancels · P pauses";
     // Hover wins while pointing, so the player can compare with the selection.
     const tile = this.hovered ?? this.selected;
     const mode = this.hovered ? "hover" : this.selected ? "selected" : "idle";

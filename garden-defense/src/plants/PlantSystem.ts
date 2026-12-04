@@ -216,7 +216,14 @@ export class PlantSystem implements System {
     this.wasAnimating = animating;
   }
 
-  dispose(): void {
+  /** Pulls every plant up at once (a fresh level). */
+  clear(): void {
     for (const plant of [...this.placed]) this.remove({ row: plant.tile.row, col: plant.tile.col });
+    this.wasAnimating = false;
+    this.shadowClock = 0;
+  }
+
+  dispose(): void {
+    this.clear();
   }
 }

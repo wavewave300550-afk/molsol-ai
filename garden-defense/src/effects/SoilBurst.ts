@@ -175,4 +175,16 @@ export class SoilBurst implements System {
   get busy(): boolean {
     return this.live > 0;
   }
+
+  /** Removes every clod and puff at once. */
+  clear(): void {
+    this.chunks.forEach((c, i) => {
+      if (!c.active) return;
+      c.active = false;
+      this.mesh.setMatrixAt(i, _m.makeScale(0, 0, 0));
+    });
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.live = 0;
+    for (const p of this.puffs) p.mesh.visible = false;
+  }
 }
