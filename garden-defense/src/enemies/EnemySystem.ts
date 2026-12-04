@@ -4,7 +4,7 @@ import type { GameEvents } from "../core/events.ts";
 import type { System } from "../core/System.ts";
 import { Health } from "../combat/Health.ts";
 import { damp } from "../utils/math.ts";
-import type { SlowEffect } from "../plants/types.ts";
+import { SWALLOW_PULL, type SlowEffect } from "../plants/types.ts";
 import type { EnemyRegistry } from "./EnemyRegistry.ts";
 import type { EnemyModel, EnemySpecies } from "./types.ts";
 
@@ -13,6 +13,33 @@ export interface SlowStatus {
   left: number;
   speed: number;
   biteInterval: number;
+}
+
+/** A leap in progress: from where to where, and its timeline (seconds since it started). */
+export interface LeapState {
+  readonly fromX: number;
+  readonly toX: number;
+  readonly takeoff: number;
+  readonly air: number;
+  readonly recover: number;
+  time: number;
+  landed: boolean;
+}
+
+/** A shove from a shockwave in progress. */
+export interface ShoveState {
+  /** Seconds the slide lasts, and how far it goes in total. */
+  readonly duration: number;
+  readonly distance: number;
+  time: number;
+}
+
+/** Being pulled into a plant's mouth: an arc from `from` to `to`, shrinking away. */
+export interface GulpState {
+  readonly from: Vector3;
+  readonly to: Vector3;
+  readonly scale: number;
+  time: number;
 }
 
 /** An enemy on the lawn. */
@@ -44,6 +71,18 @@ export interface ActiveEnemy {
   turn: number;
   /** Sticky slow, or null. Hits never stack: they only top the time back up. */
   slow: SlowStatus | null;
+  /** A leap over a plant in progress (leapers), or null. */
+  leap: LeapState | null;
+  /** True once it has used its one leap. */
+  vaulted: boolean;
+  /** Seized by a devouring plant: it can't move, bite or be shot until it is swallowed (or let go). */
+  held: boolean;
+  /** Being shoved back by a shockwave, or null. */
+  shove: ShoveState | null;
+  /** Seconds left standing dazed (after a shove). */
+  stun: number;
+  /** Swallowed whole: being pulled into a mouth (it is removed at the end), or null. */
+  gulp: GulpState | null;
 }
 
 export interface EnemyDamageResult {
@@ -145,6 +184,12 @@ export class EnemySystem implements System {
       eating: false,
       turn: 0,
       slow: null,
+      leap: null,
+      vaulted: false,
+      held: false,
+      shove: null,
+      stun: 0,
+      gulp: null,
     };
     model.onDefeatLanded = (at) => this.o.onDefeatLanded?.(at, enemy);
     model.onStep = (at, stomp) => {
@@ -202,6 +247,94 @@ export class EnemySystem implements System {
     enemy.model.hit();
     this.checkRage(enemy);
     return { taken, killed: false };
+  }
+
+  /**
+   * Can a plant's shot hit it, and should plants aim at it, right now? Alive,
+   * in play, out of the ground and not already in a devourer's grip.
+   */
+  canBeHit(enemy: ActiveEnemy): boolean {
+    return this.isActive(enemy) && enemy.model.targetable && !enemy.held;
+  }
+
+  /** Busy with something other than walking and eating: leaping, shoved, dazed or held. */
+  isBusy(enemy: ActiveEnemy): boolean {
+    return !!enemy.leap || !!enemy.shove || enemy.stun > 0 || enemy.held || !!enemy.gulp;
+  }
+
+  /**
+   * A leaper jumps over the plant in its way, landing at `toX` (only once,
+   * and only for species that leap). `height` is the plant's height, so the
+   * arc clears it. Returns false if it can't (or already did).
+   */
+  vault(id: number, toX: number, height: number, over: string): boolean {
+    const enemy = this.get(id);
+    if (!enemy || !this.isActive(enemy) || enemy.vaulted || enemy.leap || !enemy.species.vault || this.isBusy(enemy)) return false;
+    const distance = Math.max(0.5, enemy.x - toX);
+    const timeline = enemy.model.vault(distance, height);
+    if (timeline.air <= 0) return false;
+    enemy.leap = { fromX: enemy.x, toX: enemy.x - distance, takeoff: timeline.takeoff, air: timeline.air, recover: timeline.recover, time: 0, landed: false };
+    enemy.vaulted = true;
+    enemy.stopX = null;
+    enemy.eating = false;
+    enemy.model.setEating(false);
+    this.o.requestShadowUpdate?.();
+    this.o.events.emit("enemy:vaulted", { id, speciesId: enemy.species.id, row: enemy.row, x: enemy.x, over });
+    return true;
+  }
+
+  /** Shoved back by a shockwave: slides `distance` towards where it came from, then stands dazed for `stun` seconds. */
+  knockback(id: number, distance: number, stun: number): boolean {
+    const enemy = this.get(id);
+    if (!enemy || !this.isActive(enemy) || enemy.leap || enemy.held || enemy.gulp || enemy.model.phase !== "walking") return false;
+    // Never shoved back off the lawn.
+    const room = Math.max(0, this.o.spawnX - 0.4 - enemy.x);
+    enemy.shove = { duration: 0.3, distance: Math.min(distance, room), time: 0 };
+    enemy.stun = Math.max(enemy.stun, 0.3 + stun);
+    enemy.stopX = null;
+    enemy.eating = false;
+    enemy.model.setEating(false);
+    enemy.model.knockback(0.3 + stun);
+    this.o.requestShadowUpdate?.();
+    this.o.events.emit("enemy:pushed", { id, speciesId: enemy.species.id, row: enemy.row, x: enemy.x });
+    return true;
+  }
+
+  /** Seized by a devouring plant (it freezes, can't bite and can't be shot), or let go again. */
+  hold(id: number, held = true): boolean {
+    const enemy = this.get(id);
+    if (!enemy) return false;
+    if (held && (!this.isActive(enemy) || enemy.leap || enemy.gulp)) return false;
+    enemy.held = held;
+    if (held) {
+      enemy.stopX = enemy.x;
+      enemy.eating = false;
+      enemy.model.setEating(false);
+    }
+    return true;
+  }
+
+  /**
+   * Swallowed whole: it is defeated on the spot, flails, and is pulled into
+   * `mouth` (world position) over `SWALLOW_PULL` seconds, shrinking away.
+   */
+  swallow(id: number, mouth: Vector3): boolean {
+    const enemy = this.get(id);
+    if (!enemy || !this.isActive(enemy)) return false;
+    enemy.health.damage(enemy.health.current);
+    enemy.held = false;
+    enemy.leap = null;
+    enemy.shove = null;
+    enemy.slow = null;
+    enemy.stopX = null;
+    enemy.eating = false;
+    enemy.model.setEating(false);
+    enemy.model.setHealth(0);
+    enemy.model.swallowed();
+    enemy.gulp = { from: enemy.model.root.position.clone(), to: mouth.clone(), scale: enemy.model.root.scale.x, time: 0 };
+    this.o.requestShadowUpdate?.();
+    this.o.events.emit("enemy:died", { id, speciesId: enemy.species.id, row: enemy.row, cause: "swallowed" });
+    return true;
   }
 
   /** Species with a rage snap once their health drops to the threshold: a tantrum, then faster for good. */
@@ -273,12 +406,28 @@ export class EnemySystem implements System {
 
   update(dt: number, elapsed: number): void {
     for (const enemy of [...this.active]) {
+      if (enemy.gulp) {
+        this.updateGulp(enemy, dt, elapsed);
+        continue;
+      }
       if (enemy.slow) {
         enemy.slow.left -= dt;
         if (enemy.slow.left <= 0 || enemy.health.dead) enemy.slow = null;
       }
       this.syncTempo(enemy);
-      let step = enemy.speed * this.speedScale(enemy) * enemy.model.stride * dt;
+      if (enemy.leap) this.updateLeap(enemy, enemy.leap, dt);
+      if (enemy.shove) {
+        const s = enemy.shove;
+        const before = s.time;
+        s.time = Math.min(s.duration, s.time + dt);
+        // Fast at first, easing to a stop.
+        const ease = (t: number) => 1 - Math.pow(1 - t / s.duration, 2);
+        enemy.x += s.distance * (ease(s.time) - ease(before));
+        if (s.time >= s.duration) enemy.shove = null;
+      }
+      enemy.stun = Math.max(0, enemy.stun - dt);
+      const walking = !enemy.leap && !enemy.shove && enemy.stun <= 0 && !enemy.held;
+      let step = walking ? enemy.speed * this.speedScale(enemy) * enemy.model.stride * dt : 0;
       // Never walk through a plant, however long the frame.
       if (enemy.stopX !== null) step = Math.max(0, Math.min(step, enemy.x - enemy.stopX));
       enemy.x -= step;
@@ -295,6 +444,7 @@ export class EnemySystem implements System {
         this.o.events.emit("enemy:reachedHouse", { id: enemy.id, speciesId: enemy.species.id, row: enemy.row });
       }
       enemy.model.motion = this.motion;
+      if (enemy.gulp) continue;
       this.place(enemy);
       enemy.model.update(dt, elapsed, enemy.distance);
       if (enemy.model.phase === "gone") this.remove(enemy.id);
@@ -310,6 +460,38 @@ export class EnemySystem implements System {
 
   dispose(): void {
     this.clear();
+  }
+
+  /** Moves a leaper along its arc's ground track (the model draws the height), and lands it. */
+  private updateLeap(enemy: ActiveEnemy, leap: LeapState, dt: number): void {
+    if (enemy.health.dead) {
+      enemy.leap = null;
+      return;
+    }
+    leap.time += dt;
+    const u = Math.min(1, Math.max(0, (leap.time - leap.takeoff) / leap.air));
+    enemy.x = leap.fromX + (leap.toX - leap.fromX) * u;
+    if (!leap.landed && leap.time >= leap.takeoff + leap.air) {
+      leap.landed = true;
+      this.o.burst?.(new Vector3(enemy.x, this.o.groundHeight(enemy.x, enemy.z), enemy.z));
+      this.o.events.emit("enemy:landed", { id: enemy.id, speciesId: enemy.species.id, row: enemy.row, x: enemy.x });
+    }
+    if (leap.time >= leap.takeoff + leap.air + leap.recover) enemy.leap = null;
+  }
+
+  /** Pulled along an arc into a plant's mouth, spinning and shrinking, then gone. */
+  private updateGulp(enemy: ActiveEnemy, dt: number, elapsed: number): void {
+    const g = enemy.gulp!;
+    g.time += dt;
+    const k = Math.min(1, g.time / SWALLOW_PULL);
+    const ease = k * k * (3 - 2 * k);
+    const root = enemy.model.root;
+    root.position.lerpVectors(g.from, g.to, ease);
+    root.position.y += Math.sin(k * Math.PI) * 0.9;
+    root.scale.setScalar(Math.max(0.02, g.scale * (1 - 0.92 * Math.pow(k, 1.4))));
+    root.rotation.z = -k * 2.2;
+    enemy.model.update(dt, elapsed, enemy.distance);
+    if (k >= 1) this.remove(enemy.id);
   }
 
   private place(enemy: ActiveEnemy): void {

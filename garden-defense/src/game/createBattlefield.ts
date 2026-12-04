@@ -12,6 +12,7 @@ import { PlantProduction } from "../economy/PlantProduction.ts";
 import { SeedShop } from "../economy/SeedShop.ts";
 import { BurstEffects } from "../effects/BurstEffects.ts";
 import { CombatEffects } from "../effects/CombatEffects.ts";
+import { Shockwaves } from "../effects/Shockwaves.ts";
 import { SoilBurst } from "../effects/SoilBurst.ts";
 import { StickyGoo } from "../effects/StickyGoo.ts";
 import type { EnemyRegistry } from "../enemies/EnemyRegistry.ts";
@@ -57,6 +58,8 @@ export interface BattlefieldHandle extends Battlefield {
   readonly effects: CombatEffects;
   /** The Burst Balsam's explosions. */
   readonly bursts: BurstEffects;
+  /** Shy plants' shockwave rings. */
+  readonly shockwaves: Shockwaves;
   /** Sticky goo on slowed zombies. */
   readonly goo: StickyGoo;
   readonly soil: SoilBurst;
@@ -134,9 +137,13 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
     groundHeight,
     resolveHit: (p, from, to) => combat?.resolveHit(p, from, to) ?? false,
     trail: (at, kind) => effects.trail(at, kind),
+    onTurn: (p) => events.emit("projectile:turned", { row: p.row, x: p.position.x, kind: p.kind }),
+    onReturn: (p) => combat?.shotReturned(p),
   });
   const bursts = new BurstEffects();
   o.layers.effects.add(bursts.root);
+  const shockwaves = new Shockwaves();
+  o.layers.effects.add(shockwaves.root);
   const goo = new StickyGoo(enemies);
   o.layers.effects.add(goo.root);
   combat = new CombatSystem({
@@ -150,6 +157,7 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
     tileSize: layout.tileSize,
     effects,
     burstEffects: bursts,
+    shockwaves,
     audio: o.audio,
   });
 
@@ -186,6 +194,7 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
   group.add(projectiles);
   group.add(effects);
   group.add(bursts);
+  group.add(shockwaves);
   group.add(goo);
   group.add(buds);
   group.add(production);
@@ -199,6 +208,7 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
     combat,
     effects,
     bursts,
+    shockwaves,
     goo,
     soil,
     bank,
@@ -216,6 +226,7 @@ export function createBattlefield(o: BattlefieldOptions): BattlefieldHandle {
       projectiles.clear();
       effects.clear();
       bursts.clear();
+      shockwaves.clear();
       goo.clear();
       soil.clear();
       combat!.reset();

@@ -80,7 +80,7 @@ export interface GameEvents {
   /** An enemy took damage (amount only; never shown on screen). */
   "enemy:damaged": { id: number; row: number; amount: number };
   /** An enemy was defeated (its death animation is starting). */
-  "enemy:died": { id: number; speciesId: string; row: number };
+  "enemy:died": { id: number; speciesId: string; row: number; cause?: "swallowed" };
   /** An enemy flew into its permanent rage (the Diva losing her wig). */
   "enemy:enraged": { id: number; speciesId: string; row: number; x: number; tantrum: number };
   /** A sticky hit slowed an enemy (`fresh` false: it was already slowed and only topped up). */
@@ -97,6 +97,26 @@ export interface GameEvents {
   "plant:burst": { plantId: number; speciesId: string; row: number; col: number; x: number; hits: number; defeated: number };
   /** The shovel dug a plant up (its tile is free again). */
   "plant:uprooted": { tile: TileRecord; speciesId: string };
+  /** A boomerang shot turned at the far end of its flight. */
+  "projectile:turned": { row: number; x: number; kind: ProjectileKind };
+  /** A boomerang shot came home; `caught` when its plant was still there to catch it. */
+  "projectile:returned": { plantId: number; row: number; x: number; kind: ProjectileKind; caught: boolean };
+  /** A devouring plant lunged at a zombie. */
+  "plant:lunged": { plantId: number; enemyId: number; speciesId: string; row: number; x: number };
+  /** ...and swallowed it whole (it now digests). */
+  "plant:devoured": { plantId: number; enemyId: number; speciesId: string; enemySpeciesId: string; row: number; x: number; digest: number };
+  /** Digestion is over: the burp. */
+  "plant:burped": { plantId: number; speciesId: string; row: number; x: number };
+  /** A shy plant folded up behind its shield; the shockwave shoved `pushed` zombies back. */
+  "plant:sheltered": { plantId: number; speciesId: string; row: number; x: number; pushed: number; shield: number };
+  /** A bite bounced off a shield. */
+  "plant:blocked": { plantId: number; enemyId: number; speciesId: string; row: number; x: number };
+  /** A leaper took off over a plant. */
+  "enemy:vaulted": { id: number; speciesId: string; row: number; x: number; over: string };
+  /** ...and crash-landed. */
+  "enemy:landed": { id: number; speciesId: string; row: number; x: number };
+  /** A zombie was shoved back by a shockwave. */
+  "enemy:pushed": { id: number; speciesId: string; row: number; x: number };
   /** The Bloom Energy balance changed (never negative). */
   "energy:changed": { balance: number; delta: number; reason: EnergyReason };
   /** A Bloom bud appeared over the lawn (world position of where it will hover). */
