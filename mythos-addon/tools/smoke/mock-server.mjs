@@ -571,6 +571,19 @@ export const world = {
 };
 
 // ------------------------------------------------------------------ test driver
+// Vanilla command names (including Education Edition ones): a custom command with the same short
+// name loses its alias ("Custom Command alias [summon] already in use").
+const VANILLA_COMMANDS = new Set(
+  ("ability aimassist allowlist alwaysday camera camerashake changesetting clear clearspawnpoint clone "
+   + "code connect controlscheme damage daylock dedicatedwsserver deop dialogue difficulty effect enchant "
+   + "event execute fill fog function gamemode gamerule gametest give help hud immutableworld "
+   + "inputpermission kick kill list locate loot me mobevent msg music op ops particle permission place "
+   + "playanimation playsound project recipe reload reloadconfig reloadpacketlimitconfig replaceitem ride "
+   + "save say schedule scoreboard script scriptevent sendshowstoreoffer setblock setmaxplayers "
+   + "setworldspawn spawnpoint spreadplayers stop stopsound structure summon tag teleport tell tellraw "
+   + "testfor testforblock testforblocks tickingarea time title titleraw toggledownfall tp transfer w wb "
+   + "weather whitelist worldbuilder wsserver xp").split(" "),
+);
 export const __commands = new Map();
 export const __mock = {
   dims,
@@ -582,6 +595,8 @@ export const __mock = {
       customCommandRegistry: {
         registerCommand(def, cb) {
           if (!/^[a-z0-9_]+:[a-z0-9_]+$/.test(def.name)) issue(`command name ${def.name}`);
+          const alias = def.name.split(":")[1];
+          if (VANILLA_COMMANDS.has(alias)) issue(`command ${def.name}: alias [${alias}] is a vanilla command`);
           if (!def.description) issue(`command ${def.name} has no description`);
           if (__commands.has(def.name)) issue(`command ${def.name} registered twice`);
           for (const p of [...(def.mandatoryParameters ?? []), ...(def.optionalParameters ?? [])]) {

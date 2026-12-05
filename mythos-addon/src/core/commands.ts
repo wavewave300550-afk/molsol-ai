@@ -12,7 +12,10 @@ import { Codex } from "./codex.js";
 import { T } from "./lang.js";
 import { data, save } from "./store.js";
 
-/** Slash commands: /mythos:codex, :summon, :dismiss, :ability [n], :items, :resetcooldowns. */
+/**
+ * Slash commands: /mythos:codex, :call, :dismiss, :power [n], :items, :resetcooldowns.
+ * Names avoid vanilla commands (summon, ability) so the short aliases (/call, /power...) work too.
+ */
 export function registerCommands(act: Actions, codex: Codex): void {
   system.beforeEvents.startup.subscribe((ev) => {
     const reg = ev.customCommandRegistry;
@@ -36,12 +39,12 @@ export function registerCommands(act: Actions, codex: Codex): void {
       reg.registerCommand({ name: `mythos:${name}`, description, permissionLevel: level, cheatsRequired: false }, forPlayer(fn));
 
     simple("codex", "Open the Celestial Codex.", (p) => codex.open(p));
-    simple("summon", "Summon your companion.", (p) => act.summon(p));
+    simple("call", "Call your companion to your side.", (p) => act.summon(p));
     simple("dismiss", "Dismiss your companion.", (p) => act.dismiss(p));
     simple("items", "Receive the Jade Seal and the Ruyi Scepter.", (p) => act.giveItems(p));
     reg.registerCommand(
       {
-        name: "mythos:ability",
+        name: "mythos:power",
         description: "Unleash your selected ability, or ability 1-5.",
         permissionLevel: CommandPermissionLevel.Any,
         cheatsRequired: false,

@@ -117,13 +117,13 @@ holds:
 
 ## Commands
 
-None of these need cheats.
+None of these need cheats. Each also works by its short name (`/codex`, `/call`, `/power`…) unless another add-on uses that name.
 
 | Command | |
 |---|---|
 | `/mythos:codex` | Open the Celestial Codex |
-| `/mythos:summon` · `/mythos:dismiss` | Summon or dismiss your companion |
-| `/mythos:ability [1-5]` | Unleash the selected power, or power *n* |
+| `/mythos:call` · `/mythos:dismiss` | Call or dismiss your companion |
+| `/mythos:power [1-5]` | Unleash the selected power, or power *n* |
 | `/mythos:items` | Receive any relic you are missing |
 | `/mythos:resetcooldowns` | Make every power ready (operators only) |
 

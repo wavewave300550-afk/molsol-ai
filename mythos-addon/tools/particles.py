@@ -284,9 +284,7 @@ def effects():
         "minecraft:emitter_rate_instant": {"num_particles": 14},
         "minecraft:emitter_lifetime_once": {"active_time": 0.1},
         "minecraft:emitter_shape_box": {"half_dimensions": [5, 0.5, 5], "direction": [0.05, -1, 0.02]},
-        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.9,
-                                                   "expiration_expression": "v.particle_age > 0.1 && "
-                                                                            "q.is_colliding"},
+        "minecraft:particle_lifetime_expression": {"max_lifetime": 0.9},
         "minecraft:particle_initial_speed": 26,
         "minecraft:particle_motion_collision": {"collision_radius": 0.05, "expire_on_contact": True},
         "minecraft:particle_appearance_billboard": _bill("streak", [0.035, 0.55], "lookat_direction"),

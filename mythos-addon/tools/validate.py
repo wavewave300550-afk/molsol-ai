@@ -118,6 +118,9 @@ def main() -> int:
             err(f"particle {p.name}: unknown material {brp['material']}")
         if not texture_exists(brp["texture"]):
             err(f"particle {p.name}: texture {brp['texture']} missing")
+        # particle Molang has no entity context: queries fail to resolve in game
+        for q in sorted(set(re.findall(r"\b(?:q|query)\.[a-z_]+", json.dumps(pe)))):
+            err(f"particle {p.name}: {q} is not available in particle Molang")
     sounds = load(RP / "sounds/sound_definitions.json")["sound_definitions"]
     for ev, sd in sounds.items():
         for s in sd["sounds"]:
@@ -338,9 +341,9 @@ def main() -> int:
         known = pid in particles or pid in bp_entities or pid in items or pid in {"mythos:data", "mythos:owner"} \
             or pid.split(":", 1)[1] in {"pose", "size", "curl", "variant", "stage", "scale", "radius", "phase",
                                        "spin", "lift"} or pid.startswith(("mythos:mount", "mythos:despawn",
-                                                                           "mythos:codex", "mythos:summon",
+                                                                           "mythos:codex", "mythos:call",
                                                                            "mythos:dismiss", "mythos:items",
-                                                                           "mythos:ability",
+                                                                           "mythos:power",
                                                                            "mythos:resetcooldowns"))
         if not known:
             err(f"script identifier {pid} is unknown")
