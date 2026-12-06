@@ -34,6 +34,8 @@ def parse():
     a.add_argument('--samples', type=int, default=3)
     a.add_argument('--out', type=str, default=os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'render', 'exr')))
     a.add_argument('--skip-existing', action='store_true')
+    a.add_argument('--claim', action='store_true', help='work queue: several processes can share one frame range')
+    a.add_argument('--max-frames', type=int, default=0, help='exit after rendering this many frames (0 = no limit)')
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
     return a.parse_args(argv)
 
@@ -127,10 +129,20 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     shots = SH.build_shots(None)
     frames = [int(x) for x in args.frames.split(',')] if args.frames else range(args.start, args.end, args.step)
+    done = 0
     for f in frames:
+        if args.max_frames and done >= args.max_frames:
+            break
         path = os.path.join(args.out, 'f%04d.exr' % f)
         if args.skip_existing and os.path.exists(path):
             continue
+        if args.claim:
+            try:
+                fd = os.open(path + '.claim', os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                continue
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
         t0 = time.time()
         sc.frame_set(f)
         t = f / choreo.FPS
@@ -139,6 +151,9 @@ def main():
         sc.render.filepath = path
         bpy.ops.render.render(write_still=True)
         depth_pass(sc, os.path.join(args.out, 'z%04d.exr' % f))
+        if args.claim:
+            os.remove(path + '.claim')
+        done += 1
         print('FRAME %d %s %.1fs' % (f, s.name, time.time() - t0), flush=True)
 
 

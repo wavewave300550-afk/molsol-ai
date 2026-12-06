@@ -19,13 +19,13 @@ python3 crust.py                 # stone crust breaking off the dragon          
 python3 build_film.py            # re-assemble with both point caches attached
 
 # --- picture -------------------------------------------------------------
-# two Eevee processes in parallel (the software GL uses ~2 cores each)
-python3 render.py -- --start 0 --end 1440 --step 2 --scale 0.6667 --samples 2 --skip-existing &
-python3 render.py -- --start 1 --end 1440 --step 2 --scale 0.6667 --samples 2 --skip-existing &
-wait
+# two Eevee workers sharing one frame queue, recycled every 50 frames and restarted
+# on crashes (resumable: finished frames are skipped)
+python3 render_farm.py --workers 2 --batch 50 -- --scale 0.6667 --samples 2
 python3 post.py                  # grade, bloom, aerial fog, titles, grain       -> render/frames/*.png
 
 # --- sound ----------------------------------------------------------------
 (cd ../audio && python3 make_soundtrack.py)                                     # -> output/soundtrack.wav
 
 python3 encode.py                # -> output/awakening_of_the_celestial_dragon.mp4
+python3 verify.py                # streams, loudness, lightning flash/thunder sync, contact sheet

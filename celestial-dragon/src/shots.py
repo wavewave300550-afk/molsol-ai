@@ -70,7 +70,7 @@ def build_shots(ref):
         tgt = _lerp((-10, -10, 52), (0, -22, 34), u)
         return loc + shake(t, 1.2, 1, 0.15), tgt, 34.0 - 2 * u, 0.0, None
     S.append(Shot('A_storm_vista', 0.0, 7.0, camA, world='storm', sets=('storm', 'cathedral'), fog=0.0,
-                  rain='cam', exposure=1.8, post_fog=(0.0011, (0.06, 0.07, 0.09), 0.25)))
+                  rain='cam', exposure=1.8, post_fog=(0.0005, (0.06, 0.07, 0.09), 0.25)))
 
     # B -------------------------------------------------------------- approach the broken roof
     def camB(t):
@@ -79,7 +79,7 @@ def build_shots(ref):
         tgt = _lerp((0, -28, 40), (0, -22, 38), smooth(u))
         return loc + shake(t, 0.4, 2, 0.3), tgt, 30.0, 0.0, None
     S.append(Shot('B_approach', 7.0, 11.0, camB, world='storm', sets=('storm', 'cathedral', 'dragon'), fog=0.0,
-                  rain='cam', exposure=1.9, post_fog=(0.0012, (0.06, 0.07, 0.09), 0.25)))
+                  rain='cam', exposure=3.0, post_fog=(0.0006, (0.06, 0.07, 0.09), 0.25)))
 
     # C -------------------------------------------------------------- descend through the roof hole
     def camC(t):

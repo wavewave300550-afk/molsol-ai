@@ -45,6 +45,7 @@ run_all.sh                          # whole film from scratch
 | post | `src/post.py` | exposure, depth-based aerial perspective, cloud white-out transitions, multi-scale bloom and anamorphic streak, filmic tone curve, split-tone grade, vignette, letterbox, titles, film grain, fades |
 | sound | `audio/` | see `audio/README.md`: procedural score, storm ambience, thunder synced to each bolt, heartbeats, stone cracks, debris, wings, the roar; mixed to −15 LUFS with all sync points read from `timeline.json` |
 | encode | `src/encode.py` | ffmpeg mux |
+| checks | `src/exposure_stats.py`, `src/verify.py` | luminance statistics per shot (exposure calibration); final check of streams, black frames, loudness, picture/sound sync of every lightning strike, contact sheet |
 
 Development viewers: `src/lookdev.py`, `src/preview_*.py`, `src/pose_test.py`.
 
