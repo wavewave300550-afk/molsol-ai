@@ -1,0 +1,74 @@
+# The Awakening of the Celestial Dragon
+
+A 60-second animated short, generated entirely from code: every model, texture,
+environment, animation, simulation, effect, note of music and sound effect.
+No external assets, no scanned or downloaded textures, no AI image/video/audio
+generation.
+
+**Film:** `output/awakening_of_the_celestial_dragon.mp4`, H.264 High, 1920×1080,
+24 fps, 1440 frames, 2.39:1 letterboxed, AAC 320 kb/s 48 kHz stereo.
+
+| time | shot | |
+|---|---|---|
+| 0–7 s | A storm vista | an aerial push through rain over a mountain valley; lightning reveals the cathedral on its mesa; title |
+| 7–11 s | B approach | past the buttresses toward the broken roof |
+| 11–15 s | C descent | down through the roof hole, light shafts, heartbeats; the petrified dragon in the nave |
+| 15–19.5 s | D the eye | extreme close-up: the stone crust cracks and the eye opens |
+| 19.5–24 s | E cracking | energy surges along the body, stone shell sheds, head lifts |
+| 24–30 s | F rising | low angle: the dragon rises on planted legs and looks up |
+| 30–35 s | G wings | wings unfurl, piers and vaults are smashed, the roar |
+| 35–38 s | H exterior | a wing bursts through the wall, debris, lightning |
+| 38–41 s | I1 launch | crouch and launch through the roof |
+| 41–45 s | I2 ascent | climbing through the storm beside a lightning strike, into the clouds |
+| 45–52 s | J above the clouds | break-through into a celestial twilight above a sea of clouds |
+| 52–57 s | K eclipse | flying toward the eclipse; diamond-ring flare |
+| 57–60 s | L end | end title over the corona |
+
+## Pipeline
+
+```
+run_all.sh                          # whole film from scratch
+```
+
+| stage | file | what it does |
+|---|---|---|
+| sculpt | `src/sdf.py`, `src/dragon_model.py` | vectorised signed-distance sculpt of the dragon (hundreds of smooth-blended primitives: skull, jaw, brow ridges, neck, ribcage, limbs, digits), marching cubes into a body and a separately sculpted, finer head (1.66 M triangles, decimated to 0.64 M in the rig); horns, dorsal blades, claws, teeth, eyelids and eyes as hard parts; wings as bone tubes with Coons-patch membranes; 92-bone skeleton |
+| rig | `src/build_dragon.py`, `src/anim_rig.py` | decimation, region-aware skin weights, Blender armature, attributes for shading (rest position, along-body coordinate, belly, membrane UV) |
+| shading | `src/materials_dragon.py` | Voronoi scale tiling whose density follows the body, belly plates, a stone crust that sheds by a noise-ordered front, cracks of light, energy veins that travel with a wave front, emissive slit-pupil eyes, violet translucent membranes with pulsing veins |
+| architecture | `src/cathedral.py`, `src/build_cathedral.py` | gothic cathedral from architectural parameters: ashlar courses, compound piers, pointed arcades, ribbed vaults, clerestory, tracery and stained glass, flying buttresses, twin-tower west front with rose window and spires, ruined crossing; 2106 breakable pieces |
+| environment | `src/noise.py`, `src/terrain.py`, `src/environment.py` | Perlin/ridged-fBm mesa and mountain range, storm ceiling, cloud sea and cumulus towers; fractal branching lightning; rain via geometry nodes; storm and celestial worlds (eclipse corona with streamers, chromosphere, prominences, diamond ring, stars, nebula band); stylised light shafts |
+| performance | `src/dragon_pose.py`, `src/choreo.py` | numpy pose solver (neck/tail curves, head aim, foot IK, wing-bone aims); key poses blended with eased timing, asymmetric wing tracks with delayed right wing, wing-beat cycles with downstroke/recover, breathing, heartbeats, tail follow-through, eyelid flutter and blinks, jaw tremble during the roar, foot plants with lift arcs |
+| cameras | `src/shots.py` | 13 shots with spline camera paths, handheld noise, impact shakes, lens animation, DOF on the eye; lightning strike schedule shared with lights, materials and the soundtrack |
+| destruction | `src/debris_sim.py`, `src/crust.py` | custom rigid-body simulation (numpy): pieces are released by wing-membrane and bone proximity using the wing's velocity, then by support cascade; collisions with the dragon (capsules), floor and aisle roofs, sleeping. The stone crust breaks off the deforming body in chunks. Both are baked to point caches |
+| assembly | `src/build_film.py` | combines everything, bakes the performance to bone keys (with sub-frame keys at cuts), keys the camera, lights and 21 animated scene parameters that drive the materials |
+| render | `src/render.py` | Blender Eevee, per-frame shot configuration (sets, world, rain, shadows, bolts), a beauty pass and a depth pass |
+| post | `src/post.py` | exposure, depth-based aerial perspective, cloud white-out transitions, multi-scale bloom and anamorphic streak, filmic tone curve, split-tone grade, vignette, letterbox, titles, film grain, fades |
+| sound | `audio/` | see `audio/README.md`: procedural score, storm ambience, thunder synced to each bolt, heartbeats, stone cracks, debris, wings, the roar; mixed to −15 LUFS with all sync points read from `timeline.json` |
+| encode | `src/encode.py` | ffmpeg mux |
+
+Development viewers: `src/lookdev.py`, `src/preview_*.py`, `src/pose_test.py`.
+
+## Requirements
+
+Python 3.11 with `bpy` 5.x (Blender as a Python module), numpy, scipy,
+scikit-image, OpenEXR, Pillow; ffmpeg. On a headless Linux machine Eevee runs on
+Mesa (EGL, llvmpipe).
+
+## Render settings and honest limitations
+
+This film was rendered on a 4-core CPU-only container with no GPU; Eevee ran
+on Mesa's software rasteriser. Everything below follows from that.
+
+* **Resolution.** Frames were rendered at **1280×544** (2.39:1) with 2
+  anti-aliasing samples, upscaled to 1920×816 (Lanczos + unsharp mask) in
+  post and letterboxed into a 1920×1080 frame. The MP4 is 1920×1080, but the
+  native detail is that of a 1280-wide render.
+* **No motion blur.** In this Blender build, Eevee's motion blur (and the
+  vector pass) crashes on deforming meshes (the dragon) and on geometry-node
+  instancing (the rain).
+* **No true volumetrics.** Eevee's volumes at feasible sample counts render
+  as a visible grid of dots on llvmpipe. Light shafts are stylised additive
+  geometry, fog and aerial perspective are applied in post from a depth pass,
+  and the clouds are displaced meshes with translucent shading.
+* **Depth pass.** Render passes (Z, mist, position) are not written in this
+  build, so depth is a second, cheap render with a material override.

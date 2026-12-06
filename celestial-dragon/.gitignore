@@ -1,0 +1,7 @@
+# generated (re-creatable from the source in src/ and audio/)
+assets/
+render/
+audio/stems/
+__pycache__/
+*.blend1
+output/*.wav

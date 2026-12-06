@@ -1,0 +1,352 @@
+{
+  "title": "The Awakening of the Celestial Dragon",
+  "fps": 24,
+  "duration": 60.0,
+  "shots": [
+    {
+      "id": "A_storm_vista",
+      "start": 0.0,
+      "end": 7.0,
+      "desc": "Aerial push through storm clouds over a mountain valley; lightning reveals the gothic cathedral on a rocky plateau. Title card fades in/out."
+    },
+    {
+      "id": "B_approach",
+      "start": 7.0,
+      "end": 11.0,
+      "desc": "Camera glides past flying buttresses in driving rain toward the collapsed roof."
+    },
+    {
+      "id": "C_descent",
+      "start": 11.0,
+      "end": 15.0,
+      "desc": "Interior: camera descends through the broken roof, light shafts, reveals the petrified dormant dragon coiled in the nave."
+    },
+    {
+      "id": "D_eye",
+      "start": 15.0,
+      "end": 19.5,
+      "desc": "Extreme close-up: stone crust around the eye cracks, gold light seeps out, the eye opens."
+    },
+    {
+      "id": "E_cracking",
+      "start": 19.5,
+      "end": 24.0,
+      "desc": "Energy veins ignite along the neck in a wave, stone fragments fall, the head lifts."
+    },
+    {
+      "id": "F_rising",
+      "start": 24.0,
+      "end": 30.0,
+      "desc": "Low-angle wide: the dragon rises onto its legs shedding its stone shell, looks up at the storm."
+    },
+    {
+      "id": "G_wings",
+      "start": 30.0,
+      "end": 35.0,
+      "desc": "Wings unfurl and smash the clerestory and piers; roof section collapses; the dragon roars."
+    },
+    {
+      "id": "H_exterior_burst",
+      "start": 35.0,
+      "end": 38.0,
+      "desc": "Exterior: a wing bursts through the wall, debris toward camera, lightning silhouette."
+    },
+    {
+      "id": "I1_launch",
+      "start": 38.0,
+      "end": 41.0,
+      "desc": "Interior low angle: crouch, then launch upward with a massive downstroke through the roof."
+    },
+    {
+      "id": "I2_ascent",
+      "start": 41.0,
+      "end": 45.0,
+      "desc": "Aerial: the dragon climbs out of the ruin into the storm, lightning beside it, vanishes into the clouds (camera follows into cloud whiteout)."
+    },
+    {
+      "id": "J_above_clouds",
+      "start": 45.0,
+      "end": 52.0,
+      "desc": "Bursts above the cloud sea into a celestial twilight: stars, aurora-like light, the eclipse ahead. Dragon glides with slow beats."
+    },
+    {
+      "id": "K_eclipse",
+      "start": 52.0,
+      "end": 57.0,
+      "desc": "Wide: dragon silhouetted against the eclipse corona, flying toward it; diamond-ring flare blooms."
+    },
+    {
+      "id": "L_end_title",
+      "start": 57.0,
+      "end": 60.0,
+      "desc": "Bloom to white-gold, fade to black, end title."
+    }
+  ],
+  "cues": [
+    {
+      "t": 0.0,
+      "type": "ambience_start",
+      "what": "storm: wind howl, heavy rain, distant rumbles (continues until 45.0, muffled when interior 11-35 except rain through roof)"
+    },
+    {
+      "t": 0.0,
+      "type": "music",
+      "what": "low sustained drone (D), sparse, ominous; very soft high choir 'aah' shimmer"
+    },
+    {
+      "t": 1.6,
+      "type": "lightning",
+      "what": "distant flash",
+      "thunder_at": 3.0,
+      "thunder": "distant long rolling rumble"
+    },
+    {
+      "t": 4.2,
+      "type": "lightning",
+      "what": "big bolt strikes a peak",
+      "thunder_at": 4.9,
+      "thunder": "big crack then long roll"
+    },
+    {
+      "t": 8.4,
+      "type": "lightning",
+      "what": "close strike",
+      "thunder_at": 8.5,
+      "thunder": "very close sharp crack + boom"
+    },
+    {
+      "t": 11.0,
+      "type": "transition",
+      "what": "cut to interior: rain becomes reverberant drip/splash, wind muffled, cavernous reverb"
+    },
+    {
+      "t": 13.0,
+      "type": "heartbeat",
+      "what": "single enormous deep heartbeat thud (sub 35-45Hz)"
+    },
+    {
+      "t": 14.2,
+      "type": "heartbeat",
+      "what": "second heartbeat thud, slightly stronger"
+    },
+    {
+      "t": 15.4,
+      "type": "heartbeat",
+      "what": "third heartbeat"
+    },
+    {
+      "t": 16.0,
+      "type": "stone_crack",
+      "what": "sharp stone crack near the eye (close, detailed)"
+    },
+    {
+      "t": 16.8,
+      "type": "stone_crack",
+      "what": "second crack, small grit trickle"
+    },
+    {
+      "t": 16.2,
+      "type": "music",
+      "what": "rising shimmer / reverse-swell building to 17.5"
+    },
+    {
+      "t": 17.5,
+      "type": "eye_open",
+      "what": "the eye opens: deep sub boom + resonant celestial chime/bell chord + shimmering pad bloom (17.5-18.5)"
+    },
+    {
+      "t": 19.8,
+      "type": "energy",
+      "what": "energy surge whoosh travelling along the body, crackling electric shimmer (19.8-22.0)"
+    },
+    {
+      "t": 20.2,
+      "type": "debris",
+      "what": "stone crumble cascade, many small impacts, continuing to 23.5"
+    },
+    {
+      "t": 21.0,
+      "type": "creature",
+      "what": "deep breathing exhale (huge lungs), then low guttural growl rising 22.5-24.0"
+    },
+    {
+      "t": 24.0,
+      "type": "music",
+      "what": "percussion enters: slow taiko/timpani pulse (~72 bpm), strings ostinato in D minor, building"
+    },
+    {
+      "t": 24.5,
+      "type": "movement",
+      "what": "heavy body shifting, claws scraping stone, floor thuds as legs plant at 25.6 and 26.9"
+    },
+    {
+      "t": 26.0,
+      "type": "debris",
+      "what": "big crust cascade 26.0-28.5, heavy chunks hitting floor"
+    },
+    {
+      "t": 26.0,
+      "type": "energy",
+      "what": "energy pulse"
+    },
+    {
+      "t": 28.0,
+      "type": "energy",
+      "what": "energy pulse, brighter"
+    },
+    {
+      "t": 29.4,
+      "type": "music",
+      "what": "riser / anticipation swell into 30.0 hit"
+    },
+    {
+      "t": 30.0,
+      "type": "music",
+      "what": "big orchestral hit; brass + choir enters full"
+    },
+    {
+      "t": 30.3,
+      "type": "wings",
+      "what": "wings unfurl: huge leathery membrane snapping open, whoosh (30.3-33.5)"
+    },
+    {
+      "t": 30.95,
+      "type": "destruction",
+      "what": "left wing smashes stone piers: massive impact boom + crumbling + falling blocks"
+    },
+    {
+      "t": 31.65,
+      "type": "destruction",
+      "what": "right wing smash: second massive impact"
+    },
+    {
+      "t": 32.5,
+      "type": "destruction",
+      "what": "roof collapse: long rumbling crash 32.5-34.5"
+    },
+    {
+      "t": 33.0,
+      "type": "roar",
+      "what": "THE ROAR: powerful, layered, 33.0-35.2, peak at 33.6, long reverberant tail"
+    },
+    {
+      "t": 35.0,
+      "type": "transition",
+      "what": "cut to exterior: rain/wind return at full"
+    },
+    {
+      "t": 35.3,
+      "type": "destruction",
+      "what": "wall bursts outward: explosion of stone, debris flying past camera (35.3-37.0)"
+    },
+    {
+      "t": 36.5,
+      "type": "lightning",
+      "what": "close lightning",
+      "thunder_at": 36.6,
+      "thunder": "sharp crack"
+    },
+    {
+      "t": 38.0,
+      "type": "creature",
+      "what": "crouch: deep inhale / strain, stone grinding (38.0-39.1)"
+    },
+    {
+      "t": 39.2,
+      "type": "wingbeat",
+      "what": "LAUNCH: colossal downstroke whoosh + air blast boom + debris blown out"
+    },
+    {
+      "t": 39.2,
+      "type": "music",
+      "what": "music drives: full ensemble, percussion doubles"
+    },
+    {
+      "t": 41.0,
+      "type": "transition",
+      "what": "cut to aerial exterior in the storm"
+    },
+    {
+      "t": 41.8,
+      "type": "wingbeat",
+      "what": "wingbeat"
+    },
+    {
+      "t": 42.6,
+      "type": "lightning",
+      "what": "lightning strike beside the dragon",
+      "thunder_at": 42.7,
+      "thunder": "huge crack"
+    },
+    {
+      "t": 43.0,
+      "type": "wingbeat",
+      "what": "wingbeat"
+    },
+    {
+      "t": 44.2,
+      "type": "wingbeat",
+      "what": "wingbeat"
+    },
+    {
+      "t": 44.3,
+      "type": "transition",
+      "what": "into the clouds: everything muffles, whoosh, storm fades out by 45.3"
+    },
+    {
+      "t": 45.0,
+      "type": "music",
+      "what": "breakthrough above the clouds: storm ends, celestial theme blooms: choir, high strings, bells, warm major (D major / Bb lydian colour), wide reverb"
+    },
+    {
+      "t": 45.0,
+      "type": "ambience_start",
+      "what": "high-altitude wind, airy, calm"
+    },
+    {
+      "t": 46.5,
+      "type": "wingbeat",
+      "what": "slow powerful wingbeat (softer, airy)"
+    },
+    {
+      "t": 48.2,
+      "type": "wingbeat",
+      "what": "wingbeat"
+    },
+    {
+      "t": 50.0,
+      "type": "wingbeat",
+      "what": "wingbeat"
+    },
+    {
+      "t": 52.0,
+      "type": "music",
+      "what": "theme climax builds toward the eclipse"
+    },
+    {
+      "t": 53.0,
+      "type": "wingbeat",
+      "what": "final wingbeat"
+    },
+    {
+      "t": 55.5,
+      "type": "flare",
+      "what": "diamond-ring flare: shimmering high glissando, choir peak"
+    },
+    {
+      "t": 57.0,
+      "type": "music",
+      "what": "final chord sustained (D major with added 9th), bloom"
+    },
+    {
+      "t": 57.5,
+      "type": "title",
+      "what": "end title appears; single low gong/boom under it"
+    },
+    {
+      "t": 60.0,
+      "type": "end",
+      "what": "decay to silence by 59.9"
+    }
+  ]
+}
