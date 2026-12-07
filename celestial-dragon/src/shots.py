@@ -109,7 +109,7 @@ def build_shots(ref):
         tgt = _lerp(_lerp((-1.5, -17, 1.6), head, 0.5), _lerp((-1.0, -16, 3.0), head, 0.62), u)
         return loc + shake(t, 0.04, 5, 0.3) + impact_shake(t, 0.3), tgt, 26.0, 0.0, None
     S.append(Shot('E_cracking', 19.5, 24.0, camE, world='storm', sets=('cathedral', 'dragon', 'interior'), fog=0.006,
-                  rain='hole', exposure=3.3, interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
+                  rain='hole', exposure=lambda t: 3.3 - 1.0 * smooth((t - 21.2) / 0.6), interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
 
     # F -------------------------------------------------------------- rising (low angle from the crossing)
     def camF(t):
@@ -119,7 +119,7 @@ def build_shots(ref):
         tgt = _lerp(_lerp((0, -14, 5), head, 0.5), _lerp((0, -14, 9), head, 0.7), u)
         return loc + shake(t, 0.04, 6, 0.3) + impact_shake(t, 0.4), tgt, 22.0, 0.0, None
     S.append(Shot('F_rising', 24.0, 30.0, camF, world='storm', sets=('cathedral', 'dragon', 'interior'), fog=0.006,
-                  rain='hole', exposure=3.1, interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
+                  rain='hole', exposure=2.7, interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
 
     # G -------------------------------------------------------------- wings unfurl, walls smashed, roar
     def camG(t):
@@ -128,7 +128,7 @@ def build_shots(ref):
         tgt = _lerp((0, -16, 15), (0.2, -13, 17.5), u)
         return loc + shake(t, 0.05, 7, 0.3) + impact_shake(t, 0.9), tgt, 16.0, 0.0, None
     S.append(Shot('G_wings', 30.0, 35.0, camG, world='storm', sets=('cathedral', 'dragon', 'interior', 'debris'),
-                  fog=0.007, rain='hole', exposure=2.8, interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
+                  fog=0.007, rain='hole', exposure=lambda t: 2.8 - 1.55 * smooth((t - 32.95) / 0.3), interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
 
     # H -------------------------------------------------------------- exterior: the wall bursts
     def camH(t):

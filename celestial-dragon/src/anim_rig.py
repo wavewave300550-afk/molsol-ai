@@ -199,19 +199,40 @@ class Pose:
 # ---------------------------------------------------------------------------
 # chain solvers
 # ---------------------------------------------------------------------------
+# Temporal coherence for solve_curve_chain while baking an animation: maps a chain
+# to the arc length at which each bone met the curve on the previous frame.  Where a
+# tightly curled curve offers several points at the bone's length, the one nearest
+# to last frame's is taken, so the chain cannot flip between branches from one
+# frame to the next.  None = off (single poses, first frame of a bake).
+COHERENCE = None
+
+
 def solve_curve_chain(pose, bones, curve, up0, twist=None):
     """Spline IK: place `bones` along polyline `curve` (armature space)."""
     C = resample_polyline(curve, 400)
+    S = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(C, axis=0), axis=1))])
+    key = tuple(bones)
+    prev = COHERENCE.get(key) if COHERENCE is not None else None
+    used = []
     up = np.asarray(up0, float)
     j = pose.head_pos(bones[0])
     ci = 0
+    exhausted = False
     for k, b in enumerate(bones):
         L = pose.rest.length[b]
-        # first curve point at distance >= L from joint, searching forward
+        # first curve point at distance >= L from joint, searching forward.  Once the
+        # curve has run out, the rest of the chain continues along its end tangent
+        # (searching again from the old index would fold the chain back on itself).
         d = np.linalg.norm(C[ci:] - j, axis=1)
-        hit = np.where(d >= L)[0]
+        hit = np.where(d >= L)[0] if not exhausted else np.zeros(0, int)
+        if len(hit) and prev is not None and prev[k] is not None:
+            # every forward crossing of the sphere |p - j| = L; keep the one closest to last frame
+            cr = np.where((d[:-1] < L) & (d[1:] >= L))[0] + 1
+            cr = np.concatenate([[hit[0]], cr])
+            hit = np.array([cr[np.argmin(np.abs(S[ci + cr] - prev[k]))]])
         if len(hit):
             ci = ci + hit[0]
+            used.append(S[ci])
             target = C[ci]
             # refine: interpolate between previous point and hit
             if ci > 0:
@@ -221,6 +242,8 @@ def solve_curve_chain(pose, bones, curve, up0, twist=None):
                 target = a + (bpt - a) * np.clip(f, 0, 1)
             dvec = target - j
         else:
+            used.append(None)
+            exhausted = True
             dvec = C[-1] - C[-2] if len(C) > 1 else np.array([0, 1.0, 0])
         dvec = nrm(dvec)
         Rf = frame_from(dvec, up)
@@ -229,6 +252,8 @@ def solve_curve_chain(pose, bones, curve, up0, twist=None):
         pose.set_world(b, Rf)
         up = Rf[:, 2]
         j = pose.tail(b)
+    if COHERENCE is not None:
+        COHERENCE[key] = used
 
 
 def two_bone_ik(pose, b1, b2, target, pole, up_hint=None):

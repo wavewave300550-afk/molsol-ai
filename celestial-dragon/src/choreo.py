@@ -11,6 +11,7 @@ cameras and the debris simulation.
 import math
 import numpy as np
 import dragon_pose as dp
+import anim_rig
 from anim_rig import nrm, resample_polyline, axis_angle, euler_xyz, mat_to_quat
 
 FPS = 24
@@ -416,9 +417,13 @@ def bake(rest, step=1):
     ref_bones = ['head', 'chest', 'hips', 'neck3', 'tail6', 'tail13', 'jaw'] + \
                 ['%s.%s' % (b, s) for s in 'LR' for b in ('humerus', 'radius', 'wrist', 'f1a', 'f1b', 'f1c',
                                                           'f2a', 'f2b', 'f2c', 'f3a', 'f3b', 'f3c', 'f4a', 'f4b', 'f4c')]
-    for f in range(0, NFRAMES + 2, step):
-        t = f / FPS
-        P, spec, loc, eul = perf.at(t)
-        frames.append(dict(t=t, basis=dict(P.basis), root=np.asarray(spec['root'], float), loc=loc, eul=eul,
-                           pts=world_points(P, loc, eul, ref_bones), head=(P.Hp['head'].copy(), P.Rp['head'].copy())))
+    anim_rig.COHERENCE = {}          # frame-to-frame continuity of the spline-IK chains
+    try:
+        for f in range(0, NFRAMES + 2, step):
+            t = f / FPS
+            P, spec, loc, eul = perf.at(t)
+            frames.append(dict(t=t, basis=dict(P.basis), root=np.asarray(spec['root'], float), loc=loc, eul=eul,
+                               pts=world_points(P, loc, eul, ref_bones), head=(P.Hp['head'].copy(), P.Rp['head'].copy())))
+    finally:
+        anim_rig.COHERENCE = None
     return frames

@@ -36,16 +36,21 @@ def main():
     cache = json.load(open(cache_p)) if os.path.exists(cache_p) else {}
     for p in sorted(glob.glob(os.path.join(a.exr, 'f*.exr'))):
         k = os.path.basename(p)
-        if k in cache:
+        try:
+            mt = os.path.getmtime(p)
+            if k in cache and cache[k].get('mtime') == mt:
+                continue
+            L = lum(p)
+        except OSError:          # frame being re-rendered / requeued
+            cache.pop(k, None)
             continue
-        L = lum(p)
         cache[k] = dict(logavg=float(np.exp(np.mean(np.log(L + 1e-4)))),
-                        p=[float(x) for x in np.percentile(L, [10, 50, 90, 99])])
+                        p=[float(x) for x in np.percentile(L, [10, 50, 90, 99])], mtime=mt)
     json.dump(cache, open(cache_p, 'w'))
     shots = SH.build_shots(None)
     print('%-18s %5s %8s %8s %8s %8s  %s' % ('shot', 'n', 'logavg', 'p50', 'p90', 'p99', 'exposure -> key(logavg*exp)'))
     for s in shots:
-        rows = [cache[k] for k in cache if s.t0 <= int(k[1:5]) / choreo.FPS < s.t1]
+        rows = [cache[k] for k in cache if os.path.exists(os.path.join(a.exr, k)) and s.t0 <= int(k[1:5]) / choreo.FPS < s.t1]
         if not rows:
             continue
         la = np.median([r['logavg'] for r in rows])

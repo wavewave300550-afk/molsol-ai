@@ -41,7 +41,7 @@ run_all.sh                          # whole film from scratch
 | cameras | `src/shots.py` | 13 shots with spline camera paths, handheld noise, impact shakes, lens animation, DOF on the eye; lightning strike schedule shared with lights, materials and the soundtrack |
 | destruction | `src/debris_sim.py`, `src/crust.py` | custom rigid-body simulation (numpy): pieces are released by wing-membrane and bone proximity using the wing's velocity, then by support cascade; collisions with the dragon (capsules), floor and aisle roofs, sleeping. The stone crust breaks off the deforming body in chunks. Both are baked to point caches |
 | assembly | `src/build_film.py` | combines everything, bakes the performance to bone keys (with sub-frame keys at cuts), keys the camera, lights and 21 animated scene parameters that drive the materials |
-| render | `src/render.py` | Blender Eevee, per-frame shot configuration (sets, world, rain, shadows, bolts), a beauty pass and a depth pass |
+| render | `src/render.py`, `src/render_farm.py` | Blender Eevee, per-frame shot configuration (sets, world, rain, shadows, bolts, moon direction), a beauty pass and a depth pass; the farm runs workers that share the frame range through claim files and are recycled every 50 frames |
 | post | `src/post.py` | exposure, depth-based aerial perspective, cloud white-out transitions, multi-scale bloom and anamorphic streak, filmic tone curve, split-tone grade, vignette, letterbox, titles, film grain, fades |
 | sound | `audio/` | see `audio/README.md`: procedural score, storm ambience, thunder synced to each bolt, heartbeats, stone cracks, debris, wings, the roar; mixed to −15 LUFS with all sync points read from `timeline.json` |
 | encode | `src/encode.py` | ffmpeg mux |
