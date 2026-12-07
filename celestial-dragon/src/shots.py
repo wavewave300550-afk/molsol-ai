@@ -154,10 +154,12 @@ def build_shots(ref):
 
     # I2 ------------------------------------------------------------- climbing into the storm
     def camI2(t):
+        # flank tracking shot: the dragon climbs across the mountain range with the wings spread toward the
+        # lens; the camera sinks and falls back so the dragon rises away into the cloud base
         d = ref.loc(t)
-        off = _lerp((-38, -70, -52), (-26, -62, -40), smooth((t - 41.0) / 4.0))
-        loc = d + off + shake(t, 1.0, 10, 0.3)
-        tgt = ref.pt('chest', t) + np.array([0, 8, 6])
+        off = _lerp((70.0, 10.0, 15.0), (86.0, -4.0, -22.0), smooth((t - 41.0) / 4.0))
+        loc = d + off + shake(t, 0.8, 10, 0.3)
+        tgt = ref.pt('chest', t)
         return loc, tgt, 30.0, 0.0, None
     S.append(Shot('I2_ascent', 41.0, 45.0, camI2, world='storm', sets=('storm', 'dragon'), fog=0.0, rain='cam',
                   exposure=1.25, post_fog=(0.0016, (0.07, 0.08, 0.1), 0.2), whiteout=(44.15, 45.0)))
@@ -210,7 +212,7 @@ STRIKES = [
     (4.2, 1, (-260, 950, 480), (-180, 880, -240), 1.0),
     (8.4, 2, (160, 330, 470), (120, 300, -300), 1.3),
     (36.5, 3, (-440, -150, 470), (-400, -120, -200), 1.2),   # behind the wing in shot H
-    (42.6, 4, (260, 420, 520), (230, 380, -60), 1.1),
+    (42.6, 4, (-320, 170, 520), (-290, 140, -60), 1.1),     # behind the dragon in shot I2
 ]
 
 
