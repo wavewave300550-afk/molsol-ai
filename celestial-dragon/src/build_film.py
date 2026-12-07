@@ -89,7 +89,10 @@ def main():
     env.build_ceiling(Cst, D)
     for ts, k, top, gnd, s in SH.STRIKES:
         b = env.build_bolt(Cst, k, top, gnd, 100 + k, radius=1.6 if k != 2 else 2.4)
-    rain_cam = env.build_rain(Cst, 'rain_cam', (-20, -20, -12), (20, 20, 16), 16000, seed=1, speed=12.0)
+    # camera rain: streaks close to the lens fade out sooner and a lightning flash lifts them less, so a
+    # flash lights the scene instead of turning the rain into a white curtain
+    rain_cam = env.build_rain(Cst, 'rain_cam', (-20, -20, -12), (20, 20, 16), 16000, seed=1, speed=12.0,
+                              material=env.rain_material('rain_near', flash_gain=0.9, fade=(3.0, 8.0)))
     Cint = bl.coll('Interior')
     rain_hole = env.build_rain(Cint, 'rain_hole', (-6.5, -31, 0), (6.5, -9, 46), 9000, seed=2, speed=12.0)
     env.build_beams(Cint)

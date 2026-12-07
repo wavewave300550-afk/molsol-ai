@@ -132,12 +132,14 @@ def build_shots(ref):
 
     # H -------------------------------------------------------------- exterior: the wall bursts
     def camH(t):
+        # low against the south aisle, looking up at the bay the left wing tears out of: the membrane is
+        # seen nearly face-on between two flying buttresses, then silhouetted by the strike behind it
         u = smooth((t - 35.0) / 3.0)
-        loc = _lerp((52, -44, 9), (46, -38, 12), u)
-        tgt = _lerp((8, -22, 27), (6, -21, 30), u)
-        return loc + shake(t, 0.3, 8, 0.25) + impact_shake(t, 1.2), tgt, 24.0, 0.0, None
+        loc = _lerp((40.5, -16.5, 10.5), (36.5, -19.0, 12.5), u)
+        tgt = _lerp((14.5, -21.5, 21.0), (15.5, -22.0, 23.5), u)
+        return loc + shake(t, 0.25, 8, 0.25) + impact_shake(t, 1.0), tgt, 24.0, 0.0, None
     S.append(Shot('H_exterior_burst', 35.0, 38.0, camH, world='storm', sets=('storm', 'cathedral', 'dragon', 'debris'),
-                  fog=0.0, rain='cam', exposure=1.5, post_fog=(0.004, (0.05, 0.058, 0.075), 0.25)))
+                  fog=0.0, rain='cam', exposure=lambda t: 1.5 / (1.0 + 1.4 * flash_curve(t)[0]), post_fog=(0.004, (0.05, 0.058, 0.075), 0.25)))
 
     # I1 ------------------------------------------------------------- launch (looking up)
     def camI1(t):
@@ -206,7 +208,7 @@ STRIKES = [
     (1.6, 0, (-950, 1500, 470), (-780, 1350, -150), 0.8),
     (4.2, 1, (-260, 950, 480), (-180, 880, -240), 1.0),
     (8.4, 2, (160, 330, 470), (120, 300, -300), 1.3),
-    (36.5, 3, (420, 120, 470), (380, 60, -300), 1.2),
+    (36.5, 3, (-440, -150, 470), (-400, -120, -200), 1.2),   # behind the wing in shot H
     (42.6, 4, (260, 420, 520), (230, 380, -60), 1.1),
 ]
 

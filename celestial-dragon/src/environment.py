@@ -222,16 +222,16 @@ def build_bolt(C, idx, p0, p1, seed, radius=1.2):
 # ---------------------------------------------------------------------------
 # rain (geometry nodes, time based)
 # ---------------------------------------------------------------------------
-def rain_material():
-    m, nb, out = bl.new_material('rain')
+def rain_material(name='rain', flash_gain=2.5, fade=(1.6, 4.5)):
+    m, nb, out = bl.new_material(name)
     uv = nb.n('ShaderNodeTexCoord').outputs['UV']
     v = nb.n('ShaderNodeSeparateXYZ', uv).outputs[1]
     a = nb.math('MULTIPLY', nb.math('SINE', nb.math('MULTIPLY', v, math.pi)), 1.0)
     a = nb.math('POWER', a, 1.5)
-    s = nb.math('MULTIPLY', a, nb.math('ADD', VL(nb, 'rainlum'), nb.math('MULTIPLY', VL(nb, 'flash'), 2.5)))
+    s = nb.math('MULTIPLY', a, nb.math('ADD', VL(nb, 'rainlum'), nb.math('MULTIPLY', VL(nb, 'flash'), flash_gain)))
     # streaks that pass right in front of the lens would smear across the frame: fade them out
     cd = nb.n('ShaderNodeCameraData').outputs['View Distance']
-    s = nb.math('MULTIPLY', s, nb.smoothstep(1.6, 4.5, cd))
+    s = nb.math('MULTIPLY', s, nb.smoothstep(fade[0], fade[1], cd))
     em = nb.n('ShaderNodeEmission', inputs={'Color': (0.62, 0.68, 0.78, 1)}); nb.set_in(em, 'Strength', s)
     tr = nb.n('ShaderNodeBsdfTransparent')
     add = nb.n('ShaderNodeAddShader', tr, em)
@@ -241,7 +241,8 @@ def rain_material():
     return m
 
 
-def build_rain(C, name, box_min, box_max, count, speed=11.0, length=1.3, width=0.018, seed=0, wind=(1.2, 0.6)):
+def build_rain(C, name, box_min, box_max, count, speed=11.0, length=1.3, width=0.018, seed=0, wind=(1.2, 0.6),
+               material=None):
     # streak template
     me = bpy.data.meshes.new(name + '_streak')
     w = width / 2
@@ -252,7 +253,7 @@ def build_rain(C, name, box_min, box_max, count, speed=11.0, length=1.3, width=0
     tmpl = bpy.data.objects.new(name + '_streak', me)
     C.objects.link(tmpl)
     tmpl.hide_render = True; tmpl.hide_viewport = True
-    me.materials.append(bpy.data.materials.get('rain') or rain_material())
+    me.materials.append(material or bpy.data.materials.get('rain') or rain_material())
     # carrier object
     cm = bpy.data.meshes.new(name)
     ob = bpy.data.objects.new(name, cm)
