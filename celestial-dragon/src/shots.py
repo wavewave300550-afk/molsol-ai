@@ -162,7 +162,7 @@ def build_shots(ref):
         tgt = ref.pt('chest', t)
         return loc, tgt, 30.0, 0.0, None
     S.append(Shot('I2_ascent', 41.0, 45.0, camI2, world='storm', sets=('storm', 'dragon'), fog=0.0, rain='cam',
-                  exposure=1.25, post_fog=(0.0016, (0.07, 0.08, 0.1), 0.2), whiteout=(44.15, 45.0)))
+                  exposure=1.25, post_fog=(0.00035, (0.07, 0.08, 0.1), 0.2), whiteout=(44.15, 45.0)))
 
     # J -------------------------------------------------------------- above the clouds
     def camJ(t):
