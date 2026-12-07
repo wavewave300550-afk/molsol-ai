@@ -109,7 +109,7 @@ def build_shots(ref):
         tgt = _lerp(_lerp((-1.5, -17, 1.6), head, 0.5), _lerp((-1.0, -16, 3.0), head, 0.62), u)
         return loc + shake(t, 0.04, 5, 0.3) + impact_shake(t, 0.3), tgt, 26.0, 0.0, None
     S.append(Shot('E_cracking', 19.5, 24.0, camE, world='storm', sets=('cathedral', 'dragon', 'interior'), fog=0.006,
-                  rain='hole', exposure=lambda t: 3.3 - 1.0 * smooth((t - 21.2) / 0.6), interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
+                  rain='hole', exposure=lambda t: float(np.interp(t, (19.5, 21.2, 21.6, 21.9, 22.2, 22.6, 22.9, 23.3, 23.6, 24.0), (3.3, 3.3, 2.35, 2.0, 1.45, 1.2, 1.25, 1.5, 1.75, 1.85))), interior=True, post_fog=(0.011, (0.018, 0.022, 0.032), 0.0), beams=True))
 
     # F -------------------------------------------------------------- rising (low angle from the crossing)
     def camF(t):

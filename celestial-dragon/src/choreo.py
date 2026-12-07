@@ -411,9 +411,48 @@ def world_points(P, loc, eul, names):
     return {n: (loc + R @ P.Hp[n], loc + R @ P.tail(n)) for n in names}
 
 
+# pose transitions in which the spline-IK tail sweeps too fast: the coiled sleep tail blends into the
+# straight trailing tail through curves that are shorter than the tail, which crams the whole sweep into
+# a few frames. Inside these windows the tail's local rotations are slerped between the window ends.
+TAIL_RETIME = [(588, 626)]
+
+
+def _qslerp(a, b, u):
+    a = np.asarray(a, float); b = np.asarray(b, float)
+    d = float(np.dot(a, b))
+    if d < 0:
+        b = -b; d = -d
+    if d > 0.9995:
+        q = a + (b - a) * u
+    else:
+        th = math.acos(d)
+        q = (math.sin((1 - u) * th) * a + math.sin(u * th) * b) / math.sin(th)
+    return q / np.linalg.norm(q)
+
+
+def _tail_subtree(rest):
+    names = list(rest.names)
+    out = []
+    for n in names:
+        b = n
+        while b:
+            if b.startswith('tail'):
+                out.append(n); break
+            b = rest.parent[b]
+    return out
+
+
 def bake(rest, step=1):
     perf = Performance(rest)
     frames = []
+    sub = _tail_subtree(rest)
+    chain = [n for n in sub if n.startswith('tail')]
+    ends = {}
+    for a, b in TAIL_RETIME:
+        anim_rig.COHERENCE = None
+        Pb = perf.at(b / FPS)[0]
+        ends[b] = {n: Pb.basis[n].copy() for n in chain}
+    starts = {}
     ref_bones = ['head', 'chest', 'hips', 'neck3', 'tail6', 'tail13', 'jaw'] + \
                 ['%s.%s' % (b, s) for s in 'LR' for b in ('humerus', 'radius', 'wrist', 'f1a', 'f1b', 'f1c',
                                                           'f2a', 'f2b', 'f2c', 'f3a', 'f3b', 'f3c', 'f4a', 'f4b', 'f4c')]
@@ -422,6 +461,14 @@ def bake(rest, step=1):
         for f in range(0, NFRAMES + 2, step):
             t = f / FPS
             P, spec, loc, eul = perf.at(t)
+            for a, b in TAIL_RETIME:
+                if f == a:
+                    starts[a] = {n: P.basis[n].copy() for n in chain}
+                elif a < f < b and a in starts:
+                    u = smoother((f - a) / (b - a))
+                    for n in sub:          # parents first: rest order is hierarchical
+                        q = _qslerp(starts[a][n], ends[b][n], u) if n in chain else P.basis[n]
+                        P.set_local(n, anim_rig.quat_to_mat(q))
             frames.append(dict(t=t, basis=dict(P.basis), root=np.asarray(spec['root'], float), loc=loc, eul=eul,
                                pts=world_points(P, loc, eul, ref_bones), head=(P.Hp['head'].copy(), P.Rp['head'].copy())))
     finally:
