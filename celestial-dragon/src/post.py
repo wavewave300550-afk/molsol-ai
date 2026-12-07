@@ -15,7 +15,7 @@ import numpy as np
 import OpenEXR
 import Imath
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
-from scipy.ndimage import gaussian_filter, zoom
+from scipy.ndimage import gaussian_filter, zoom, map_coordinates
 
 sys.path.insert(0, os.path.dirname(__file__))
 import shots as SH  # noqa
@@ -133,6 +133,30 @@ def draw_title(img, t):
     return base.convert('RGB')
 
 
+_CLOUD = None
+
+
+def cloud_field(h, w, t):
+    """wispy cloud density in [0, 1] for the fly-through transitions: a fixed fractal noise texture
+    sampled with a zoom that grows with time, so the cloud streams outward past the lens"""
+    global _CLOUD
+    if _CLOUD is None:
+        r = np.random.default_rng(77)
+        N = 1024
+        acc = np.zeros((N, N), np.float32)
+        for sig, amp in ((64, 1.0), (32, 0.6), (16, 0.35), (8, 0.2), (4, 0.1)):
+            acc += gaussian_filter(r.normal(0, 1, (N, N)).astype(np.float32), sig, mode='wrap') * (amp * sig)
+        _CLOUD = (acc - acc.mean()) / acc.std()
+    zoom = math.exp(0.9 * (t - 44.0))
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    span = 900.0 / zoom
+    cx = 512 + 40.0 * math.sin(t * 0.7); cy = 512 + 30.0 * math.cos(t * 0.5)
+    u = cx + (xx - w / 2) / w * span
+    v = cy + (yy - h / 2) / w * span
+    n = map_coordinates(_CLOUD, [v.ravel(), u.ravel()], order=1, mode='wrap').reshape(h, w)
+    return (0.5 + 0.5 * np.tanh(n * 0.9)).astype(np.float32)
+
+
 def process(rgb, z, t, shot, rng):
     cfg = shot.cfg
     expo = cfg.get('exposure', 1.0)
@@ -158,12 +182,9 @@ def process(rgb, z, t, shot, rng):
     if wi and t < wi[1]:
         k = 1.0 - choreo.smooth((t - wi[0]) / (wi[1] - wi[0]))
     if k > 0:
-        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-        ph = t * 3.0
-        n = (np.sin(xx / w * 9.0 + ph) * np.sin(yy / h * 7.0 - ph * 0.7) + np.sin(xx / w * 23 - ph * 1.3) * 0.5) * 0.5 + 0.5
-        n = gaussian_filter(n, 6)
+        n = cloud_field(h, w, t)
         cloud = np.array([0.62, 0.64, 0.7], np.float32) if wo and t >= (wo[0] if wo else 1e9) else np.array([0.9, 0.82, 0.8], np.float32)
-        a = np.clip(k * 1.25 - (1 - n[..., None]) * 0.35 * (1 - k), 0, 1)
+        a = np.clip(k * 1.45 - (1 - n[..., None]) * 0.75 * (1 - k), 0, 1)
         img = img * (1 - a) + cloud * a * (0.8 + 0.4 * n[..., None])
     # bloom (multi-scale) + anamorphic horizontal streak
     lum = img.mean(-1, keepdims=True)
