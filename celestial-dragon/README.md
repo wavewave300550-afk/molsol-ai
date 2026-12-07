@@ -73,3 +73,40 @@ on Mesa's software rasteriser. Everything below follows from that.
   and the clouds are displaced meshes with translucent shading.
 * **Depth pass.** Render passes (Z, mist, position) are not written in this
   build, so depth is a second, cheap render with a material override.
+* **Two render workers.** A render process needs about 4 GB; the container's
+  16 GB limit allowed two at a time (a third triggered the OOM killer), and
+  long-running Blender processes occasionally crashed, so `render_farm.py`
+  recycles workers every 50 frames and re-queues frames whose worker died.
+  Frame times were roughly 10 s (sky), 20–40 s (exteriors) and 30–50 s
+  (interior shots with shadowed moonlight and light shafts).
+
+## What still falls short
+
+Things I know are weaker than the rest, so they are not mistaken for intent:
+
+* **Fast motion strobes.** Without motion blur, wing beats and the tail's
+  sweep as the dragon rises (24.6–26 s) step visibly from frame to frame.
+* **Masonry reads blocky up close.** The ashlar courses are individual
+  blocks with random relief; at the low angles of the wing and burst shots
+  they look like a coarse brick pattern rather than dressed stone.
+* **Debris shapes are simple.** The simulated pieces are the cathedral's own
+  blocks, ribs and slabs, but in the roof collapse many read as plain boxes.
+* **Exterior burst (35–38 s).** The wing tearing out between the
+  buttresses is legible but small and dark; it is the least clear story beat.
+* **Spline-IK tail.** One pose transition crammed a 40 m sweep of the tail tip
+  into a few frames; it is retimed (`choreo.TAIL_RETIME`) rather than fixed in
+  the solver.
+
+## Review passes
+
+Every shot was reviewed from contact sheets of the graded frames before the
+final encode, and these were corrected and re-rendered:
+
+* a spline-IK fold-back that flipped the head (21.5 s) and tail (25.2 s);
+* the stone crust re-simulated to match, so no chunk teleports;
+* exposure that tracks the energy surge (E) and the roar's mouth light (G);
+* the exterior burst (H) reframed so the wing is seen face-on, with the
+  lightning moved behind it and the camera-rain toned down in the flash;
+* the launch (I1) camera moved off a fallen rib that filled half the frame;
+* the ascent (I2) reframed from a featureless cloud base to a flank tracking
+  shot over the mountain range.
