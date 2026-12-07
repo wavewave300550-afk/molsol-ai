@@ -77,8 +77,9 @@ on Mesa's software rasteriser. Everything below follows from that.
   16 GB limit allowed two at a time (a third triggered the OOM killer), and
   long-running Blender processes occasionally crashed, so `render_farm.py`
   recycles workers every 50 frames and re-queues frames whose worker died.
-  Frame times were roughly 10 s (sky), 20–40 s (exteriors) and 30–50 s
-  (interior shots with shadowed moonlight and light shafts).
+  Frame times (beauty + depth) were roughly 10–15 s for the sky shots and
+  the eye close-up, 35–40 s for the interior and exterior cathedral shots and
+  about 55 s for the launch through the roof.
 
 ## What still falls short
 
@@ -109,4 +110,35 @@ final encode, and these were corrected and re-rendered:
   lightning moved behind it and the camera-rain toned down in the flash;
 * the launch (I1) camera moved off a fallen rib that filled half the frame;
 * the ascent (I2) reframed from a featureless cloud base to a flank tracking
-  shot over the mountain range.
+  shot over the mountain range;
+* the fly-through whiteout (44–46 s) given a fractal cloud texture instead
+  of a flat fade;
+* the sea of clouds lowered 80 m, because the camera in the first shot above
+  the clouds (J) skimmed under its tops and saw a flat orange void.
+
+## Verification
+
+`python3 src/verify.py` decodes the finished MP4 and checks it. Its output for
+the delivered file:
+
+```
+video     h264 High 1920x1080 24/1 fps, 1440 frames, 60.000 s, yuv420p
+audio     aac 48000 Hz 2 ch, 60.000 s, 323665 b/s
+black frames inside the film (excluding fades): none
+loudness  I: -15.1 LUFS | LRA: 6.8 LU | Peak: -1.2 dBFS
+audio     silent stretches > 0.5 s inside 0.5..59.5 s: none
+sync      strike  | picture flash (frame, +luma) | thunder onset (scheduled -> found)
+           1.60 s | frame   38 (sched   38), +112.8 ok | 3.00 -> 3.43 s ok
+           4.20 s | frame  100 (sched  101), + 85.4 ok | 4.90 -> 5.15 s ok
+           8.40 s | frame  201 (sched  202), +115.0 ok | 8.50 -> 8.75 s ok
+          36.50 s | frame  875 (sched  876), + 33.5 ok | 36.60 -> 36.60 s ok
+          42.60 s | frame 1022 (sched 1022), +145.9 ok | 42.70 -> 42.95 s ok
+RESULT    PASS
+```
+
+Picture sync is measured at the flash onset (the first frame that reaches half
+of the flash peak), because the bolts re-strike. Thunder is measured at the
+steepest rise of the loudness envelope. The first strike is distant thunder,
+which by design rolls in with a slow 0.55 s swell and no crack, so it is
+allowed a later onset than the close strikes. The script also writes
+`output/verify_sheet.jpg`, a contact sheet of 24 frames across the film.
