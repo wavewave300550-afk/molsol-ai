@@ -144,7 +144,8 @@ def build_shots(ref):
     # I1 ------------------------------------------------------------- launch (looking up)
     def camI1(t):
         u = smooth((t - 38.0) / 3.0)
-        loc = _lerp((4.8, -6.0, 1.6), (4.0, -8.0, 2.4), u)
+        # in the middle of the nave in front of the crouching dragon (clear of the fallen ribs and piers)
+        loc = _lerp((-1.5, -7.5, 3.5), (-0.7, -9.5, 4.3), u)
         chest = ref.pt('chest', t)
         tgt = _lerp((0, -19, 12), chest + np.array([0, 0, 3]), smooth((t - 38.4) / 1.6)) if t > 38.4 else np.array([0, -19, 12.0])
         return loc + shake(t, 0.05, 9, 0.3) + impact_shake(t, 0.8), tgt, 18.0, 0.0, None
