@@ -436,8 +436,11 @@ def cloud_sea_material(name='cloud_sea'):
     return m
 
 
+SEA_DROP = 80.0     # cloud tops sit this far below SKY_Z, so the dragon breaks out of them as shot J opens
+
+
 def build_cloud_sea(C, D):
-    V = D['sea_V'].copy(); V[:, 2] += SKY_Z
+    V = D['sea_V'].copy(); V[:, 2] += SKY_Z - SEA_DROP
     ob = bl.mesh_obj('cloud_sea', V, D['sea_F'], C, smooth=True)
     bl.set_attr(ob.data, 'rest', D['sea_V'])
     bl.set_attr(ob.data, 'billow', D['sea_h'])
