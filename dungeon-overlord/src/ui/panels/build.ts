@@ -1,7 +1,7 @@
 // Construction menu, room / door / trap context sheets and the trap menu.
 import { BUILD_ROOMS, ROOM_ICONS, ROOMS, SPECIES, TRAP_LIST, TRAPS } from '../../game/data';
 import type { DamageType, RoomType } from '../../game/types';
-import { costEl, fmt, h, section, statRow } from '../dom';
+import { append, costEl, fmt, h, section, statRow } from '../dom';
 import { icon } from '../icons';
 import type { Panel } from '../sheet';
 import type { UI } from '../ui';
@@ -90,12 +90,12 @@ export function roomPanel(id: number): Panel {
       if (!r) { body.append(h('p', { class: 'muted' }, 'ห้องนี้ถูกรื้อแล้ว')); return; }
       const d = ROOMS[r.type];
       const maxLv = g.roomMaxLevel();
-      body.append(h('div', { class: 'roomhead', style: `--ac:${d.color}` },
+      append(body, [h('div', { class: 'roomhead', style: `--ac:${d.color}` },
         h('span', { class: 'cicon big' }, icon(ROOM_ICONS[r.type], 30)),
         h('div', null, h('div', { class: 'title-font big' }, d.name), h('div', { class: 'muted' }, `${d.thai} • Lv.${r.level}/${maxLv} • ${r.w}×${r.h}`))),
       h('p', null, d.desc),
       section('ผลปัจจุบัน', h('p', { class: 'eff' }, d.effect(r.level))),
-      r.level < 5 ? section(r.level < maxLv ? `เลเวล ${r.level + 1}` : `เลเวล ${r.level + 1} (ต้องอัปเกรดแกน)`, h('p', { class: 'eff next' }, d.effect(r.level + 1))) : null);
+      r.level < 5 ? section(r.level < maxLv ? `เลเวล ${r.level + 1}` : `เลเวล ${r.level + 1} (ต้องอัปเกรดแกน)`, h('p', { class: 'eff next' }, d.effect(r.level + 1))) : null]);
 
       // room-specific shortcuts
       const extra: HTMLElement[] = [];

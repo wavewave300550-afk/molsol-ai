@@ -176,12 +176,12 @@ export class Game {
   income(): { core: Resources; rooms: Resources; total: Resources } {
     const L = this.s.coreLevel;
     const m = this.mods();
-    const core: Resources = { gold: 80 + 40 * L, mana: 50 + 30 * L, crystal: 3 + 2 * L, soul: 0 };
+    const core: Resources = { gold: 80 + 40 * L, mana: 60 + 35 * L, crystal: 4 + 3 * L, soul: 0 };
     const rooms: Resources = { gold: 0, mana: 0, crystal: 0, soul: 0 };
     for (const r of this.s.rooms) {
       if (r.type === 'treasury') rooms.gold += 60 * r.level;
       if (r.type === 'manachamber') rooms.mana += 60 * r.level;
-      if (r.type === 'crystalmine') rooms.crystal += 6 * r.level;
+      if (r.type === 'crystalmine') rooms.crystal += 10 * r.level;
     }
     const total: Resources = {
       gold: Math.round((core.gold + rooms.gold) * m.goldInc),
@@ -536,7 +536,8 @@ export class Game {
   levelUpCost(m: MonsterInst): Cost {
     const rm = RARITY[SPECIES[m.species].rarity].mult;
     const k = 1 - 0.05 * this.roomLevel('training');
-    return { mana: Math.round((15 + 8 * Math.pow(m.level, 1.25)) * Math.sqrt(rm) * k) };
+    const base = (15 + 8 * Math.pow(m.level, 1.25)) * Math.sqrt(rm) * k;
+    return { gold: Math.round(base * 0.8), mana: Math.round(base * 0.7) };
   }
 
   levelUp(id: number): Result {

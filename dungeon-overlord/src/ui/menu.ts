@@ -3,7 +3,7 @@ import { CORE_LEVELS } from '../game/data';
 import type { SlotId, SlotInfo } from '../app/storage';
 import { h, section } from './dom';
 import { icon } from './icons';
-import { settingsPanel } from './panels/settings';
+import { importBox, settingsPanel } from './panels/settings';
 import type { Panel } from './sheet';
 import type { UI } from './ui';
 
@@ -92,22 +92,6 @@ export function loadPanel(): Panel {
       body.append(section('ช่องบันทึก', list), importBox(ui));
     },
   };
-}
-
-export function importBox(ui: UI): HTMLElement {
-  const ta = h('textarea', { class: 'code', rows: 3, placeholder: 'วางรหัสเซฟ (DOV1:...) ที่นี่', spellcheck: false, autocapitalize: 'off', autocomplete: 'off' });
-  return section('นำเข้ารหัสเซฟ',
-    h('p', { class: 'muted' }, 'ย้ายความคืบหน้าข้ามอุปกรณ์ด้วยรหัสเซฟจากหน้าตั้งค่า'),
-    ta,
-    h('div', { class: 'row end' }, h('button', {
-      class: 'btn primary', onclick: () => {
-        const v = ta.value.trim();
-        if (!v) { ui.toast('วางรหัสเซฟก่อน', 'error'); ui.app.sfx('error'); return; }
-        ui.confirm('นำเข้าเซฟ?', 'เกมปัจจุบันจะถูกแทนที่ด้วยข้อมูลจากรหัสนี้', 'นำเข้า', () => {
-          if (ui.app.importCode(v)) { ui.app.sfx('confirm'); ui.closeSheet(); } else ui.app.sfx('error');
-        });
-      },
-    }, icon('load', 18), 'นำเข้า')));
 }
 
 export function howtoPanel(): Panel {

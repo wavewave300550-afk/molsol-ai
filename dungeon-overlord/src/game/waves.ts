@@ -17,9 +17,12 @@ export interface WavePlan {
   level: number;
 }
 
+/** Raiders come back weakened after consecutive defeats: fraction of power removed. */
+export function retryBonus(retry: number): number { return 0.1 * Math.min(4, retry); }
+
 export function waveMult(wave: number, coreLevel: number): number {
   const w = wave - 1;
-  return (1 + 0.11 * w + 0.0035 * w * w) * (1 + CORE_LEVELS[coreLevel - 1].difficulty);
+  return (1 + 0.11 * w + 0.0025 * w * w) * (1 + CORE_LEVELS[coreLevel - 1].difficulty);
 }
 
 export function waveKind(wave: number): WavePlan['kind'] {
@@ -48,11 +51,11 @@ export function generateWave(s: GameState): WavePlan {
   const members: WaveMember[] = [];
 
   if (kind === 'hero') {
-    const n = Math.min(8, 3 + Math.floor((wave - 10) / 10));
+    const n = Math.min(8, 2 + Math.floor((wave - 10) / 10));
     const start = Math.floor(wave / 10) - 1;
     const picks: number[] = [];
     // always a tank, a healer and damage; then rotate through the remaining heroes
-    const order = [0, 2, 1, 3, 4, 5, 6, 7];
+    const order = [0, 1, 2, 3, 4, 5, 6, 7];
     for (let i = 0; i < n; i++) picks.push(order[(i + (i >= 4 ? start : 0)) % order.length]);
     for (const hi of [...new Set(picks)]) members.push({ cls: HEROES[hi].cls, variant: 'hero', heroIndex: hi });
   }
@@ -94,6 +97,6 @@ export function generateWave(s: GameState): WavePlan {
     // heroes arrive last, after their escort softened the dungeon
     for (const g of groups) g.members.sort((a, b) => (a.variant === 'hero' ? 1 : 0) - (b.variant === 'hero' ? 1 : 0));
   }
-  const mult = waveMult(wave, s.coreLevel) * (1 - 0.08 * Math.min(3, s.retry ?? 0));
+  const mult = waveMult(wave, s.coreLevel) * (1 - retryBonus(s.retry ?? 0));
   return { wave, kind, groups, mult, count: members.length, level: Math.max(1, Math.round(wave * 1.2 + (s.coreLevel - 1) * 2)) };
 }

@@ -109,7 +109,7 @@ export class Engine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
-    this.renderer.shadowMap.enabled = quality !== 'low';
+    this.renderer.shadowMap.enabled = quality === 'high';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene.background = new THREE.Color(0x07060b);
     this.scene.fog = new THREE.Fog(0x07060b, 55, 95);
@@ -118,7 +118,7 @@ export class Engine {
     this.scene.add(this.hemi);
     this.key = new THREE.DirectionalLight(0xffe2c0, 1.0);
     this.key.position.set(-6, 14, 4);
-    this.key.castShadow = quality !== 'low';
+    this.key.castShadow = quality === 'high';
     const sm = quality === 'high' ? 2048 : 1024;
     this.key.shadow.mapSize.set(sm, sm);
     const sc = this.key.shadow.camera;
@@ -172,8 +172,8 @@ export class Engine {
   setQuality(q: Quality): void {
     if (q === this.quality) return;
     this.quality = q;
-    this.renderer.shadowMap.enabled = q !== 'low';
-    this.key.castShadow = q !== 'low';
+    this.renderer.shadowMap.enabled = q === 'high';
+    this.key.castShadow = q === 'high';
     const sm = q === 'high' ? 2048 : 1024;
     this.key.shadow.map?.dispose();
     this.key.shadow.map = null;

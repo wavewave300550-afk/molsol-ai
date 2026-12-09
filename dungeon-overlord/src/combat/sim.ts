@@ -328,7 +328,7 @@ export class Sim {
     const mult = this.plan.mult;
     const v = m.variant;
     const w = this.plan.wave;
-    const hpK = v === 'hero' ? 1.4 + 0.04 * w : v === 'elite' ? 1.5 + 0.02 * w : 1;
+    const hpK = v === 'hero' ? 1.3 + 0.035 * w : v === 'elite' ? 1.5 + 0.02 * w : 1;
     const atkK = v === 'hero' ? 1.05 + 0.012 * w : v === 'elite' ? 1.15 + 0.01 * w : 1;
     const defK = v === 'hero' ? 1.5 : v === 'elite' ? 1.3 : 1;
     const defMult = (1 + (mult - 1) * 0.25) * defK * (1 - this.mods.advDefDown);
@@ -403,9 +403,10 @@ export class Sim {
     if (this.core.hp <= 0) return this.finish(false);
     const advLeft = this.units.some((u) => u.side === 1 && u.alive);
     if (!advLeft && this.spawnQueue.length === 0) return this.finish(true);
-    if (this.time > 300) {
+    if (this.time > 180) {
       // a stalemate: the survivors flee the dungeon
       for (const u of this.units) if (u.side === 1 && u.alive) { u.alive = false; u.gone = true; }
+      this.events.push({ t: 'announce', kind: 'warn', text: 'ผู้บุกรุกถอยหนี!', sub: 'หมดเวลา — นักผจญภัยที่เหลือหนีออกจากดันเจี้ยน' });
       this.finish(true);
     }
   }
@@ -1189,7 +1190,8 @@ export class Sim {
     if (this.tryCast(u)) return;
     // priests: heal first
     if (u.key === 'priest') {
-      const hurt = this.units.filter((a) => a.alive && a.side === 1 && a.hp < a.maxHp * 0.85 && dist(a, u) < u.st.range + 1.5)
+      // a priest cannot mend its own wounds (only Sanctuary heals it): a lone priest is vulnerable
+      const hurt = this.units.filter((a) => a.alive && a.side === 1 && a !== u && a.hp < a.maxHp * 0.85 && dist(a, u) < u.st.range + 1.5)
         .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
       if (hurt) {
         if (dist(u, hurt) <= u.st.range) {

@@ -74,7 +74,13 @@ function prep(): void {
   if (cc && g.canAfford(cc)) g.upgradeCore();
   // research (cheap branches first)
   const order = ['m1', 'p1', 'c1', 'm2', 'p2', 't1', 'c2', 'd2', 'i3', 'm3', 'p3', 't2', 'd1', 'm4', 'c4', 'i1', 't4', 'd3', 'p4', 'm5', 'd4', 'c3', 'c5', 'p5', 't5', 'd5', 't3', 'i2', 'i4', 'i5'];
-  for (const id of order) if (g.researchState(id) === 'available' && g.canAfford(RESEARCH.find((r) => r.id === id)!.cost)) g.doResearch(id);
+  for (const id of order) {
+    const rc = RESEARCH.find((r) => r.id === id)!.cost;
+    const left = { ...g.s.res };
+    for (const k of Object.keys(rc) as (keyof typeof left)[]) left[k] -= rc[k] ?? 0;
+    const keep = saving && cc ? left.crystal < (cc.crystal ?? 0) : false;
+    if (!keep && g.researchState(id) === 'available' && g.canAfford(rc)) g.doResearch(id);
+  }
   // summon: best rarity affordable while under deploy cap
   const cap = g.deployCap() + (g.roomsOf('boss').length);
   let guard = 0;
@@ -82,6 +88,7 @@ function prep(): void {
     const options = SPECIES_LIST.filter((sp) => rarityAllowed(SPECIES[sp].rarity, g.s.coreLevel) && g.checkSummon(sp).ok)
       .sort((a, b) => RARITY[SPECIES[b].rarity].order - RARITY[SPECIES[a].rarity].order || Math.random() - 0.5);
     if (!options.length) break;
+    if (saving && cc0 && (g.summonCost(options[0]).crystal ?? 0) > 0 && g.s.res.crystal - (g.summonCost(options[0]).crystal ?? 0) < (cc0.crystal ?? 0)) break;
     // keep some mana for levels when choosing between rarities
     g.summon(options[Math.random() < skill ? 0 : options.length - 1]);
   }
@@ -94,10 +101,10 @@ function prep(): void {
   }
   deployAll();
   // evolve
-  for (const m of g.s.monsters) g.evolve(m.id);
+  for (const m of g.s.monsters) if (!saving || (g.evolveReq(m)?.cost.crystal ?? 0) + (cc0?.crystal ?? 0) <= g.s.res.crystal) g.evolve(m.id);
   // upgrade rooms (economy first)
   for (const t of ['treasury', 'manachamber', 'crystalmine', 'training', 'library', 'summoning', 'workshop', 'guardian', 'evolution', 'boss'] as RoomType[]) {
-    for (const r of g.roomsOf(t)) if (!saving && g.canAfford(g.roomUpgradeCost(r)) && Math.random() < 0.7) g.upgradeRoom(r.id);
+    for (const r of g.roomsOf(t)) if ((!saving || (t === 'treasury' && cc0 && g.caps().gold < (cc0.gold ?? 0))) && g.canAfford(g.roomUpgradeCost(r)) && Math.random() < 0.7) g.upgradeRoom(r.id);
   }
   // traps along the path
   const path = raidPath(g.s);
@@ -113,6 +120,7 @@ function prep(): void {
     const ms = g.s.monsters.filter((m) => m.level < g.levelCap(m.species)).sort((a, b) => a.level - b.level);
     const m = ms[0];
     if (!m || !g.canAfford(g.levelUpCost(m))) break;
+    if (saving && cc0 && g.s.res.gold - (g.levelUpCost(m).gold ?? 0) < (cc0.gold ?? 0) && g.s.wave % 3 !== 0) break;
     g.levelUp(m.id);
   }
   for (const m of g.s.monsters) { g.skillUpgrade(m.id); for (const t of ['vit', 'pow', 'grd'] as const) if (Math.random() < 0.3) g.statUpgrade(m.id, t); }
@@ -133,8 +141,8 @@ for (let i = 0; i < maxWaves * 2; i++) {
   let steps = 0;
   while (!sim.over && steps < 30 * 400) { sim.step(Sim.DT); steps++; }
   const r = sim.result!;
-  if (process.env.DUMP === String(plan.wave)) {
-    for (const u of sim.units) console.log(`  ${u.side ? 'ADV' : 'MON'} ${String(u.name).padEnd(18)} L${u.level} ${u.alive ? 'alive' : 'dead '} hp ${Math.round(u.hp)}/${u.maxHp} patk ${u.st.patk} matk ${u.st.matk} pdef ${u.st.pdef} mres ${u.st.mres} dmg ${Math.round(u.dmgDone)} kills ${u.kills}`);
+  if (process.env.DUMP === String(plan.wave) || (process.env.DUMP === 'stall' && r.time >= 150)) {
+    for (const u of sim.units) console.log(`  ${u.side ? 'ADV' : 'MON'} ${String(u.name).padEnd(18)} L${u.level} ${u.alive ? 'alive' : 'dead '} hp ${Math.round(u.hp)}/${u.maxHp} patk ${u.st.patk} matk ${u.st.matk} pdef ${u.st.pdef} mres ${u.st.mres} dmg ${Math.round(u.dmgDone)} kills ${u.kills} @${u.x.toFixed(1)},${u.y.toFixed(1)} act ${u.act?.kind ?? '-'} tgt ${u.target?.name ?? '-'} door ${u.door ? 'Y' : '-'} disarm ${u.disarm ? 'Y' : '-'} st ${u.statuses.map((q) => q.type).join('/')} spd ${u.speedNow.toFixed(2)} post ${u.post ? u.post.x + ',' + u.post.y : '-'}`);
   }
   const sum = applyRaid(g, plan, r);
   const ms = g.s.monsters;
@@ -142,6 +150,7 @@ for (let i = 0; i < maxWaves * 2; i++) {
   console.log(
     `${String(plan.wave).padStart(4)} ${plan.kind.padEnd(6)} ${r.won ? 'WIN ' : 'LOSE'} ${r.time.toFixed(0).padStart(4)}s ${(r.coreHpFrac * 100).toFixed(0).padStart(4)}% ${String(r.kills).padStart(3)}/${String(plan.count).padEnd(3)} ${String(ms.length).padStart(4)} ${avg.toFixed(1).padStart(5)} ${String(g.deployed().length).padStart(6)} ${String(g.s.traps.length).padStart(5)} ${String(g.s.coreLevel).padStart(4)} ${String(Math.round(g.s.res.gold)).padStart(5)} ${String(Math.round(g.s.res.mana)).padStart(5)} ${String(g.s.res.crystal).padStart(6)} ${String(g.s.res.soul).padStart(4)}  ${g.s.research.length}`,
   );
+  if (process.env.CORE) console.log('   core cost', JSON.stringify(g.coreUpgradeCost()), 'caps', JSON.stringify(g.caps()), 'rooms', g.s.rooms.map((r) => r.type + r.level).join(' '));
   if (!sum.won) { losses++; streak++; } else streak = 0;
   if (streak >= Number(process.env.RETRIES ?? 3) || g.s.wave > maxWaves) break;
 }

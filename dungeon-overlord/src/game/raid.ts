@@ -26,7 +26,7 @@ export function waveReward(wave: number, kind: WavePlan['kind']): Resources {
   return {
     gold: Math.round((40 + 12 * wave) * k),
     mana: Math.round((40 + 14 * wave) * k),
-    crystal: Math.round((2 + Math.floor(wave / 3)) * k),
+    crystal: Math.round((3 + Math.floor(wave / 2.5)) * k),
     soul: kind === 'hero' ? 10 + wave : kind === 'elite' ? 3 + Math.floor(wave / 5) : 0,
   };
 }
@@ -57,7 +57,7 @@ export function applyRaid(game: Game, plan: WavePlan, r: RaidResult): RaidSummar
     s.res.mana -= lost.mana;
     game.gain({ gold: r.lootGold + half.gold, mana: half.mana, crystal: half.crystal, soul: r.lootSoul });
     s.stats.losses++;
-    s.retry = Math.min(3, (s.retry ?? 0) + 1);
+    s.retry = Math.min(4, (s.retry ?? 0) + 1);
   }
   s.stats.kills += r.kills;
   s.stats.heroesSlain += r.heroKills;

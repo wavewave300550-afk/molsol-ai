@@ -326,7 +326,7 @@ export const ROOMS: Record<RoomType, RoomDef> = {
     effect: (l) => `มานา +${60 * l}/Wave • ความจุมานา +${800 * l}` },
   crystalmine: { type: 'crystalmine', name: 'Crystal Mine', thai: 'เหมืองผลึก', category: 'economy', w: 3, h: 3, cost: { gold: 220 }, unlock: 1, maxCount: 3,
     desc: 'ขุดผลึกเวทมนตร์ทุก Wave', color: '#c77dff',
-    effect: (l) => `ผลึก +${6 * l}/Wave` },
+    effect: (l) => `ผลึก +${10 * l}/Wave` },
   workshop: { type: 'workshop', name: 'Workshop', thai: 'โรงช่าง', category: 'economy', w: 3, h: 3, cost: { gold: 250 }, unlock: 2, maxCount: 1,
     desc: 'ผลิตและพัฒนากับดัก', color: '#e08a3c',
     effect: (l) => `กับดักอัปเกรดได้ถึง Lv.${Math.min(5, l + 1)} • ช่องกับดัก +${l} • ราคากับดัก -${5 * l}%` },
