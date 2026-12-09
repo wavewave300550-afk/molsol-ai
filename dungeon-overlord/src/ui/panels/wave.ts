@@ -2,6 +2,7 @@
 import { ADV, HEROES } from '../../game/data';
 import { waveReward } from '../../game/raid';
 import type { AdvClass, AdvVariant } from '../../game/types';
+import { retryBonus } from '../../game/waves';
 import { fmt, gainEl, h, KIND_TH, portrait, ROLE_TH, section, statRow } from '../dom';
 import { icon } from '../icons';
 import type { Panel } from '../sheet';
@@ -36,7 +37,7 @@ export function wavePrepPanel(): Panel {
           h('div', { class: 'muted small' }, `นักผจญภัย ${plan.count} คน • ระดับปาร์ตี้ ${plan.level} • พลัง x${plan.mult.toFixed(2)}`)),
         h('span', { class: `kbadge ${plan.kind}` }, KIND_TH[plan.kind])));
 
-      if (s.retry > 0) body.append(h('p', { class: 'goodnote' }, icon('heart', 16), `ศัตรูบาดเจ็บจากการบุกครั้งก่อน: พลังลดลง ${Math.min(3, s.retry) * 8}%`));
+      if (s.retry > 0) body.append(h('p', { class: 'goodnote' }, icon('heart', 16), `ศัตรูบาดเจ็บจากการบุกครั้งก่อน: พลังลดลง ${Math.round(retryBonus(s.retry) * 100)}%`));
 
       // composition
       const groups = new Map<string, { cls: AdvClass; variant: AdvVariant; heroIndex: number; n: number }>();

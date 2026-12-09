@@ -92,6 +92,8 @@ export class App {
   lastSummary: RaidSummary | null = null;
   slot: store.SlotId = 'auto';
   portraits: Portraits;
+  /** true when saves are also kept in the viewer's claude.ai account */
+  cloudReady = false;
 
   dungeon: DungeonView;
   units: UnitsView;
@@ -134,6 +136,17 @@ export class App {
       if (document.hidden) { audio.suspend(); this.autosave(); } else audio.resume();
     });
     window.addEventListener('pagehide', () => this.autosave());
+    // cloud saves (claude.ai artifact runtime): pull newer saves for the menu
+    void store.syncFromCloud().then((changed) => {
+      this.cloudReady = store.cloud.available;
+      if (changed && this.mode === 'menu') {
+        const latest2 = store.latestSlot();
+        const st2 = latest2 ? store.loadSlot(latest2.slot) : null;
+        if (latest2 && st2) { this.slot = latest2.slot; this.setGame(st2); }
+      }
+      this.ui.onSettings();
+      if (this.mode === 'menu') this.ui.onMode('menu');
+    });
     const loop = () => {
       requestAnimationFrame(loop);
       this.frame();
@@ -611,6 +624,21 @@ export class App {
     this.paused = false;
   }
 
+  private raidFinale(sim: Sim): void {
+    const c = sim.core;
+    if (sim.result && !sim.result.won) {
+      this.vfx.explosion(c.x, c.y, 2.4, 0xc070ff);
+      this.vfx.explosion(c.x, c.y, 1.4, 0xffffff);
+      this.dungeon.core?.setHp(0);
+      if (this.settings.shake) this.engine.iso.shake(0.5);
+      this.engine.iso.focus(c.x, c.y);
+      this.sfx('explosion', { volume: 1 });
+    } else {
+      this.vfx.ringBurst(c.x, c.y, 0xffd36a, 6, 1.2);
+      this.vfx.rising(c.x, c.y, 0xffe6a0, 1.2, 40, 2.2);
+    }
+  }
+
   private endRaid(): void {
     const sim = this.sim!;
     const sum = applyRaid(this.game, sim.plan, sim.result!);
@@ -657,10 +685,13 @@ export class App {
       this.tickAcc += dt;
       if (this.tickAcc > 0.12) { this.tickAcc = 0; this.ui.onCombatTick(); }
       if (sim.over) {
+        if (this.overT === 0) this.raidFinale(sim);
         this.overT += dt;
-        if (this.overT > 2.2) this.endRaid();
+        if (this.overT > 2.6) this.endRaid();
       }
     }
+    // slow-motion finale while the last blows land
+    if (this.mode === 'combat' && this.sim?.over) gdt = dt * 0.35;
     this.gameTime += gdt;
 
     if (this.ghostFlashT > 0) {

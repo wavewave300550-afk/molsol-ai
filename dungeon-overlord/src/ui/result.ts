@@ -2,6 +2,7 @@
 import type { RaidSummary } from '../app/app';
 import { ADV, SPECIES } from '../game/data';
 import type { AdvClass, ResKey } from '../game/types';
+import { retryBonus } from '../game/waves';
 import { fmt, fmtTime, h, KIND_TH, portrait, RES_KEYS, RES_NAME, speciesColor } from './dom';
 import { icon } from './icons';
 import { monsterName } from './panels/monsters';
@@ -87,7 +88,7 @@ export function showResult(ui: UI, sum: RaidSummary): HTMLElement {
     if (!g.roomLevel('training')) t.push('สร้าง Training Chamber และเพิ่มเลเวลมอนสเตอร์ด้วยมานา');
     t.push('สร้างประตูในทางเดินแคบเพื่อซื้อเวลา และทำทางเดินให้ยาวขึ้น');
     tips = h('div', { class: 'tips' },
-      h('p', { class: 'goodnote' }, icon('heart', 16), `ผู้บุกรุกจะกลับมาพร้อมบาดแผล — พลังลดลง ${Math.min(3, g.s.retry) * 8}% ในการบุกครั้งถัดไป`),
+      h('p', { class: 'goodnote' }, icon('heart', 16), `ผู้บุกรุกจะกลับมาพร้อมบาดแผล — พลังลดลง ${Math.round(retryBonus(g.s.retry) * 100)}% ในการบุกครั้งถัดไป`),
       h('ul', null, ...t.slice(0, 4).map((x) => h('li', null, x))));
   }
 

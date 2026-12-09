@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host",
-    "balance": "node --experimental-strip-types tools/balance.ts"
+    "balance": "esbuild tools/balance.ts --bundle --platform=node --format=cjs --outfile=.balance.cjs --log-level=warning && node .balance.cjs"
   },
   "dependencies": {
     "three": "0.180.0"

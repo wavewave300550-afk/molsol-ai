@@ -31,6 +31,12 @@ function toggle(ui: UI, label: string, key: 'damageNumbers' | 'showPath' | 'shak
     h('span', { class: 'tg' }), h('span', null, label));
 }
 
+export function cloudLine(ui: UI): HTMLElement {
+  const on = ui.app.cloudReady;
+  return h('p', { class: 'cloudline' + (on ? ' on' : '') }, icon(on ? 'check' : 'info', 14),
+    on ? 'บันทึกบนบัญชี Claude ของคุณด้วย (ซิงก์ข้ามอุปกรณ์)' : 'บันทึกในเบราว์เซอร์นี้ — ใช้รหัสเซฟเพื่อย้ายเครื่อง');
+}
+
 export function importBox(ui: UI): HTMLElement {
   const ta = h('textarea', { class: 'code', rows: 3, placeholder: 'วางรหัสเซฟ (DOV1:...) ที่นี่', spellcheck: false, autocapitalize: 'off', autocomplete: 'off' });
   return section('นำเข้ารหัสเซฟ',
@@ -81,7 +87,7 @@ export function settingsPanel(): Panel {
             },
           }, icon('save', 18), h('span', null, h('b', null, `ช่อง ${id}`), h('small', null, info ? `Wave ${info.wave}` : 'ว่าง'))));
         }
-        body.append(section('บันทึกเกม', h('p', { class: 'muted small' }, `บันทึกอัตโนมัติทุกครั้งที่มีการเปลี่ยนแปลง (ช่องปัจจุบัน: ${app.slot === 'auto' ? 'อัตโนมัติ' : app.slot})`), slots));
+        body.append(section('บันทึกเกม', h('p', { class: 'muted small' }, `บันทึกอัตโนมัติทุกครั้งที่มีการเปลี่ยนแปลง (ช่องปัจจุบัน: ${app.slot === 'auto' ? 'อัตโนมัติ' : app.slot})`), cloudLine(ui), slots));
 
         const out = h('div', { class: 'exportbox' });
         body.append(section('รหัสเซฟ',

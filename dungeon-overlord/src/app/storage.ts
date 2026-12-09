@@ -3,6 +3,9 @@
 // an in-memory fallback keeps the session working.
 import { migrate } from '../game/game';
 import type { GameState, Settings } from '../game/types';
+import { Cloud } from './cloud';
+
+export const cloud = new Cloud();
 
 const PREFIX = 'dungeon-overlord:';
 const mem = new Map<string, string>();
@@ -32,7 +35,36 @@ export interface SlotInfo { slot: SlotId; wave: number; coreLevel: number; saved
 
 export function saveSlot(slot: SlotId, s: GameState): boolean {
   s.savedAt = Date.now();
-  return set('save:' + slot, JSON.stringify(s));
+  const ok = set('save:' + slot, JSON.stringify(s));
+  if (cloud.available) cloud.save(slot, s, exportCode(s));
+  return ok || cloud.available;
+}
+
+/** Pull cloud saves that are newer than the local copies. Returns true if anything changed. */
+export async function syncFromCloud(): Promise<boolean> {
+  if (!(await cloud.init())) return false;
+  const remote = await cloud.list();
+  let changed = false;
+  for (const r of remote) {
+    if (!SLOTS.includes(r.slot as SlotId)) continue;
+    const local = slotInfo(r.slot as SlotId);
+    if (local && local.savedAt >= r.savedAt) {
+      if (local.savedAt > r.savedAt + 1000) { const st = loadSlot(r.slot as SlotId); if (st) cloud.save(r.slot, st, exportCode(st)); }
+      continue;
+    }
+    const st = importCode(r.code);
+    if (!st) continue;
+    st.savedAt = r.savedAt;
+    set('save:' + r.slot, JSON.stringify(st));
+    changed = true;
+  }
+  // upload local-only slots
+  for (const sl of SLOTS) {
+    if (remote.some((r) => r.slot === sl)) continue;
+    const st = loadSlot(sl);
+    if (st) cloud.save(sl, st, exportCode(st));
+  }
+  return changed;
 }
 
 export function loadSlot(slot: SlotId): GameState | null {
@@ -47,7 +79,7 @@ export function slotInfo(slot: SlotId): SlotInfo | null {
   return { slot, wave: s.wave, coreLevel: s.coreLevel, savedAt: s.savedAt, monsters: s.monsters.length, bestWave: s.bestWave };
 }
 
-export function deleteSlot(slot: SlotId): void { del('save:' + slot); }
+export function deleteSlot(slot: SlotId): void { del('save:' + slot); void cloud.remove(slot); }
 
 /** Most recent save of any slot (for "Continue"). */
 export function latestSlot(): SlotInfo | null {

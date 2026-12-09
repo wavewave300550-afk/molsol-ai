@@ -146,7 +146,9 @@ export class UI implements UIHost {
   }
 
   onSettings(): void {
-    if (this.sheet.top?.key === 'settings') this.sheet.refresh();
+    const k = this.sheet.top?.key;
+    if (k === 'settings' || k === 'load') this.sheet.refresh();
+    if (this.app.mode === 'menu') this.menu.refresh();
   }
 
   // ------------------------------------------------------------------ helpers for panels

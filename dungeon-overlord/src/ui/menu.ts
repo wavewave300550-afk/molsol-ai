@@ -3,7 +3,7 @@ import { CORE_LEVELS } from '../game/data';
 import type { SlotId, SlotInfo } from '../app/storage';
 import { h, section } from './dom';
 import { icon } from './icons';
-import { importBox, settingsPanel } from './panels/settings';
+import { cloudLine, importBox, settingsPanel } from './panels/settings';
 import type { Panel } from './sheet';
 import type { UI } from './ui';
 
@@ -89,7 +89,7 @@ export function loadPanel(): Panel {
               }, true),
             }, icon('trash', 18))) : null));
       }
-      body.append(section('ช่องบันทึก', list), importBox(ui));
+      body.append(section('ช่องบันทึก', cloudLine(ui), list), importBox(ui));
     },
   };
 }
