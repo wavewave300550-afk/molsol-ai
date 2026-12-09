@@ -247,7 +247,7 @@ export class UI implements UIHost {
     if (!a) { this.annBusy = false; return; }
     this.annBusy = true;
     const small = a.kind === 'combo' || a.kind === 'info';
-    this.annLayer.querySelectorAll('.ann:not(.out)').forEach((e) => e.classList.add('out'));
+    this.annLayer.querySelectorAll('.ann').forEach((e) => e.classList.add('out', 'fast'));
     const el = h('div', { class: `ann ${a.kind}` },
       h('div', { class: 'ann-line' }),
       h('div', { class: 'ann-text' }, a.text),

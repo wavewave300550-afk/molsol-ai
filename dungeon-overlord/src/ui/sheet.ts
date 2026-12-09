@@ -69,7 +69,7 @@ export class Sheet {
     const hadSel = this.stack.some((p) => p.sel);
     this.stack = [];
     this.el.classList.remove('open', 'wide');
-    this.ui.root.classList.remove('sheet-open');
+    this.ui.root.classList.remove('sheet-open', 'sheet-wide');
     if (hadSel) {
       const k = this.ui.app.sel.kind;
       if (k !== 'none' && k !== 'unit') this.ui.app.select({ kind: 'none' });
@@ -89,8 +89,9 @@ export class Sheet {
     this.titleEl.textContent = p.title(this.ui);
     this.subEl.textContent = p.sub ? p.sub(this.ui) : '';
     this.subEl.style.display = this.subEl.textContent ? '' : 'none';
-    this.backBtn.style.visibility = this.stack.length > 1 ? 'visible' : 'hidden';
+    this.backBtn.style.display = this.stack.length > 1 ? '' : 'none';
     this.el.classList.toggle('wide', !!p.wide);
+    this.ui.root.classList.toggle('sheet-wide', !!p.wide);
     p.render(this.body, this.ui);
     if (p.foot) { p.foot(this.foot, this.ui); this.foot.style.display = ''; } else this.foot.style.display = 'none';
     this.body.scrollTop = resetScroll ? 0 : scroll;

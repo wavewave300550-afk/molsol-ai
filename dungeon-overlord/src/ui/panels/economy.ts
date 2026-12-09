@@ -3,7 +3,7 @@ import { CORE_LEVELS, RARITY, ROOMS } from '../../game/data';
 import { waveReward } from '../../game/raid';
 import type { ResKey, RoomType } from '../../game/types';
 import { waveKind } from '../../game/waves';
-import { bar, costEl, fmt, gainEl, h, KIND_TH, RES_KEYS, RES_NAME, section, statRow } from '../dom';
+import { bar, costEl, fmt, fmtK, gainEl, h, KIND_TH, RES_KEYS, RES_NAME, section, statRow } from '../dom';
 import { icon } from '../icons';
 import type { Panel } from '../sheet';
 
@@ -31,7 +31,7 @@ export function dashboardPanel(): Panel {
       for (const k of RES_KEYS) {
         const cap = k === 'gold' ? caps.gold : k === 'mana' ? caps.mana : 0;
         resList.appendChild(h('div', { class: `rescard res-${k}` },
-          h('div', { class: 'rc-top' }, icon(k, 22), h('b', null, RES_NAME[k]), h('span', { class: 'rc-v' }, fmt(s.res[k]), cap ? h('small', null, ` / ${fmt(cap)}`) : null)),
+          h('div', { class: 'rc-top' }, icon(k, 22), h('b', null, RES_NAME[k]), h('span', { class: 'rc-v' }, fmt(s.res[k]), cap ? h('small', null, `/${fmtK(cap)}`) : null)),
           cap ? bar(s.res[k] / cap, 'res ' + k) : null,
           h('div', { class: 'rc-inc' }, `+${fmt(inc.total[k])} ต่อ Wave`),
           h('p', { class: 'muted small' }, TIPS[k])));

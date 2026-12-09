@@ -122,7 +122,7 @@ export function summonPanel(): Panel {
               h('div', { class: 'row' }, costEl(g, cost),
                 rarityLocked ? h('span', { class: 'lockt' }, icon('lock', 14), 'อัปเกรดแกน') : null)),
             h('button', {
-              class: 'btn primary', disabled: !chk.ok && rarityLocked,
+              class: 'btn' + (chk.ok ? ' primary' : ''), disabled: !chk.ok && rarityLocked,
               onclick: () => {
                 const r = g.summon(sp);
                 if (!r.ok) { ui.act(r); return; }

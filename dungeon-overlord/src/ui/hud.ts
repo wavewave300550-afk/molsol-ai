@@ -165,7 +165,7 @@ export class BuildHud {
     clear(this.stripList);
     if (!idle.length) {
       this.stripList.appendChild(h('div', { class: 'strip-empty' },
-        g.s.monsters.length ? 'มอนสเตอร์ทุกตัวประจำการแล้ว' : 'ยังไม่มีมอนสเตอร์ว่าง',
+        h('span', { class: 'se-t' }, g.s.monsters.length ? 'มอนสเตอร์ทุกตัวประจำการแล้ว' : 'ยังไม่มีมอนสเตอร์ว่าง'),
         h('button', { class: 'btn small', onclick: () => { app.sfx('click'); this.ui.open(summonPanel()); } }, icon('summon', 16), 'อัญเชิญ')));
       return;
     }

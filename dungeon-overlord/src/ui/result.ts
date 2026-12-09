@@ -43,7 +43,7 @@ export function showResult(ui: UI, sum: RaidSummary): HTMLElement {
   }
   if (!gained.childNodes.length) gained.append(h('p', { class: 'muted' }, 'ไม่ได้รับทรัพยากร'));
 
-  const breakdown = h('div', { class: 'breakdown' }, ...sum.breakdown.map((b) => h('div', { class: 'bd' },
+  const breakdown = h('div', { class: 'breakdown' }, ...sum.breakdown.filter((b) => RES_KEYS.some((k) => (b.res[k] ?? 0) > 0)).map((b) => h('div', { class: 'bd' },
     h('span', null, b.label),
     h('span', { class: 'cost' }, ...(Object.keys(b.res) as ResKey[]).filter((k) => (b.res[k] ?? 0) > 0)
       .map((k) => h('span', { class: `chip res-${k}` }, icon(k, 13), fmt(b.res[k]!)))))));
@@ -53,7 +53,7 @@ export function showResult(ui: UI, sum: RaidSummary): HTMLElement {
     ...lostKeys.map((k) => h('span', { class: `chip res-${k} short` }, icon(k, 13), `-${fmt(sum.lost[k])}`))) : null;
 
   let mvp: HTMLElement | null = null;
-  if (sum.mvp) {
+  if (sum.mvp && (sum.mvp.dmg > 0 || sum.mvp.kills > 0)) {
     const m = g.monster(sum.mvp.id);
     const sp = m?.species;
     mvp = h('div', { class: 'mvp' },
